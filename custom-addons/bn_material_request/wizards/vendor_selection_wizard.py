@@ -122,6 +122,13 @@ class VendorSelectionWizard(models.TransientModel):
         return categ
 
     def action_create_rfqs(self):
+        # only when the Purchase Request's own flow allows it (as its buttons show)
+        if self.source_requisition_id and not self.source_requisition_id._can_create_rfqs():
+            raise ValidationError(_(
+                'RFQs cannot be created for Purchase Request %(request)s in status "%(state)s".',
+                request=self.source_requisition_id.display_name,
+                state=dict(self.source_requisition_id._fields['state']._description_selection(self.env)).get(
+                    self.source_requisition_id.state, self.source_requisition_id.state)))
         """Create one consolidated RFQ (Purchase Order) per selected vendor
         from every selected line across all three pages. Lines for the same
         product are summed into a single RFQ line; the RFQ is tagged with
@@ -200,7 +207,7 @@ class VendorSelectionWizard(models.TransientModel):
         # vendor): fanning the same consolidated quantity out to several
         # vendors for quotation does not mean more of it was actually ordered.
         for entry in selected:
-            entry.requisition_line_id._lock_quantity(entry.qty_to_order)
+            entry.requisition_line_id._lock_quantity(entry.qty_to_order, created_rfqs)
 
         # A Purchase Request with every line now locked is finished.
         contributing_requisitions._close_if_fully_locked()

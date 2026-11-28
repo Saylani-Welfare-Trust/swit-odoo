@@ -1,5 +1,5 @@
 from odoo import models, fields, api, _
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 import math
 import re
@@ -8,8 +8,9 @@ from dateutil.relativedelta import relativedelta
 from datetime import datetime, time, timedelta
 
 import base64
-from io import StringIO, BytesIO
+from io import BytesIO
 import openpyxl
+from odoo.addons.bn_profile_management.models.partner_tag_domain import tag_domain
 
 
 assest_availability_selection = [
@@ -52,6 +53,16 @@ state_selection = [
     ('close', 'Closed'),
     ('reject', 'Rejected'),
 ]
+# a loan can be sent for recovery once an installment is unpaid this many days past its due date
+RECOVERY_OVERDUE_DAYS = 60
+
+USER = 'bn_microfinance.microfinance_user_group'
+HOD = 'bn_microfinance.microfinance_hod_group'
+MEMBER = 'bn_microfinance.microfinance_member_group'
+RECOVERY = 'bn_microfinance.microfinance_recovery_group'
+WRITE_OFF_1 = 'bn_microfinance.microfinance_write_off_approval_1_group'
+WRITE_OFF_2 = 'bn_microfinance.microfinance_write_off_approval_2_group'
+
 secuirty_offered_selection = [
     ('guarantor', 'Guarantor'),
     ('collateral', 'Collateral'),
@@ -63,12 +74,13 @@ class Microfinance(models.Model):
 
     _name = 'microfinance'
     _description = "Microfinance"
+    _inherit = ['step.activity.mixin', 'mail.thread', 'mail.activity.mixin']
 
 
     name = fields.Char('Name', default="NEW")
     old_system_record = fields.Char('Old System Record')
     microfinance_pdc_line_ids = fields.One2many('microfinance.pdc.line', 'microfinance_id', string="PDC Lines")
-    donee_id = fields.Many2one('res.partner', string="Donee")
+    donee_id = fields.Many2one('res.partner', string="Donee", domain=tag_domain('donee', 'individual', 'microfinance', registered=True))
     product_id = fields.Many2one('product.product', string="Product")
     microfinance_scheme_id = fields.Many2one('microfinance.scheme', string="Microfinance Scheme")
     microfinance_scheme_line_id = fields.Many2one('microfinance.scheme.line', string="Microfinance Scheme Line")
@@ -91,7 +103,7 @@ class Microfinance(models.Model):
     asset_availability = fields.Selection(selection=assest_availability_selection, compute='_compute_asset_availablity', string='Asset Availability')
     state = fields.Selection(selection=state_selection, string='Status', default='draft')
 
-    amount = fields.Monetary('Installement Amount', currency_field='currency_id', compute="_set_amount_and_sd", default=0, store=True)
+    amount = fields.Monetary('Scheme Installment Amount', currency_field='currency_id', compute="_set_amount_and_sd", default=0, store=True)
     product_amount = fields.Monetary('Product Amount', currency_field='currency_id', compute="_set_amount_and_sd", default=0, store=True)
     security_deposit = fields.Monetary('Security Deposit', currency_field='currency_id', compute="_set_amount_and_sd", default=0, store=True)
     advance_donation_id = fields.Many2one(
@@ -99,7 +111,6 @@ class Microfinance(models.Model):
         string='Advance Donation',
         domain="[('state','=','approved'), ('product_id','=',product_id)]"
     )
-    # used_advance_donation_line_id = fields.Many2one('advance.donation.lines', string='Used Advance Donation Line', readonly=True, copy=False)
     advance_donation_amount = fields.Monetary(
         'Contribution by Donor',
         currency_field='currency_id',
@@ -115,11 +126,13 @@ class Microfinance(models.Model):
     def _compute_on_hand_qty(self):
         for rec in self:
             if rec.product_id and rec.warehouse_location_id:
-                rec.on_hand_qty = rec.product_id.with_context(
+                # Stock figures are read as superuser: Microfinance users need
+                # no Inventory rights to see them.
+                rec.on_hand_qty = rec.product_id.sudo().with_context(
                     location=rec.warehouse_location_id.id
                 ).qty_available
             elif rec.product_id:
-                rec.on_hand_qty = rec.product_id.qty_available
+                rec.on_hand_qty = rec.product_id.sudo().qty_available
             else:
                 rec.on_hand_qty = 0.0
        
@@ -158,9 +171,14 @@ class Microfinance(models.Model):
     mem_remarks = fields.Text('Member Remarks')
     cfo_right_of_remarks = fields.Text('CFO Remarks')
     recovery_remarks = fields.Text('Recovery Remarks')
-    member_right_of_remarks = fields.Text('Member Remarks')
+    member_right_of_remarks = fields.Text('Member Right-of Remarks')
 
     in_recovery = fields.Boolean('In Recovery')
+    # not stored: it changes with today's date
+    can_send_to_recovery = fields.Boolean(
+        'Can Send for Recovery', compute='_compute_can_send_to_recovery',
+        help='Whether an installment is still not paid more than %s days after its due date.'
+             % RECOVERY_OVERDUE_DAYS)
 
     microfinance_line_ids = fields.One2many('microfinance.line', 'microfinance_id', string="Microfinance Lines")
     microfinance_recovery_line_ids = fields.One2many('microfinance.recovery.line', 'microfinance_id', string="Microfinance Recovery Lines")
@@ -255,7 +273,6 @@ class Microfinance(models.Model):
 
     def action_view_bill(self):
         """Open the picking form view"""
-        # self.ensure_one()
         if not self.bill_ids:
             raise ValidationError("No Bills found")
         
@@ -267,46 +284,6 @@ class Microfinance(models.Model):
             'domain': [('id', 'in', self.bill_ids.ids)],
             'target': 'current',
         }
-    # @api.depends('advance_donation_id', 'security_deposit')
-    # def _compute_advance_donation_amount(self):
-    #     for rec in self:
-    #         # 1️⃣ Rollback previous disbursement
-    #         if rec.used_advance_donation_line_id and rec.advance_donation_amount:
-    #             rec.used_advance_donation_line_id.disbursed_amount -= rec.advance_donation_amount
-
-    #         advance_donation_amount = 0
-    #         used_line = False
-
-    #         if rec.advance_donation_id:
-    #             eligible_lines = rec.advance_donation_id.advance_donation_lines.filtered(
-    #                 lambda l: l.state == 'paid' and not l.is_disbursed
-    #             )
-
-    #             if eligible_lines:
-    #                 used_line = eligible_lines[0]
-    #                 advance_donation_amount = used_line.paid_amount - used_line.disbursed_amount
-
-    #         # 2️⃣ Apply security deposit logic
-    #         final_contribution = (
-    #             advance_donation_amount - rec.security_deposit
-    #             if advance_donation_amount > rec.security_deposit
-    #             else advance_donation_amount
-    #         )
-
-    #         # 3️⃣ Set computed fields
-    #         rec.advance_donation_amount = final_contribution
-    #         rec.used_advance_donation_line_id = used_line
-
-
-    # @api.onchange('advance_donation_id')
-    # def _onchange_advance_donation_id(self):
-    #     for rec in self:
-    #         # reset previous used line
-    #         if rec.used_advance_donation_line_id:
-    #             # rec.used_advance_donation_line_id.disbursed_amount = 0
-    #             # rec.used_advance_donation_line_id.is_disbursed = False
-    #             rec.used_advance_donation_line_id = False
-    #             rec.advance_donation_amount = 0
 
   
     @api.depends('state', 'asset_type', 'product_id', 'in_recovery', 'asset_availability')
@@ -382,7 +359,6 @@ class Microfinance(models.Model):
             if not rec.product_id:
                 continue
 
-            # raise ValidationError('Hit')
 
             # Fetch lines related to selected scheme line
             line = self.env['loan.product.line'].search([
@@ -437,7 +413,7 @@ class Microfinance(models.Model):
             rec.asset_availability = 'not_available'
 
             if rec.product_id:
-                if rec.product_id.qty_available > 0:
+                if rec.product_id.sudo().qty_available > 0:
                     rec.asset_availability = 'available'
 
 
@@ -457,7 +433,7 @@ class Microfinance(models.Model):
     @api.onchange('landlord_cnic_no')
     def _onchange_landlord_cnic_no(self):
         if self.landlord_cnic_no:
-            cleaned_cnic = re.sub(r'[^0-9]', '', self.cnic_no)
+            cleaned_cnic = re.sub(r'[^0-9]', '', self.landlord_cnic_no)
             if len(cleaned_cnic) >= 13:
                 self.landlord_cnic_no = f"{cleaned_cnic[:5]}-{cleaned_cnic[5:12]}-{cleaned_cnic[12:]}"
             elif len(cleaned_cnic) > 5:
@@ -467,145 +443,144 @@ class Microfinance(models.Model):
             if not self.is_valid_cnic_format(self.landlord_cnic_no):
                 raise ValidationError('Invalid CNIC No. format ( acceptable format XXXXX-XXXXXXX-X )')            
 
-    def _create_microfinance_accounting_entries(self):
-            """Create accounting entries for asset, receivable, and income."""
+    # ------------------------------------------------------------------
+    # Workflow guards
+    # ------------------------------------------------------------------
+    def _mf_check(self, action, states, *groups):
+        """Refuse ``action`` unless every loan is in one of ``states`` and the
+        user is in one of ``groups`` (the buttons' own conditions, enforced on
+        the server as well)."""
+        if groups and not self.env.su and not any(self.env.user.has_group(g) for g in groups):
+            names = ', '.join(self.env.ref(g).full_name for g in groups)
+            raise AccessError(_('You are not allowed to "%(action)s" (group required: %(groups)s).')
+                              % {'action': action, 'groups': names})
+        labels = dict(self._fields['state'].selection)
+        for rec in self:
+            if rec.state not in states:
+                raise UserError(_('"%(action)s" is not possible for %(loan)s in status "%(state)s".') % {
+                    'action': action, 'loan': rec.name, 'state': labels.get(rec.state, rec.state)})
 
-            product = self.product_id
-            company = self.env.company
+    def _mf_set_state(self, state):
+        self.with_context(mf_state_change=True).write({'state': state})
 
-            asset_cost = product.lst_price
-            receivable_amount = self.total_amount
-            difference = receivable_amount - asset_cost
+    def write(self, vals):
+        if 'state' in vals and not self.env.su and not self.env.context.get('mf_state_change'):
+            raise UserError(_('The status of a loan can only be changed with its buttons.'))
+        return super().write(vals)
 
-            # ---- Correct Accounts ----
+    def _mf_security_deposit_paid(self):
+        """Raise unless the security deposit (if any) was received."""
+        for rec in self:
+            if rec.security_deposit > 0 and (not rec.sd_slip_id or rec.sd_slip_id.state != 'paid'):
+                raise ValidationError(_('%s: the Security Deposit has not been received yet '
+                                        '(select its paid SD slip).') % rec.name)
 
-            # Asset valuation account (must exist)
-            asset_account = (
-                product.categ_id.property_stock_valuation_account_id
-            )
-
-            # Partner (Microfinance / Donee) receivable account
-            receivable_account = self.donee_id.property_account_receivable_id
-
-            # Income account from product category
-            income_account = product.categ_id.property_account_income_categ_id
-
-            if not asset_account:
-                raise ValidationError("Stock valuation account is not set on product category.")
-
-            if not receivable_account:
-                raise ValidationError("Receivable account is not set on donee/partner.")
-
-            if not income_account:
-                raise ValidationError("Income account is not set on product category.")
-
-            # ---- Journal ----
-            journal = self.env['account.journal'].search(
-                [('type', '=', 'sale'), ('company_id', '=', company.id)],
-                limit=1
-            )
-
-            if not journal:
-                raise ValidationError("Sales journal not found.")
-
-            # ---- Journal Entry ----
-            move_vals = {
-                'ref': self.name,
-                'date': fields.Date.context_today(self),
-                'journal_id': journal.id,
-                'line_ids': [
-                    # Credit asset cost
-                    (0, 0, {
-                        'name': f'Asset Cost for {product.display_name}',
-                        'account_id': asset_account.id,
-                        'credit': asset_cost,
-                        'debit': 0.0,
-                    }),
-
-                    # Debit receivable (application amount)
-                    (0, 0, {
-                        'name': f'Receivable from Microfinance for {product.display_name}',
-                        'account_id': receivable_account.id,
-                        'partner_id': self.donee_id.id,
-                        'debit': receivable_amount,
-                        'credit': 0.0,
-                    }),
-
-                    # Difference → Income / Loss
-                    (0, 0, {
-                        'name': f'Microfinance Margin for {product.display_name}',
-                        'account_id': income_account.id,
-                        'credit': difference if difference > 0 else 0.0,
-                        'debit': abs(difference) if difference < 0 else 0.0,
-                    }),
-                ]
-            }
-
-            move = self.env['account.move'].create(move_vals)
-            move.action_post()
-    
     def action_move_to_hod(self):
-        self.state = 'hod_approve'
-        # self.used_advance_donation_line_id.is_disbursed = True
-        # 4️⃣ Apply new disbursement
-        # if self.used_advance_donation_line_id and self.advance_donation_amount:
-        #     # raise ValidationError(self.advance_donation_amount)
-        #     self.used_advance_donation_line_id.disbursed_amount += self.advance_donation_amount
+        self._mf_check(_('Move to HOD'), ('draft',), USER)
+        for rec in self:
+            missing = [rec._fields[f].string for f in ('donee_id', 'microfinance_scheme_id', 'microfinance_scheme_line_id', 'product_id') if not rec[f]]
+            if missing:
+                raise ValidationError(_('%(loan)s: please fill in %(fields)s.') % {'loan': rec.name, 'fields': ', '.join(missing)})
+            if rec.installment_domain and not rec.no_of_installment_id:
+                raise ValidationError(_('%s: please select the No. of Installments.') % rec.name)
+            if rec.total_amount <= 0:
+                # the product's price is the loan: with no price (or one below the security
+                # deposit and advance donation) the loan and its installments would be negative
+                raise ValidationError(_(
+                    '%(loan)s: the Total Amount is %(total)s. The price of %(product)s (%(price)s) must be '
+                    'more than the Security Deposit and Advance Donation: set the product\'s sales price.') % {
+                        'loan': rec.name, 'total': rec.total_amount, 'product': rec.product_id.display_name,
+                        'price': rec.product_amount})
+        self._mf_set_state('hod_approve')
+
+    @api.depends_context('tz')
+    @api.depends('microfinance_line_ids.due_date', 'microfinance_line_ids.state')
+    def _compute_can_send_to_recovery(self):
+        for rec in self:
+            rec.can_send_to_recovery = rec._get_overdue_days() > RECOVERY_OVERDUE_DAYS
+
+    def _get_overdue_days(self):
+        """Days the oldest installment not paid yet is past its due date (0 when none is)."""
+        self.ensure_one()
+        today = fields.Date.context_today(self)
+        return max([0] + [
+            (today - line.due_date).days for line in self.microfinance_line_ids
+            if line.state != 'paid' and line.due_date])
 
     def action_send_to_recovery(self):
-        lines = []
-        
-        for line in self.microfinance_line_ids:
-            lines.append((0, 0, {
+        """Send the loans for recovery - from the form, or several at once from
+        the list. Either all of them are sent, or none: each must have an
+        installment unpaid more than RECOVERY_OVERDUE_DAYS past its due date."""
+        self._mf_check(_('Send for Recovery'), ('done',), USER)
+        already = self.filtered('in_recovery')
+        if already:
+            raise UserError(_('Already in recovery: %s') % ', '.join(already.mapped('name')))
+        not_overdue = self.filtered(lambda rec: not rec.can_send_to_recovery)
+        if not_overdue:
+            raise ValidationError(_(
+                'These loans cannot be sent for recovery: none of their installments is unpaid '
+                'more than %(days)s days after its due date.\n\n%(loans)s') % {
+                    'days': RECOVERY_OVERDUE_DAYS,
+                    'loans': '\n'.join(
+                        _('%(loan)s - %(overdue)s day(s) overdue') % {
+                            'loan': rec.name, 'overdue': rec._get_overdue_days()}
+                        for rec in not_overdue)})
+
+        for rec in self:
+            rec.microfinance_recovery_line_ids = [(0, 0, {
                 'installment_no': line.installment_no,
                 'due_date': line.due_date,
                 'amount': line.amount,
                 'paid_amount': line.paid_amount,
-            }))
-
-        self.microfinance_recovery_line_ids = lines
-
-        self.in_recovery = True
-
-        self.state = 'in_recovery'
+                'state': line.state,
+            }) for line in rec.microfinance_line_ids]
+        self.write({'in_recovery': True})
+        self._mf_set_state('in_recovery')
 
     def action_move_to_member(self):
-        self.state = 'mem_approve'
+        self._mf_check(_('Move to Member'), ('hod_approve',), HOD)
+        self._mf_set_state('mem_approve')
+
+    def _mf_check_approver(self, action):
+        """HOD decides in HOD Approval, Member in Member Approval."""
+        self._mf_check(action, ('hod_approve', 'mem_approve'))
+        for rec in self:
+            self._mf_check(action, (rec.state,), HOD if rec.state == 'hod_approve' else MEMBER)
 
     def action_reject(self):
+        self._mf_check_approver(_('Reject'))
         if self.state == 'hod_approve' and not self.hod_remarks:
             raise ValidationError('Please provide HOD Remarks.')
         elif self.state == 'mem_approve' and not self.mem_remarks:
             raise ValidationError('Please provide Member Remarks.')
         
-        self.state = 'reject'
+        self._mf_set_state('reject')
 
     def action_revert(self):
+        self._mf_check_approver(_('Revert'))
         if self.state == 'hod_approve':
             if not self.hod_remarks:
                 raise ValidationError('Please provide HOD Remarks.')
-            # if self.used_advance_donation_line_id and self.advance_donation_amount:
-            #     self.used_advance_donation_line_id.disbursed_amount -= self.advance_donation_amount
-            #     self.used_advance_donation_line_id = False
-            #     self.advance_donation_amount = 0
-            #     self.advance_donation_id = False
-            self.state = 'draft'
+            self._mf_set_state('draft')
         elif self.state == 'mem_approve':
             if not self.mem_remarks:
                 raise ValidationError('Please provide Member Remarks.')
-            self.state = 'hod_approve'
+            self._mf_set_state('hod_approve')
 
     def action_approve(self):
-        self.state = 'approve'
+        self._mf_check(_('Approve'), ('mem_approve',), MEMBER)
+        self._mf_set_state('approve')
         # Auto-trigger the approval certificate report
         return self.env.ref('bn_microfinance.microfinance_approval_certificate_report_action').report_action(self)
 
     def action_move_to_treasury(self):
         """Move to treasury state for cash asset type and create a bill for the donee."""
+        self._mf_check(_('Move to Treasury'), ('approve',), USER)
         if self.asset_type != 'cash':
             raise ValidationError("This action is only for Cash asset type.")
         if not self.delivery_date:
             raise ValidationError("Please select a Delivery Date.")
+        self._mf_security_deposit_paid()
         # Create a vendor bill (account.move) for the donee
         expense_account = self.product_id.property_account_expense_id if self.product_id.property_account_expense_id else self.product_id.categ_id.property_account_expense_categ_id
 
@@ -622,59 +597,62 @@ class Microfinance(models.Model):
                     'product_id': self.product_id.id,
                     'quantity': 1,
                     'price_unit': self.total_amount,
-                    # 'account_id': expense_account.id,
+                    # The loan amount is paid out as is: no purchase tax on it.
+                    'tax_ids': [(5, 0, 0)],
                 })
             ]
         }
-        bill = self.env['account.move'].create(move_vals)
+        # Accounting document created as superuser: the Microfinance group
+        # checked above is the gate.
+        bill = self.env['account.move'].with_context(default_source_record_ref='%s,%s' % (self._name, self.id)).sudo().create(move_vals)
         # Optionally, you can post the bill automatically:
         # bill.action_post()
 
-        self.state = 'treasury'
+        self._mf_set_state('treasury')
         self.bill_ids = [(4, bill.id)]
 
-        # return {
-        #     'type': 'ir.actions.act_window',
-        #     'name': 'Vendor Bill',
-        #     'res_model': 'account.move',
-        #     'view_mode': 'form',
-        #     'res_id': bill.id,
-        #     'target': 'current',
-        # }
 
     def action_proceed(self):
-        if self.asset_type != 'cash' and not self.sd_slip_id:
+        self._mf_check(_('Proceed'), ('approve',), USER)
+        if self.asset_type == 'cash':
+            raise UserError(_('Cash loans go through "Move to Treasury".'))
+        if not self.sd_slip_id and self.security_deposit > 0:
             raise ValidationError("Please select a Security Deposit Receipt.")
         elif not self.delivery_date:
             raise ValidationError("Please select a Delivery Date.")
+        self._mf_security_deposit_paid()
         
         # Create Sale Order for movable assets (delivery auto-generates from confirmed SO)
         if self.asset_type == 'movable_asset':
             self._create_microfinance_sale_order()
         
-        self.state = 'wfd'
+        self._mf_set_state('wfd')
 
     def _create_microfinance_sale_order(self):
         """Create and confirm a Sale Order; delivery picking auto-generates from it."""
         if not self.in_recovery:
-            product_quantity = self.product_id.qty_available
+            product_quantity = self.product_id.sudo().qty_available
             
             if product_quantity <= 0:
                 self.asset_availability = 'not_available'
                 raise ValidationError('Not enough stock available.')
             
-            stock_quant = self.env['stock.quant'].search([
-                ('location_id', '=', self.warehouse_location_id.id),
-                ('product_id', '=', self.product_id.id),
-                ('inventory_quantity_auto_apply', '>', 0)
-            ], limit=1)
+            if not self.warehouse_location_id:
+                raise ValidationError(_('Please select the Warehouse Location the asset is delivered from.'))
+            available = self.env['stock.quant'].sudo()._get_available_quantity(
+                self.product_id, self.warehouse_location_id)
 
-            if not stock_quant:
+            if available < 1:
                 raise ValidationError('The requested stock is unavailable at the moment. Kindly initiate a purchase request to replenish it.')
 
-        # Create Sale Order
-        sale_order = self.env['sale.order'].create({
+        # Sale order and delivery created as superuser: the Microfinance group
+        # checked by the calling action is the gate.
+        # the warehouse the asset leaves from (else the company's default one)
+        location = self.recovered_location_id if self.in_recovery else self.warehouse_location_id
+        warehouse = self.env['stock.warehouse']._warehouse_for(location or None)
+        sale_order = self.env['sale.order'].sudo().create({
             'partner_id': self.donee_id.id,
+            'warehouse_id': warehouse.id,
             'origin': self.name,
             'date_order': fields.Datetime.now(),
             'commitment_date': datetime.combine(self.delivery_date, time(0, 0, 0)),
@@ -688,7 +666,8 @@ class Microfinance(models.Model):
         })
 
         # Confirm SO — this auto-generates the delivery picking
-        sale_order.action_confirm()
+        # the delivery gets the warehouse's Microfinance Delivery operation type (stock.rule)
+        sale_order.with_context(program_picking_type='microfinance_delivery').action_confirm()
 
         # ← Write origin back AFTER confirm as action_confirm() overwrites it
         sale_order.write({'origin': self.name})
@@ -703,6 +682,7 @@ class Microfinance(models.Model):
             picking.write({
                 'location_id': location_id,
                 'origin': self.name,
+                'source_record_ref': '%s,%s' % (self._name, self.id),
                 'scheduled_date': datetime.combine(self.delivery_date, time(0, 0, 0)),
             })
             picking.move_ids.write({'location_id': location_id})
@@ -715,114 +695,21 @@ class Microfinance(models.Model):
 
 
     
-    def _validate_picking(self):
-        """Confirm/assign, mark lines picked, and validate delivery picking(s) to 'done'."""
-        for rec in self:
-            pickings = rec.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel'))
-
-            if not pickings:
-                raise ValidationError(f'{rec.name}: No open delivery picking found to validate.')
-
-            for picking in pickings:
-                if picking.state == 'draft':
-                    picking.action_confirm()
-
-                picking.action_assign()
-
-                if not picking.move_ids:
-                    raise ValidationError(f'{rec.name}: Picking {picking.name} has no stock moves.')
-
-                for move in picking.move_ids:
-                    if not move.move_line_ids:
-                        raise ValidationError(
-                            f'{rec.name}: Move {move.name} could not reserve any quantity '
-                            f'(no move lines). Check stock availability at the source location.'
-                        )
-                    for move_line in move.move_line_ids:
-                        # After action_assign(), move_line.quantity is already the reserved qty.
-                        # Only fall back to product_uom_qty if it's somehow zero.
-                        if not move_line.quantity:
-                            move_line.quantity = move.product_uom_qty
-                        move_line.picked = True
-
-                result = picking.button_validate()
-                if isinstance(result, dict) and result.get('res_model') == 'stock.backorder.confirmation':
-                    wizard = self.env['stock.backorder.confirmation'].with_context(
-                        result.get('context', {})
-                    ).create({})
-                    wizard.process()
-
-                if picking.state != 'done':
-                    raise ValidationError(
-                        f'{rec.name}: Picking {picking.name} is still in state "{picking.state}" '
-                        f'after button_validate() — validation did not complete.'
-                    )
-    def _create_microfinance_picking(self):
-        """Create stock picking for movable asset microfinance - to be validated manually"""
-        if not self.in_recovery:
-            product_quantity = self.product_id.qty_available
-            
-            if product_quantity <= 0:
-                self.asset_availability = 'not_available'
-                raise ValidationError('Not enough stock available.')
-            
-            stock_quant = self.env['stock.quant'].search([
-                ('location_id', '=', self.warehouse_location_id.id),
-                ('product_id', '=', self.product_id.id),
-                ('inventory_quantity_auto_apply', '>', 0)
-            ], limit=1)
-
-            if not stock_quant:
-                raise ValidationError('The requested stock is unavailable at the moment. Kindly initiate a purchase request to replenish it.')
-            
-            location_id = self.warehouse_location_id.id
-        else:
-            # Recovery case - use recovered location
-            location_id = self.recovered_location_id.id
-        
-        # Create stock move
-        move_name = f'Re-Return Product of Loan {self.name}' if self.in_recovery else f'Decrease stock for Loan {self.name}'
-        stock_move = self.env['stock.move'].create({
-            'name': move_name,
-            'product_id': self.product_id.id,
-            'product_uom': self.product_id.uom_id.id,
-            'product_uom_qty': 1,
-            'location_id': location_id,
-            'location_dest_id': self.env.ref('stock.stock_location_customers').id,
-            'state': 'draft',
-        })
-        
-        # Create picking
-        picking = self.env['stock.picking'].create({
-            'partner_id': self.donee_id.id,
-            'picking_type_id': self.env.ref('stock.picking_type_out').id,
-            'move_ids_without_package': [(6, 0, [stock_move.id])],
-            'origin': self.name
-        })
-        
-        # Confirm and assign the picking (but don't validate - that's manual)
-        stock_move._action_confirm()
-        stock_move._action_assign()
-        picking.action_confirm()
-        
-        # Store picking reference
-        self.picking_ids = [(4, picking.id)]
-        
-        return picking
-
     def _complete_application(self):
         """Called when the picking is validated to complete the microfinance record"""
         # Compute installments
         if not self.in_recovery:
+            if self.state not in ('wfd', 'treasury'):
+                return
             self.compute_installment()
-            self.state='done'
+            self._mf_set_state('done')
         else:
-            # self.compute_recovery_installment()
-            self.state = 'recover'
+            if self.state != 'in_recovery':
+                return
+            self._mf_set_state('recover')
 
     def action_view_picking(self):
         """Open the picking form view"""
-        # self.ensure_one()
         if not self.picking_ids:
             raise ValidationError("No delivery picking found for this record.")
         
@@ -837,6 +724,9 @@ class Microfinance(models.Model):
 
 
     def action_sd_slip(self):
+        self._mf_check(_('SD Slip'), ('approve',), USER)
+        if self.security_deposit <= 0:
+            raise UserError(_('%s has no security deposit.') % self.name)
         # Check if security deposit installment already exists for this microfinance
         existing_installment = self.env['microfinance.installment'].search([
             ('microfinance_id', '=', self.id),
@@ -871,8 +761,6 @@ class Microfinance(models.Model):
         if self.installment_amount <= 0 or self.installment_period <= 0 or self.total_amount <= 0:
             return
 
-        # Don't delete existing lines
-        # self.microfinance_line_ids.unlink()  # ← COMMENT THIS OUT
 
         total_covered = self.installment_amount * (self.installment_period - 1)
         remaining_amount = max(self.total_amount - total_covered, 0)
@@ -933,9 +821,6 @@ class Microfinance(models.Model):
                 'amount': amount
             })
 
-    def download_pdc_template(self):
-        return self.env.ref('bn_microfinance.microfinance_pdc_template_report_action').report_action(self)
-    
     def action_upload_cheques(self):
         if not self.pdc_attachment:
             raise ValidationError("Please Upload PDC file.")
@@ -959,12 +844,20 @@ class Microfinance(models.Model):
             if not row:
                 continue
 
+            # Columns of the PDC template: Installment ID, Cheque Number, Bank Name,
+            # Amount, Cheque Date.
+            if len(row) < 5 or not row[0]:
+                continue
             microfinance_line_id = row[0]
             cheque_number = row[1]
             bank_name = row[2]
-            cheque_date = row[3]
+            cheque_date = row[4]
 
-            line = self.microfinance_line_ids.browse(microfinance_line_id)
+            # Only the installments of this loan.
+            line = self.microfinance_line_ids.filtered(lambda l: l.id == int(microfinance_line_id))
+            if not line:
+                raise ValidationError(_('Installment ID %(id)s does not belong to %(loan)s.') % {
+                    'id': microfinance_line_id, 'loan': self.name})
 
             line.write({
                 'cheque_no': cheque_number,
@@ -972,18 +865,20 @@ class Microfinance(models.Model):
                 'cheque_date': cheque_date,
             })
 
-    @api.model
-    def create(self, vals):
-        if vals.get('name', _('NEW')) == _('NEW'):
-            sequence_code = f"microfinance.{vals.get('microfinance_scheme_id')}"
-            
-            vals['name'] = "MF/"
-            vals['name'] += self.env['ir.sequence'].next_by_code(sequence_code) or _('New')
-        
-        return super(Microfinance, self).create(vals)
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get('name', _('NEW')) == _('NEW'):
+                sequence_code = f"microfinance.{vals.get('microfinance_scheme_id')}"
+
+                vals['name'] = "MF/"
+                vals['name'] += self.env['ir.sequence'].next_by_code(sequence_code) or _('New')
+        return super().create(vals_list)
     
     # --- Recovery Process: New Methods and State Flow ---
     def action_temp_recovered(self):
+        self._mf_check(_('Temporary Recovered'), ('in_recovery',), RECOVERY)
+        product_line = self.env['loan.product.line']
         if self.asset_type == 'movable_asset':
             if self.microfinance_scheme_line_id:
                 microfinance_scheme_line = self.env['microfinance.scheme.line'].browse(self.microfinance_scheme_line_id.id)
@@ -992,7 +887,7 @@ class Microfinance(models.Model):
                     ('product_id', '=', self.product_id.id)
                 ], limit=1)
 
-            action = self.env.ref('bn_microfinance.return_microfinance_product_action').read()[0]
+            action = self.env['ir.actions.actions']._for_xml_id('bn_microfinance.return_microfinance_product_action')
             form_view_id = self.env.ref('bn_microfinance.return_microfinance_product_view_form').id
             action['views'] = [
                 [form_view_id, 'form']
@@ -1006,31 +901,29 @@ class Microfinance(models.Model):
                 }
             return action
         else:
-            self.state = 'recover'
+            self._mf_set_state('recover')
 
     def action_fully_recovered(self):
-        self.state = 'fully_recover'
-    def action_move_to_done_serveraction(self):
-        for rec in self:
-            if rec.asset_type == 'movable_asset':
-                # Create SO + delivery picking only if not already created
-                if not rec.sale_order_id or not rec.picking_ids:
-                    rec._create_microfinance_sale_order()
-
-                # Now validate the delivery to 'done'
-                rec._validate_picking()
-
-            if rec.asset_type != 'cash' and not rec.delivery_date:
-                raise ValidationError('Please select a Delivery Date.')
-
-            if not rec.in_recovery:
-                rec.compute_installment()
-            else:
-                rec.compute_recovery_installment()
-
-            rec.state = 'done'
+        self._mf_check(_('Fully Recovered'), ('recover',), RECOVERY)
+        self._mf_set_state('fully_recover')
 
     def action_move_to_done(self):
+        # Immovable assets are delivered off-system (Waiting For Delivery); cash
+        # loans are completed by paying their bill (Treasury); recovered loans
+        # by the Recovery team.
+        for rec in self:
+            if rec.state == 'recover':
+                rec._mf_check(_('Move to Done'), ('recover',), RECOVERY)
+            else:
+                rec._mf_check(_('Move to Done'), ('wfd', 'treasury'), USER)
+                if rec.state == 'wfd' and rec.asset_type == 'movable_asset':
+                    raise UserError(_('%s is completed by validating its delivery.') % rec.name)
+                if rec.state == 'treasury':
+                    # a cash loan is disbursed by paying its bill: no installments before that
+                    posted = rec.sudo().bill_ids.filtered(lambda bill: bill.state == 'posted')
+                    if not posted or any(bill.payment_state not in ('paid', 'in_payment') for bill in posted):
+                        raise UserError(_('%s: its vendor bill is not paid yet. The loan is completed '
+                                          'when Accounts pays the bill.') % rec.name)
 
         if self.asset_type != 'cash' and not self.delivery_date:
             raise ValidationError('Please select a Delivery Date.')
@@ -1038,34 +931,44 @@ class Microfinance(models.Model):
             self.compute_installment()
         else:
             self.compute_recovery_installment()
-        self.state = 'done'
+        self._mf_set_state('done')
 
     def request_write_off(self):
+        self._mf_check(_('Write Off Request'), ('fully_recover',), RECOVERY)
         if not self.remarks:
             raise ValidationError('Please provide remarks')
         self.member_right_of_remarks = False
         self.cfo_right_of_remarks = False
-        self.state = 'right_of_approval_1'
+        self._mf_set_state('right_of_approval_1')
+
+    def _mf_check_write_off(self, action):
+        self._mf_check(action, ('right_of_approval_1', 'right_of_approval_2'))
+        for rec in self:
+            rec._mf_check(action, (rec.state,),
+                          WRITE_OFF_1 if rec.state == 'right_of_approval_1' else WRITE_OFF_2)
 
     def action_right_of_granted(self):
+        self._mf_check_write_off(_('Approve Write Off'))
         if self.state == 'right_of_approval_1':
-            self.state = 'right_of_approval_2'
+            self._mf_set_state('right_of_approval_2')
         elif self.state == 'right_of_approval_2':
-            self.state = 'right_granted'
+            self._mf_set_state('right_granted')
 
     def action_right_of_rejected(self):
+        self._mf_check_write_off(_('Reject Write Off'))
         if self.state == 'right_of_approval_1':
             if not self.member_right_of_remarks:
                 raise ValidationError('Please provide remarks')
             self.remarks = False
-            self.state = 'fully_recover'
-        if self.state == 'right_of_approval_2':
+            self._mf_set_state('fully_recover')
+        elif self.state == 'right_of_approval_2':
             if not self.member_right_of_remarks:
                 raise ValidationError('Please provide remarks')
             if not self.cfo_right_of_remarks:
                 raise ValidationError('Please provide remarks')
             self.remarks = False
-            self.state = 'fully_recover'
+            self._mf_set_state('fully_recover')
+
     def action_view_sale_order(self):
         return {
             'type': 'ir.actions.act_window',

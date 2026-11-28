@@ -1,5 +1,4 @@
 from odoo import api, models, fields, _
-from odoo.exceptions import ValidationError
 from odoo.exceptions import UserError
 
 
@@ -15,6 +14,8 @@ class StockPicking(models.Model):
         string="Show Create Bill Button",
         compute="_compute_show_create_bill"
     )
+
+    remark = fields.Text(string="Remark")
 
     @api.depends('state', 'picking_type_code', 'purchase_id.invoice_status')
     def _compute_show_create_bill(self):
@@ -44,15 +45,9 @@ class StockPicking(models.Model):
 
     def _compute_show_receive_by_weight(self):
         for picking in self:
-            picking.show_receive_by_weight = any(
-                move.product_id.check_stock for move in picking.move_ids if move.product_id
+            picking.show_receive_by_weight = picking.picking_type_code == 'incoming' and any(
+                move.product_id.check_stock and move.state not in ('done', 'cancel') for move in picking.move_ids
             )
-
-    def action_recieve_by_weight(self):
-        """
-        Deprecated method name - kept for backward compatibility.
-        """
-        return self.open_receive_by_weight_wizard()
 
     def open_receive_by_weight_wizard(self):
         """
@@ -77,18 +72,10 @@ class StockPicking(models.Model):
                 'res_id': existing.id,
             }
 
-        # No existing wizard — build initial lines and create a new one
-        lines = []
-        s_no = 1
-        for move in self.move_ids:
-            qty = int(move.product_uom_qty or 0)
-            for _ in range(qty):
-                lines.append((0, 0, {
-                    's_no': s_no,
-                    'product_id': move.product_id.id,
-                    'quantity': 1.0,
-                }))
-                s_no += 1
+        # No existing wizard: one line per unit of the livestock moves
+        lines = Wizard._unit_lines(self)
+        if not lines:
+            raise UserError(_('There is no livestock unit left to receive on %s.') % self.name)
 
         wizard = Wizard.create({
             'picking_id': self.id,

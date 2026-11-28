@@ -1,6 +1,5 @@
 from odoo import api, fields, models, _
-from odoo.exceptions import UserError, ValidationError
-from odoo.tools import float_compare
+from odoo.exceptions import UserError
 
 
 class ReconcileWizard(models.TransientModel):
@@ -230,12 +229,15 @@ class ReconcileWizard(models.TransientModel):
             raise UserError(_('No unmatched transactions found.'))
         
         matching_trans = self.env['bank.reconciliation.transaction']
-        
+        # transactions already reconciled: one query instead of one per transaction
+        done_ids = set(self.env['bank.reconciliation.reconciled'].search(
+            [('transaction_id', 'in', unmatched_trans.ids)]).transaction_id.ids)
+
         if self.match_type == 'intelligent':
             for trans in unmatched_trans:
                 if trans.state == 'reconciled':
                     continue
-                if self.env['bank.reconciliation.reconciled'].search_count([('transaction_id', '=', trans.id)]) > 0:
+                if trans.id in done_ids:
                     continue
                 matches = trans._find_matching_move_lines()
                 for match in matches:
@@ -248,7 +250,7 @@ class ReconcileWizard(models.TransientModel):
             for trans in unmatched_trans:
                 if trans.state == 'reconciled':
                     continue
-                if self.env['bank.reconciliation.reconciled'].search_count([('transaction_id', '=', trans.id)]) > 0:
+                if trans.id in done_ids:
                     continue
                 if abs(trans.debit - total_selected_debit) < 0.01 and abs(trans.credit - total_selected_credit) < 0.01:
                     matching_trans |= trans
@@ -256,7 +258,7 @@ class ReconcileWizard(models.TransientModel):
             for trans in unmatched_trans:
                 if trans.state == 'reconciled':
                     continue
-                if self.env['bank.reconciliation.reconciled'].search_count([('transaction_id', '=', trans.id)]) > 0:
+                if trans.id in done_ids:
                     continue
                 if abs(abs(trans.amount) - total_selected_amount) < 0.01:
                     matching_trans |= trans
@@ -267,7 +269,7 @@ class ReconcileWizard(models.TransientModel):
         for trans in matching_trans:
             if trans.state == 'reconciled':
                 continue
-            if self.env['bank.reconciliation.reconciled'].search_count([('transaction_id', '=', trans.id)]) > 0:
+            if trans.id in done_ids:
                 continue
             
             matching_lines = self.env['account.move.line']

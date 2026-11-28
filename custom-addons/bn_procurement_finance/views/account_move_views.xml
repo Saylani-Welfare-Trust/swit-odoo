@@ -1,5 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+
+    <record id="view_invoice_tree_inherit_bn_procurement_finance" model="ir.ui.view">
+        <field name="name">account.move.tree.inherit.bn.procurement.finance</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_in_invoice_bill_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='amount_total_in_currency_signed']" position="after">
+                <field name="grn_reference"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_invoice_tree_inherit_bulk_date_ref" model="ir.ui.view">
+        <field name="name">account.move.tree.inherit.bulk.date.ref</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_in_invoice_bill_tree"/>
+        <field name="arch" type="xml">
+            <tree position="inside">
+                <header>
+                    <button name="action_bulk_set_date_reference"
+                            string="Bulk Set Date &amp; Reference"
+                            type="object"
+                            groups="bn_procurement_finance.group_finance"/>
+                </header>
+            </tree>
+        </field>
+    </record>
+
     <record id="account_move_view_form_inherit_bn_procurement_finance" model="ir.ui.view">
         <field name="name">account.move.view.form.inherit.bn.procurement.finance</field>
         <field name="model">account.move</field>
@@ -13,12 +41,17 @@
             <xpath expr="//button[@name='action_post'][2]" position="after">
                 <button name="action_finance_confirm_and_post" string="Finance Confirm &amp; Post" type="object"
                         class="oe_highlight" groups="bn_procurement_finance.group_finance"
-                        invisible="move_type != 'in_invoice' or state != 'draft'"/>
+                        invisible="move_type != 'in_invoice' or finance_confirmed or state == 'cancel'"/>
             </xpath>
 
             <xpath expr="//div[@name='button_box']" position="inside">
                 <field name="finance_confirmed" invisible="1"/>
                 <field name="forwarded_to_treasury" invisible="1"/>
+                
+                <!-- Show button only if grn_count > 0 -->
+                <button name="action_view_grn" type="object" class="oe_stat_button" icon="fa-truck" invisible="grn_count == 0">
+                    <field name="grn_count" widget="statinfo" string="Receipts"/>
+                </button>
             </xpath>
 
             <xpath expr="//page[@id='other_tab']" position="after">
@@ -26,6 +59,7 @@
                     <group>
                         <group string="Finance">
                             <field name="vendor_invoice_reference" readonly="finance_confirmed"/>
+                            <field name="grn_reference" readonly="1"/>
                             <field name="finance_match_remarks" readonly="finance_confirmed"/>
                             <field name="finance_confirmed" widget="boolean_toggle" readonly="1"/>
                             <field name="finance_confirmed_by" readonly="1"/>

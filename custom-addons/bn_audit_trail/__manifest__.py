@@ -1,6 +1,6 @@
 {
     'name': 'Audit Trail',
-    'version': '17.0.2.5.0',
+    'version': '17.0.2.5.1',
     'category': 'BytesNode/Audit Trail',
     'summary': 'Track create, update, view and delete activity across all Odoo models by default (standard & custom)',
     'description': """
@@ -20,8 +20,8 @@ Key features
 * Audit Trail > Excluded Models turns a specific model off; removing an
   exclusion is logged.
 * Deleting log entries always leaves a purge entry.
-* Groups: Access Root Menu, User (own activity), Audit (all, read-only),
-  Manager (+ Excluded Models), Admin (+ purge).
+* Groups: Menu, User (own activity), Audit (all, read-only),
+  Manager (+ Excluded Models), Administrator (+ purge).
 """,
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
@@ -33,6 +33,8 @@ Key features
         'views/audit_exclusion_views.xml',
         'views/audit_log_views.xml',
         'views/menu.xml',
+        'views/search_views.xml',
+        'views/search_filters.xml',
     ],
     'installable': True,
     'application': True,

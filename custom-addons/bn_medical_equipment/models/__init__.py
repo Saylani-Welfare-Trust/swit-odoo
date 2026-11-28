@@ -8,3 +8,8 @@ from . import medical_equipment_category
 from . import pos_session
 from . import res_partner
 from . import stock_picking
+from . import pos_cheque
+from . import pos_order
+from . import direct_deposit
+from . import program_types
+from . import res_company

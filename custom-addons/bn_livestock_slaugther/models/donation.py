@@ -1,4 +1,3 @@
-from psycopg2 import IntegrityError
 
 from odoo import models
 
@@ -18,6 +17,8 @@ class Donation(models.Model):
             return {'is_goat_depart': True}
         if 'cow' in product_markers:
             return {'is_meat_depart': True}
+        if 'chicken' in product_markers:
+            return {'is_chicken_depart': True}
         return {}
 
     def _create_livestock_slaughter_records(self):
@@ -32,24 +33,14 @@ class Donation(models.Model):
             if not product or not product.is_livestock:
                 continue
 
-            if slaughter_obj.search_count([('donation_id', '=', donation.id)]):
-                continue
-
-            slaughter_vals = {
+            # an imported donation is one animal
+            vals = {
                 'product_id': product.id,
                 'donee_id': donation.donor_id.id,
-                'donation_id': donation.id,
-                'quantity': 1,
-                'price': donation.amount,
                 'ref': donation.name,
             }
-            slaughter_vals.update(donation._get_livestock_department_vals(product))
-
-            try:
-                with self.env.cr.savepoint():
-                    slaughter_obj.create(slaughter_vals)
-            except IntegrityError:
-                continue
+            vals.update(donation._get_livestock_department_vals(product))
+            slaughter_obj._create_for_source('donation_id', donation, 1, donation.amount, vals)
 
 
 class ImportDonation(models.Model):

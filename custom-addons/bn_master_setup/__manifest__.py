@@ -1,8 +1,8 @@
 {
     'name': 'Master Setup',
-    'version': '1.1',
+    'version': '17.0.1.4.3',
     'author': 'Syed Owais Noor',
-    'website': 'https://bytesnode.com/',
+    'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
     'category': 'BytesNode/Master Setup',
     'depends': [
@@ -13,17 +13,19 @@
         'account',
     ],
     'data': [
+        'data/mail_activity_type.xml',
+        'data/release.xml',
         'data/ir_module_category.xml',
         'security/group.xml',
         'security/ir.model.access.csv',
-        'data/mail_activity_type.xml',
-        'views/source_document.xml',
-        
-        
         'views/menu.xml',
         'views/city.xml',
         'views/bank.xml',
         'views/area.xml',
+        'views/source_document.xml',
+        'views/search_views.xml',
+        'views/search_filters.xml',
+        'views/chatter_forms.xml',
     ],
     'auto_install': False,
     'application': True,

@@ -54,6 +54,29 @@ class MemberApprovalLine(models.Model):
         for line in self:
             line.subtotal = line.quantity * line.unit_price
 
+    @api.constrains('product_id', 'approval_id')
+    def _check_product_category(self):
+        """The requester's Allowed Categories (and their sub-categories), as the picker offers them."""
+        for line in self.filtered('product_id'):
+            allowed = line.approval_id.user_id.allowed_product_category_ids
+            if allowed and not self.env['product.product'].sudo().search_count(
+                    [('id', '=', line.product_id.id), ('categ_id', 'child_of', allowed.ids)]):
+                raise ValidationError(_("%(product)s is not in the product categories allowed to %(user)s.") % {
+                    'product': line.product_id.display_name, 'user': line.approval_id.user_id.display_name})
+
+    @api.constrains('product_id', 'approval_id')
+    def _check_unique_product_per_request(self):
+        for line in self:
+            duplicate = line.approval_id.line_ids.filtered(
+                lambda l: l != line and l.product_id and l.product_id == line.product_id)
+            if duplicate:
+                raise ValidationError(_(
+                    "Product '%(product)s' is already added to %(request)s. "
+                    "Change the quantity on the existing line instead of adding it again.",
+                    product=line.product_id.display_name,
+                    request=line.approval_id.name,
+                ))
+
     @api.depends('product_id', 'approval_id.source_location_id')
     def _compute_on_hand_qty(self):
         for line in self:
@@ -63,23 +86,6 @@ class MemberApprovalLine(models.Model):
                 ).qty_available
             else:
                 line.on_hand_qty = 0.0
-
-    # ------------------------------------------------------------------
-    # Constraints
-    # ------------------------------------------------------------------
-    @api.constrains('product_id', 'approval_id')
-    def _check_unique_product_per_request(self):
-        for line in self:
-            duplicate = line.approval_id.line_ids.filtered(
-                lambda l: l != line and l.product_id == line.product_id
-            )
-            if duplicate:
-                raise ValidationError(_(
-                    "Product '%(product)s' is already added to %(request)s. "
-                    "Change the quantity on the existing line instead of adding it again.",
-                    product=line.product_id.display_name,
-                    request=line.approval_id.name,
-                ))
 
     # ------------------------------------------------------------------
     # Helpers
@@ -134,17 +140,6 @@ class MemberApprovalLine(models.Model):
                         if budget:
                             vals['budget_id'] = budget.id
         return super().create(vals_list)
-    # @api.onchange('budget_id')
-    # def _onchange_budget_id_update_analytic_default(self):
-    #     """When a budget is manually selected on the line, set it as the default on the analytic account."""
-    #     for line in self:
-    #         if line.budget_id and line.analytic_account_id:
-    #             # Optionally, only update if the analytic account has no default yet
-    #             # or update always to keep them in sync
-    #             if not line.analytic_account_id.default_budget_id:
-    #                 line.analytic_account_id.default_budget_id = line.budget_id.id
-    #             # If you want to always override:
-    #             # line.analytic_account_id.default_budget_id = line.budget_id.id
             
 
     product_packaging_id = fields.Many2one(

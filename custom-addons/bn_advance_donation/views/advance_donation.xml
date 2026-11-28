@@ -24,12 +24,11 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="compute_donation" string="Compute Donation" type="object" class="oe_highlight" invisible="state != 'draft'"/>
-                    <button name="action_open_payment_wizard" string="Add Payment" type="object" class="btn-primary" invisible="not advance_donation_lines or remaining_amount == 0"/>
-                    <button name="action_cancel_payment" string="Cancel Payment" type="object" class="btn-warning" confirm="Are you sure you want to cancel payments for non-disbursed lines? This will return the amounts to the receipts." invisible="not advance_donation_lines or paid_amount == 0"/>
-                    <!-- <button name="action_apply_manual_payment" string="Apply Manual Payment" type="object" class="btn-primary" invisible="state != 'draft' or manual_payment_amount == 0"/> -->
-                    <button name="action_refresh_balance" string="Refresh Balance" type="object" class="btn-secondary" invisible="1"/>
-                    <button name="action_send_for_approval" string="Send for Approval" type="object" class="oe_highlight" invisible="state != 'draft'"/>
+                    <button name="compute_donation" string="Compute Donation" type="object" class="oe_highlight" invisible="state != 'draft'" groups="bn_advance_donation.group_adv_don_menu"/>
+                    <button name="action_open_payment_wizard" string="Add Payment" type="object" class="btn-primary" invisible="state != 'approved' or not advance_donation_lines or remaining_amount == 0" groups="bn_advance_donation.group_adv_don_menu"/>
+                    <button name="action_cancel_payment" string="Cancel Payment" type="object" class="btn-warning" confirm="Are you sure you want to cancel payments for non-disbursed lines? This will return the amounts to the receipts." invisible="not advance_donation_lines or paid_amount == 0 or state == 'rejected'" groups="bn_advance_donation.group_adv_don_menu"/>
+                    <button name="action_refresh_balance" string="Refresh Balance" type="object" class="btn-secondary" invisible="1" groups="bn_advance_donation.group_adv_don_menu"/>
+                    <button name="action_send_for_approval" string="Send for Approval" type="object" class="oe_highlight" invisible="state != 'draft'" groups="bn_advance_donation.group_adv_don_menu"/>
                     <button name="action_approved" invisible="state != 'approval_1'" string="Approve" type="object" class="oe_highlight" groups="bn_advance_donation.group_adv_don_approval_1"/>
                     <button name="action_approved" invisible="state != 'approval_2'" string="Approve" type="object" class="oe_highlight" groups="bn_advance_donation.group_adv_don_approval_2"/>
                     <button name="action_rejected" invisible="state != 'approval_1'" string="Reject" type="object" groups="bn_advance_donation.group_adv_don_approval_1"/>
@@ -55,11 +54,11 @@
                             <field name="donor_id" required="1" readonly="state != 'draft'"/>
                             <field name="category_id" required="1" options="{'no_create': True, 'no_edit': True}" readonly="state != 'draft'"/>
                             <field name="contract_type" required="1" readonly="state != 'draft'"/>
-                            <field name="contract_frequency" required="1" invisible="contract_type == 'product'" readonly="state != 'draft'"/>
+                            <field name="contract_frequency" required="contract_type == 'frequency'" invisible="contract_type != 'frequency'" readonly="state != 'draft'"/>
                             <field name="total_product_amount" readonly="not contract_type == 'open_contract'" force_save="1"/>
                             <field name="remaining_amount"/>
-                            <field name="donation_slip_ids" domain="[('state', '=', 'paid'), ('donor_id', '=', donor_id), ('remaining_amount', '>', 0)]" invisible="is_fully_paid == True" widget="many2many_tags" options="{'no_create': True, 'no_edit': True}"  readonly="state != 'draft'" force_save="1"/>
-                            <field name="donation_slip_ids" domain="[('state', '=', 'paid'), ('donor_id', '=', donor_id), ('remaining_amount', '>', 0), ('id', 'in', donation_slip_ids)]" invisible="is_fully_paid == False" widget="many2many_tags" options="{'no_create': True, 'no_edit': True}"  readonly="state != 'draft'" force_save="1"/>
+                            <field name="donation_slip_ids" domain="[('state', '=', 'paid'), ('donor_id', '=', donor_id), ('remaining_amount', '>', 0)]" invisible="is_fully_paid == True" widget="many2many_tags" options="{'no_create': True, 'no_edit': True}"  readonly="state != 'approved'" force_save="1"/>
+                            <field name="donation_slip_ids" domain="[('state', '=', 'paid'), ('donor_id', '=', donor_id), ('remaining_amount', '>', 0), ('id', 'in', donation_slip_ids)]" invisible="is_fully_paid == False" widget="many2many_tags" options="{'no_create': True, 'no_edit': True}"  readonly="state != 'approved'" force_save="1"/>
                             <field name="approval_1_remarks" invisible="state not in ('approval_1', 'rejected')" force_save="1" readonly="state in ('rejected', 'draft')"/>
                             <field name="approval_2_remarks" invisible="state not in ('approval_2', 'rejected')" force_save="1" readonly="state in ('rejected', 'draft')"/>
                             <field name="approval_1_remarks" invisible="is_revert != True or is_revert == True and state != 'draft'" force_save="1" readonly="state in ('draft')"/>
@@ -75,22 +74,21 @@
                                 <field name="amount_percentage" class="oe_inline" readonly="state != 'draft' or contract_type == 'open_contract'" force_save="1"/>
                                 <span class="o_form_label oe_inline">%</span>
                             </div>
-                            <field name="contract_start_date" string="Date" widget="daterange" options="{'end_date_field': 'contract_end_date'}" invisible="contract_type == 'product'" readonly="state != 'draft'"/>
+                            <field name="contract_start_date" string="Date" widget="daterange" options="{'end_date_field': 'contract_end_date'}" invisible="contract_type != 'frequency'" readonly="state != 'draft'"/>
                             <field name="contract_end_date" invisible="1"/>
-                            <field name="no_of_days" readonly="1" force_save="1" invisible="contract_frequency == 'weekly' or contract_type == 'product' or contract_type == 'open_contract'"/>
-                            <field name="no_of_weeks" readonly="1" force_save="1" invisible="contract_frequency == 'daily' or contract_type == 'product'"/>
+                            <field name="no_of_days" readonly="1" force_save="1" invisible="contract_type != 'frequency' or contract_frequency != 'daily'"/>
+                            <field name="no_of_weeks" readonly="1" force_save="1" invisible="contract_type != 'frequency' or contract_frequency != 'weekly'"/>
                             <field name="total_no_of_product" readonly="contract_type in ['frequency','open_contract'] or state != 'draft'" force_save="1" invisible="contract_type == 'open_contract'"/>                            
                             <field name="total_balance" readonly="1" force_save="1"/>
-                            <field name="service_charges" widget="boolean_toggle"/>
+                            <field name="service_charges" widget="boolean_toggle" readonly="state != 'draft'"/>
                             <field name="service_charge_product_id"
                                 invisible="not service_charges"
-                                required="service_charges"/>
+                                required="service_charges"
+                                readonly="state != 'draft'"/>
                             <field name="service_charge_amount"
                                 invisible="not service_charges"
                                 readonly="state != 'draft'"
                                 force_save="1"/>
-                            <!-- <field name="manual_payment_amount" readonly="state != 'draft'"/> -->
-                            <!-- <field name="available_balance" readonly="1" force_save="1" invisible="1"/>                             -->
                             <field name="approved_date" invisible="state != 'approved'" readonly="1"/>
                         </group>
                     </group>
@@ -110,15 +108,13 @@
                                     <field name="date" readonly="1" />
                                     <field name="state" readonly="1" force_save="1" widget="badge" decoration-danger="state == 'unpaid'" decoration-warning="state == 'partial'" decoration-success="state == 'paid'" />
                                     <field name="disbursed_amount" readonly="1"/>
-                                    <field name="is_disbursed" readonly="0"/>
+                                    <field name="is_disbursed" readonly="donation_state != 'approved'"/>
 
-                                    <field name="disbursement_date" readonly="0"/> 
+                                    <field name="disbursement_date" readonly="donation_state != 'approved'"/> 
                                     <button name="action_print_line_non_cash_report" string="Print Non-Cash Report" type="object" class="btn-link" invisible="is_disbursed == False" icon="fa-print"/>
                                     <field name="donation_state" column_invisible="1"/>
                                     <field name="approved_date" column_invisible="1"/>
                                     <field name="currency_id" column_invisible="1"/>
-                                    <!-- <field name="reserved_welfare_line_id" column_invisible="1"/> -->
-                                    <!-- <field name="reserved_welfare_recurring_line_id" column_invisible="1"/> -->
                                 </tree>
                             </field>
                         </page>
@@ -171,8 +167,6 @@
                                     <field name="advance_amount"/>
                                     <field name="disbursed_record"/>
                                     <field name="disbursed_amount"/>
-                                    <!-- <field name="recurring_line_id"/> -->
-                                    <field name="microfinance_id" />
                                     <button name="action_print_line_non_cash_disbursement_report" string="Print Non-Cash Report" type="object" class="btn-link" icon="fa-print"/>
 
                                 </tree>
@@ -184,16 +178,18 @@
                                         <field name="advance_amount" readonly="1"/>
                                         <field name="disbursed_amount" readonly="1"/>
                                     </group>
-                                    <!-- source_links: the Welfare link is added by bn_welfare -->
-                                    <group name="source_links">
-                                        <!-- <field name="recurring_line_id" readonly="1"/> -->
-                                        <field name="microfinance_id" readonly="1"/>
-                                    </group>
+                                    <group name="source_links"/>
                                 </form>
                             </field>
                         </page>
                     </notebook>
                 </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="activity_ids"/>
+                    <field name="message_ids"/>
+                </div>
+
             </form>
         </field>
     </record>

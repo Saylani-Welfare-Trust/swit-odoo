@@ -10,11 +10,11 @@
 
             <!-- Button in the statusbar header, after "Transfer" -->
             <xpath expr="//header/button[@name='action_open_wizard']" position="after">
-                <button name="action_select_advance_donation"
+                <button name="action_select_advance_donation" groups="bn_livestock_slaugther.livestock_slaugther_user_group"
                         type="object"
                         string="Select Advance Donation"
                         class="btn-primary"
-                        invisible="state != 'not_received'"/>
+                        invisible="state != 'not_received' or advance_donation_id"/>
             </xpath>
 
             <!-- Info fields inside the first group, after pos_order_id -->

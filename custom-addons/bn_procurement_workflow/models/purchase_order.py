@@ -4,11 +4,16 @@ from collections import defaultdict
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 
+from odoo.addons.bn_profile_management.models.partner_tag_domain import tag_domain
+
 CFO_GROUP = 'bn_material_request.menu_group_material_request_cfo'
 
 
 class PurchaseOrder(models.Model):
     _inherit = 'purchase.order'
+
+    # only the contacts tagged Vendor
+    partner_id = fields.Many2one(domain=tag_domain('vendor'))
 
     # Final approval before the RFQ can be confirmed into a PO (after CXO and HOD).
     cfo_approved = fields.Boolean('CFO Approved', copy=False, readonly=True, tracking=True)
@@ -101,7 +106,6 @@ class PurchaseOrder(models.Model):
             return
         # Inbox, so the message shows in Discuss rather than going out as one more
         # email. sudo: whoever triggers it need not be allowed to edit other users.
-        user.sudo().filtered(lambda u: u.notification_type != 'inbox').notification_type = 'inbox'
         # mail_notify_author: also sent when the approver is the one who selected the quote.
         self.with_context(mail_notify_author=True).message_notify(
             body=_(
@@ -118,6 +122,12 @@ class PurchaseOrder(models.Model):
     # ------------------------------------------------------------------
     @api.model_create_multi
     def create(self, vals_list):
+        for vals in vals_list:
+            # an RFQ receives the products with the Operation Type of its Purchase Request
+            if vals.get('requisition_id') and not vals.get('picking_type_id'):
+                requisition = self.env['purchase.requisition'].browse(vals['requisition_id']).sudo()
+                if requisition.picking_type_id:
+                    vals['picking_type_id'] = requisition.picking_type_id.id
         orders = super().create(vals_list)
         for order in orders:
             if order.designated_cxo_approver_id and not order.awaiting_quote_selection:
@@ -137,7 +147,20 @@ class PurchaseOrder(models.Model):
                 if new_approver and new_approver != old_approvers.get(order.id) \
                         and not order.awaiting_quote_selection:
                     order._send_cxo_approval_email()
+        if 'picking_type_id' in vals and not self.env.context.get('skip_operation_type_sync'):
+            self._sync_operation_type_to_requisitions()
         return res
+
+    def _sync_operation_type_to_requisitions(self):
+        """An Operation Type changed on an RFQ / Purchase Order goes to its
+        Purchase Requests (its own and the ones consolidated into it), which
+        pass it on to their other open RFQs (_sync_operation_type_to_rfqs)."""
+        # sudo: the requests may be outside what the user editing the order can write
+        for order in self.sudo():
+            requisitions = (order.requisition_id | order.requisition_ids).filtered(
+                lambda requisition: requisition.state not in ('done', 'cancel')
+                and requisition.picking_type_id != order.picking_type_id)
+            requisitions.write({'picking_type_id': order.picking_type_id.id})
 
     # Optional: a manual "resend" button
     def action_resend_cxo_approval_email(self):
@@ -223,10 +246,6 @@ class PurchaseOrder(models.Model):
             available = sum(abs(l.practical_amount) for l in budget_lines)
             rows.append((analytic, budget, required, available))
         return rows
-
-    def _get_accounting_budget_shortfalls(self):
-        self.ensure_one()
-        return [row for row in self._get_accounting_budget_rows() if row[2] > row[3]]
 
     def _get_budget_check_summary(self):
         self.ensure_one()
@@ -352,7 +371,6 @@ class PurchaseOrder(models.Model):
                 'No user currently holds the CFO approval group (%s) - nobody was notified.'
             ) % CFO_GROUP)
             return
-        cfo_users.filtered(lambda u: u.notification_type != 'inbox').notification_type = 'inbox'
         self.message_notify(
             body=body,
             partner_ids=cfo_users.partner_id.ids,
@@ -440,7 +458,8 @@ class PurchaseOrder(models.Model):
         res = super().action_cxo_approve_po()
         for order in self:
             requisition = order.requisition_id
-            if not requisition or not requisition.material_request_id:
+            # a request entered by hand (no Material Request) moves on the same way
+            if not requisition:
                 continue
             if requisition.selected_rfq_id == order and requisition.state == 'vendor_selected':
                 requisition.write({'state': 'cxo_approved'})
@@ -456,6 +475,8 @@ class PurchaseOrder(models.Model):
         if not self.env.user.has_group(CFO_GROUP):
             raise UserError(_('Only the CFO can give CFO approval.'))
         for order in self:
+            if order.state not in ('draft', 'sent'):
+                raise UserError(_('RFQ %s is no longer a request for quotation.') % order.display_name)
             if not (order.cxo_approved and order.hod_approved):
                 raise UserError(_('CXO and HOD approval are required before CFO approval.'))
             if order.cfo_approved:
@@ -464,6 +485,14 @@ class PurchaseOrder(models.Model):
                 raise UserError(_('RFQ %s is waiting for the CFO decision.') % order.display_name)
         held = self._evaluate_cfo_stage()
         return self._shariah_hold_notification() if held else True
+
+    def button_cancel(self):
+        res = super().button_cancel()
+        # sudo: whoever cancels the RFQ need not be allowed to edit the requests
+        self.env['purchase.requisition'].sudo().search([
+            ('selected_rfq_id', 'in', self.filtered(lambda order: order.state == 'cancel').ids),
+        ])._follow_cancelled_selected_rfq()
+        return res
 
     def button_confirm(self):
         for order in self:
@@ -504,3 +533,9 @@ class PurchaseOrder(models.Model):
             requisition.message_post(body=_(
                 'Closed - Purchase Order %(order)s confirmed. %(count)s other RFQ(s) cancelled.'
             ) % {'order': order.display_name, 'count': len(other_rfqs)})
+
+
+class PurchaseOrderStepActivity(models.Model):
+    """Activity for whoever has to act next (step.activity.mixin)."""
+    _name = 'purchase.order'
+    _inherit = ['step.activity.mixin', 'purchase.order']

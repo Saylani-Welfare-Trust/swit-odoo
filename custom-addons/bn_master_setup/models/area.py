@@ -1,8 +1,9 @@
-from odoo import models, fields, api
+from odoo import models, fields
 
 
 class Area(models.Model):
     _name = 'area'
+    _inherit = ['mail.thread', 'mail.activity.mixin']
     _description = "Area"
 
 

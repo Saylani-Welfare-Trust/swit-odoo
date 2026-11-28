@@ -5,4 +5,4 @@ from . import counterfeit_notes
 from . import foreign_currency
 from . import key_issuance
 from . import pos_order
-from . import res_groups
+from . import node

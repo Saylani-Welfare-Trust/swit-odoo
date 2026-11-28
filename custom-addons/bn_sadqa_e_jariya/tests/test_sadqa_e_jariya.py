@@ -26,6 +26,7 @@ class TestSadqaEJariya(TransactionCase):
 
         def user(login, *groups):
             return cls.env['res.users'].create({
+                'all_nodes': True,
                 'name': login, 'login': login,
                 'groups_id': [(6, 0, [ref('base.group_user').id] + [ref(g).id for g in groups])]})
         cls.user = user('sq_user', 'bn_sadqa_e_jariya.group_institutional_disbursement')
@@ -169,7 +170,7 @@ class TestSadqaEJariya(TransactionCase):
     def test_role_steps_need_their_role(self):
         """HOD / Committee / Member steps are refused to a plain User, even over RPC."""
         hod = self.env['res.users'].create({
-            'name': 'sq_hod', 'login': 'sq_hod',
+            'name': 'sq_hod', 'login': 'sq_hod', 'all_nodes': True,
             'groups_id': [(6, 0, [self.env.ref('base.group_user').id,
                                   self.env.ref('bn_sadqa_e_jariya.group_sadqa_jariya_hod').id])]})
         application = self.env['sadqa.jariya'].create({
@@ -250,3 +251,45 @@ class TestSadqaEJariya(TransactionCase):
         self.assertGreater(len(application.message_ids), messages, 'the previous decisions are logged')
         self.assertTrue(any('old committee' in (m.body or '') and 'Reopen Member' in (m.body or '')
                             for m in application.message_ids))
+
+
+    def test_bank_line_disbursed_once_bill_fully_paid(self):
+        # The daily job bills an approved Bank line; a partial payment leaves it Delivered,
+        # full payment disburses the line and the application
+        expense = self.env['account.account'].search([('account_type', '=', 'expense'), ('company_id', '=', self.env.company.id)], limit=1)
+        product = self.env['product.product'].create({'name': 'SJ Support T', 'list_price': 1000, 'detailed_type': 'service',
+                                                      'property_account_expense_id': expense.id})
+        product.product_tmpl_id.is_sadqa_jariya = True
+        application = self.env['sadqa.jariya'].create({'donee_id': self._institution('Bank Masjid').id})
+        line = self.env['sadqa.jariya.line'].create({
+            'application_id': application.id, 'product_id': product.id, 'quantity': 1,
+            'disbursement_category_id': self.env.ref('bn_sadqa_e_jariya.disbursement_category_cash').id})
+        self.assertEqual(line.collection_point, 'bank')
+        application.sudo().write({'state': 'approve', 'order_type': 'one_time'})
+        self.env['sadqa.jariya.line']._auto_create_bank_bills()
+        bill = line.bill_id
+        self.assertEqual((bill.state, bill.amount_total, line.state), ('posted', 1000, 'delivered'))
+        Register = self.env['account.payment.register'].with_context(active_model='account.move', active_ids=bill.ids)
+        Register.create({'amount': 400}).action_create_payments()
+        self.assertEqual(line.state, 'delivered', 'partly paid')
+        Register.create({}).action_create_payments()
+        self.assertEqual((line.state, application.state), ('disbursed', 'disbursed'))
+
+    def test_bank_bill_needs_the_product_expense_account(self):
+        # never "the first expense account found": without one on the product (or its
+        # category) the bill is refused and the line waits
+        category = self.env['product.category'].create({'name': 'SJ No Account T'})
+        category.property_account_expense_categ_id = False  # no company default either
+        product = self.env['product.product'].create({'name': 'SJ No Account T', 'list_price': 500, 'detailed_type': 'service',
+                                                      'categ_id': category.id})
+        product.product_tmpl_id.is_sadqa_jariya = True
+        application = self.env['sadqa.jariya'].create({'donee_id': self._institution('No Account Masjid').id})
+        line = self.env['sadqa.jariya.line'].create({
+            'application_id': application.id, 'product_id': product.id, 'quantity': 1,
+            'disbursement_category_id': self.env.ref('bn_sadqa_e_jariya.disbursement_category_cash').id})
+        with self.assertRaises(UserError):
+            line._create_bill()
+        application.sudo().write({'state': 'approve', 'order_type': 'one_time'})
+        self.env['sadqa.jariya.line']._auto_create_bank_bills()
+        self.assertFalse(line.bill_id)
+        self.assertEqual(line.state, 'draft')

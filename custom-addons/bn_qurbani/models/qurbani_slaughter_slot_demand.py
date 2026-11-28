@@ -1,5 +1,5 @@
 from odoo import models, fields, api, _
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 
 class QurbaniSlaughterSlotDemand(models.Model):
@@ -10,7 +10,7 @@ class QurbaniSlaughterSlotDemand(models.Model):
     
     day_id = fields.Many2one("qurbani.day", string="Day", tracking=True)
     hijri_id = fields.Many2one("hijri", string="Hijri", tracking=True, domain=[('approved', '=', True)])
-    slaughter_location_id = fields.Many2one('stock.location', string="Slaughter Location", tracking=True)
+    slaughter_location_id = fields.Many2one('stock.location', string="Slaughter Location", tracking=True, domain="[('is_slaughter_location', '=', True)]")
     inventory_product_id = fields.Many2one('product.product', string='Inventory Product', tracking=True)
 
     start_time = fields.Float(string="Start Time", tracking=True)
@@ -25,7 +25,7 @@ class QurbaniSlaughterSlotDemand(models.Model):
     current_hissa = fields.Integer('Current Hissa', default=0, tracking=True)
     remaining_hissa = fields.Integer('Remaining Hissa', compute="_compute_remaining_hissa", store=True, tracking=True)
 
-    distribution_location_ids = fields.Many2many('stock.location', string="Distribution Locations")
+    distribution_location_ids = fields.Many2many('stock.location', string="Distribution Locations", domain="[('is_distribution_location', '=', True)]")
 
 
     @api.depends('total_hissa', 'booked_hissa')
@@ -154,6 +154,9 @@ class QurbaniSlaughterSlotDemand(models.Model):
     # UPDATE DEMAND
     # ==================================================
     def update_demand(self):
+        # the button is the group's: also refused over RPC
+        if not self.env.su and not any(self.env.user.has_group(group) for group in ('bn_qurbani.demand_menu_group', 'bn_qurbani.qurbani_manager_group')):
+            raise AccessError(_('You are not allowed to do this action.'))
         current_hijri = self.env['hijri'].search([('approved', '=', True)], order="id desc", limit=1)
 
         if not current_hijri:
@@ -166,10 +169,11 @@ class QurbaniSlaughterSlotDemand(models.Model):
             'name': 'Update Demand',
             'res_model': 'update.qurbani.demand',
             'view_mode': 'form',
-            'view_id': self.env.ref('bn_profile_management.microfinance_application_wizard_form').id,
+            'view_id': self.env.ref('bn_qurbani.update_qurbani_demand_view_form').id,
             'target': 'new',
             'context': {
-                'default_qurbani_slaughter_slot_demand_id': self.id,
+                'default_slaughter_slot_demand_id': self.id,
+                'default_demand': self.demand,
             }
         }
 
@@ -283,12 +287,8 @@ class QurbaniSlaughterSlotDemand(models.Model):
                 required_distribution = demand.total_hissa or 0
 
                 # ==================================================
-                # SPLIT USED / FREE DISTRIBUTION
+                # FREE DISTRIBUTION
                 # ==================================================
-                used_distribution_records = distribution_records.filtered(
-                    lambda r: r.qurbani_order_no
-                )
-
                 free_distribution_records = distribution_records.filtered(
                     lambda r: not r.qurbani_order_no
                 )

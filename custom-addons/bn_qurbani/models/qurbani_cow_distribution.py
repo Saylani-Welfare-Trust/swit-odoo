@@ -12,19 +12,20 @@ state_selection = [
 
 class QurbaniCowDistribution(models.Model):
     _name = 'qurbani.cow.distribution'
+    _inherit = ['mail.thread', 'mail.activity.mixin']
     _description = "Qurbani Cow Distribution"
 
 
     hijri_id = fields.Many2one('hijri', string="Hijri", domain=[('approved', '=', True)])
     day_id = fields.Many2one('qurbani.day', string="Day")
     inventory_product_id = fields.Many2one('product.product', string="Inventory Product")
-    distribution_location_id = fields.Many2one('stock.location', string="Distribution Location")
-    slaughter_location_id = fields.Many2one('stock.location', string="Slaughter Location")
+    distribution_location_id = fields.Many2one('stock.location', string="Distribution Location", domain="[('is_distribution_location', '=', True)]")
+    slaughter_location_id = fields.Many2one('stock.location', string="Slaughter Location", domain="[('is_slaughter_location', '=', True)]")
 
     start_time = fields.Float('Start Time')
     end_time = fields.Float('End Time')
-    slaughter_start_time = fields.Float('Start Time')
-    slaughter_end_time = fields.Float('End Time')
+    slaughter_start_time = fields.Float('Slaughter Start Time')
+    slaughter_end_time = fields.Float('Slaughter End Time')
 
     name = fields.Char('Name', default="New")
 
@@ -41,15 +42,23 @@ class QurbaniCowDistribution(models.Model):
     max_distribution = fields.Integer('Max Distribution', default=1)
 
 
-    @api.model
-    def create(self, vals):
-        if vals.get('name', _('New') == _('New')):
-            vals['name'] = self.env['ir.sequence'].next_by_code('qurbani_cow_distribution') or ('New')
-
-        return super(QurbaniCowDistribution, self).create(vals)
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if not vals.get('name') or vals.get('name') == _('New'):
+                vals['name'] = self.env['ir.sequence'].next_by_code('qurbani_cow_distribution') or ('New')
+        return super().create(vals_list)
     
     def action_approved(self):
+        # the Approve button (No Meat approval) is the Qurbani Manager's, for
+        # undelivered records of at most 2 distributions: also refused over RPC
+        if not self.env.su and not self.env.user.has_group('bn_qurbani.qurbani_manager_group'):
+            raise ValidationError('Only Qurbani Managers can approve.')
         for rec in self:
+            if rec.state not in ('pending', 'not_applicable'):
+                raise ValidationError('Only pending or not applicable records can be approved.')
+            if rec.max_distribution > 2:
+                raise ValidationError('Records with more than 2 distributions cannot be approved.')
             if not rec.remarks:
                 raise ValidationError('Please enter the remarks first for No meet approval.')
             

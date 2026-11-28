@@ -1,7 +1,8 @@
-from odoo import fields, models, _
+from odoo import fields, models
 
 class ShariahLawPerson(models.Model):
     _name = 'shariah.law.person'
+    _inherit = ['mail.thread', 'mail.activity.mixin']
     _description = 'Shariah Law Person'
     
 

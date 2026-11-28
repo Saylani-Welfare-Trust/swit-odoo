@@ -20,7 +20,6 @@ _logger = logging.getLogger(__name__)
 # Sadqa Jaria institutional integration: POST <portal>/rpc/odoo/institutional/<operation>, {"json": ...} envelope
 INSTITUTIONAL_RPC = '/rpc/odoo/institutional/'
 EXPORT_PAGE_SIZE = 50
-EXPORT_MAX_PAGES = 200  # safety stop (up to 10,000 rows) so paging can never loop forever
 
 
 # Portal flow: completed -> Send Form (createApplication) -> form_sent -> Portal Sync imports the submitted form
@@ -82,57 +81,19 @@ class SadqaJariya(models.Model):
         return result.get('json')
 
     @api.model
-    def _iter_portal_export_pages(self, operation):
-        """Yield (page number, rows) for each page of a pending export (getSubmittedForms / getCompletedInquiries).
-
-        Each page is asked with {"limit", "cursor"}, the cursor being the previous page's nextCursor
-        (none for the first page). Paging stops when there is no nextCursor or it repeats;
-        callers stop early by breaking out of the loop.
-        """
-        cursor, seen = None, set()
-        for page in range(1, EXPORT_MAX_PAGES + 1):
+    def _portal_export(self, operation):
+        """All rows of a pending export (getSubmittedForms / getCompletedInquiries), page by page"""
+        rows, cursor, seen = [], None, set()
+        while True:
             payload = {'limit': EXPORT_PAGE_SIZE}
             if cursor:
                 payload['cursor'] = cursor
-            result = self._portal_call(operation, payload) or {}
-            rows = result.get('data') or []
-            _logger.info("Sadqa e Jariya %s page %s (cursor=%r): %s rows", operation, page, cursor, len(rows))
-            yield page, rows
-            cursor = result.get('nextCursor')
+            page = self._portal_call(operation, payload) or {}
+            rows += page.get('data') or []
+            cursor = page.get('nextCursor')
             if not cursor or cursor in seen:
-                return
+                return rows
             seen.add(cursor)
-        _logger.warning("Sadqa e Jariya %s stopped after %s pages", operation, EXPORT_MAX_PAGES)
-
-    @api.model
-    def _portal_export(self, operation):
-        """All rows of a pending export, page by page"""
-        return [row for _page, rows in self._iter_portal_export_pages(operation) for row in rows]
-
-    def _portal_row_imported(self, row):
-        """True for a getCompletedInquiries row whose inquiry report was imported before"""
-        self.ensure_one()
-        report_id = (row.get('inquiry') or {}).get('id')
-        return bool(report_id) and str(report_id) in self.inquiry_report_ids.mapped('external_id')
-
-    def _find_portal_export_rows(self, operation):
-        """This application's rows of a pending export, paged until one not imported yet is found.
-
-        Rows imported before (their acknowledgement never reached the portal) come along too:
-        they are acknowledged again so they leave the export.
-        """
-        self.ensure_one()
-        found, checked, pending_ids = [], 0, set()
-        for page, rows in self._iter_portal_export_pages(operation):
-            checked += len(rows)
-            pending_ids.update(str(row.get('odooId')) for row in rows)
-            found += [row for row in rows if str(row.get('odooId')) == str(self.id)]
-            if any(not self._portal_row_imported(row) for row in found):
-                _logger.info("Sadqa e Jariya %s: %s row found on page %s", self.name, operation, page)
-                return found
-        _logger.info("Sadqa e Jariya %s (odooId %s): nothing new in %s, %s rows on the portal, %s of them imported before; "
-                     "odooIds pending: %s", self.name, self.id, operation, checked, len(found), sorted(pending_ids)[:100])
-        return found
 
     def _generate_portal_password(self):
         alphabet = string.ascii_letters + string.digits
@@ -399,29 +360,19 @@ class SadqaJariya(models.Model):
         return self._show_notification(_('Change Inquiry Officer'), _('%s can now complete the inquiry.') % officer.name, 'success')
 
     @api.model
-    def _sync_portal(self, from_cron=False, only_application=None):
-        """Import the submitted forms and completed inquiries waiting on the portal, then acknowledge them.
-
-        With ``only_application`` (Check Portal Status) only its row is imported, from the export its state
-        waits on, and paging stops on the page that holds it.
-        """
+    def _sync_portal(self, from_cron=False):
+        """Import the submitted forms and completed inquiries waiting on the portal, then acknowledge them"""
         Log = self.env['sadqa.jariya.fetch.log']
         if from_cron and not self._portal_configured():
             return Log
         stages = [
-            # application state, export, ACK, ACK field, import
-            ('form_sent', 'getSubmittedForms', 'acknowledgeDoneeForm', 'form_acknowledged_at', Log._import_form_row),
-            ('send_for_inquiry', 'getCompletedInquiries', 'acknowledgeInquiry', 'inquiry_acknowledged_at', Log._import_inquiry_row),
+            # export, ACK, ACK field, import
+            ('getSubmittedForms', 'acknowledgeDoneeForm', 'form_acknowledged_at', Log._import_form_row),
+            ('getCompletedInquiries', 'acknowledgeInquiry', 'inquiry_acknowledged_at', Log._import_inquiry_row),
         ]
         counts, errors, applications, to_acknowledge = [0, 0], [], self.browse(), []
-        for index, (waiting_state, export, ack, ack_field, import_row) in enumerate(stages):
-            if only_application:
-                if only_application.state != waiting_state:
-                    continue
-                rows = only_application._find_portal_export_rows(export)
-            else:
-                rows = self._portal_export(export)
-            for row in rows:
+        for index, (export, ack, ack_field, import_row) in enumerate(stages):
+            for row in self._portal_export(export):
                 try:
                     application = self.browse(int(row.get('odooId') or 0)).exists()
                 except (TypeError, ValueError):
@@ -461,10 +412,10 @@ class SadqaJariya(models.Model):
         })
 
     def action_check_portal_status(self):
-        """Portal Sync of this application only, then tell what changed"""
+        """Portal Sync, then tell what changed for this application"""
         self.ensure_one()
         state = self.state
-        log = self._sync_portal(only_application=self)
+        log = self._sync_portal()
         if self.state != state:
             message = _('Form imported, you can now Send for Inquiry.') if self.state == 'form_filled' \
                 else _('Inquiry imported, moved to Inquiry Officer.')
@@ -472,11 +423,6 @@ class SadqaJariya(models.Model):
         mine = [line for line in (log.errors or '').splitlines() if f"[{self.name}]" in line]
         if mine:
             return self._show_notification(_('Check Portal Status'), '\n'.join(mine), 'danger')
-        if state == 'form_sent':
-            message = _('The portal has no submitted form waiting for this application yet.')
-        elif self in log.record_ids:
-            message = _('The portal only returned an inquiry report imported before, not the current one (report %s).') \
-                % (self.portal_report_id or '-')
-        else:
-            message = _('The portal has no completed inquiry waiting for this application yet.')
+        message = _('The donee has not submitted the form yet.') if state == 'form_sent' \
+            else _('The inquiry officer has not completed the inquiry yet.')
         return self._show_notification(_('Check Portal Status'), message, 'warning')

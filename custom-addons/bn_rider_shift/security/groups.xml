@@ -57,8 +57,4 @@
         <field name="implied_ids" eval="[(6, 0, [ref('rider_shift_manager_group'), ref('rider_shift_audit_group')])]"/>
     </record>
 
-    <!-- pre_production upgrade only: Donation Box Managers / Audit keep reading
-         rider collections (see res.groups._keep_pre_production_collection_read). -->
-    <function model="res.groups" name="_keep_pre_production_collection_read"/>
-
 </odoo>

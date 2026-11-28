@@ -63,29 +63,37 @@ patch(ActionScreen.prototype, {
 
             const payload = {
                 'donor_id': donor_id,
+                // the register name given with the Donor button, printed on the receipt instead of the donor's name
+                'favor': order.favor || false,
                 'order_lines': this.prepareOrderLines(orderLines),
             };
 
             await this.orm.call('donation.in.kind', "create_din_record", [payload]).then((data) => {
                 if (data.status === 'error') {
+                    // nothing was recorded: keep the order so it can be corrected
                     this.popup.add(ErrorPopup, {
                         title: _t("Error"),
                         body: data.body,
                     });
+                    return;
                 }
                 
                 if (data.status === 'success') {
                     order.set_source_document(data.origin);
 
-                    this.notification.add(_t("Operation Successful"), {
-                        type: "info",
-                    });
+                    // the receipt message result (WhatsApp / SMS) is shown when it did not go as planned
+                    const notification = data.notification;
+                    this.notification.add(
+                        notification && notification.status !== "success" ? notification.message : _t("Operation Successful"),
+                        { type: !notification || notification.status === "success" ? "info" : "warning" }
+                    );
 
                     this.cancel();
 
-                    this.report.doAction("bn_donation_in_kind.action_report_donation_in_kind", [
-                        data.id,
-                    ]);
+                    this.report.doAction(
+                        "bn_donation_in_kind.action_report_donation_in_kind_combined",
+                        data.ids || [data.id]
+                    );
                 }
                 this.pos.removeOrder(order);
                 this.pos.add_new_order();

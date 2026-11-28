@@ -23,8 +23,8 @@
                 <header>
                     <field name="is_picking" invisible="1"/>
 
-                    <button string="Confirm" name="action_confirm" type="object" class="oe_highlight" invisible="state == 'received'"/>
-                    <button string="Validate Picking" name="action_validate_picking" type="object" class="oe_highlight" invisible="is_picking"/>
+                    <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Confirm" name="action_confirm" type="object" class="oe_highlight" invisible="state == 'received'"/>
+                    <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Validate Picking" name="action_validate_picking" type="object" class="oe_highlight" invisible="is_picking"/>
 
                     <field name="state" widget="statusbar" statusbar_visible="not_received, received"/>
                 </header>
@@ -41,6 +41,10 @@
                         </group>
                         <group name="livestock_cutting_col_2">
                             <field name="code" />
+                            <field name="slaughter_location_id" options="{'no_create': True, 'no_edit': True}" readonly="is_picking" required="not is_picking"/>
+                            <field name="cutting_location_id" options="{'no_create': True, 'no_edit': True}" readonly="is_picking" required="not is_picking"/>
+                            <field name="warehouse_id"/>
+                            <field name="node_id"/>
                         </group>
                     </group>
                 </sheet>
@@ -57,10 +61,11 @@
         <field name="name">Livestock Cutting</field>
         <field name="res_model">livestock.slaugther</field>
         <field name="view_mode">tree,form</field>
-        <field name="domain">[('state', '=', 'cutting')]</field>
+        <field name="domain">[('state', 'in', ('cutting', 'material_request'))]</field>
         <field name="context">{
             'create': 0,
             'edit': 0,
+            'search_default_filter_my_records': 1,
         }</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">No livestock records are currently in Cutting.</p>
@@ -69,6 +74,7 @@
 
     <menuitem
         id="cutting_menu"
+        groups="bn_livestock_slaugther.livestock_slaugther_user_group,bn_livestock_slaugther.livestock_slaugther_audit_group"
         name="Cutting"
         action="livestock_cutting_action"
         parent="bn_livestock_slaugther.livestock_menu"

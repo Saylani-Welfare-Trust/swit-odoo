@@ -1,4 +1,3 @@
-from psycopg2 import IntegrityError
 
 from odoo import models
 
@@ -18,6 +17,8 @@ class DirectDeposit(models.Model):
             return {'is_goat_depart': True}
         if 'cow' in product_markers:
             return {'is_meat_depart': True}
+        if 'chicken' in product_markers:
+            return {'is_chicken_depart': True}
         return {}
 
     def _create_livestock_slaughter_records(self):
@@ -31,32 +32,29 @@ class DirectDeposit(models.Model):
             livestock_lines = deposit.direct_deposit_line_ids.filtered(
                 lambda line: line.product_id.is_livestock and line.quantity > 0
             )
+            # the lines of the Donation Home Services the deposit pays (or moved
+            # them into): the services make their records once Paid
+            services = deposit.sudo().dhs_ids
+            if deposit.source_model == 'donation_home_service':
+                services |= services.browse(deposit.source_record_id).exists()
+            service_products = services.donation_home_service_line_ids.product_id
+            livestock_lines -= deposit._get_non_donor_lines().filtered(
+                lambda line: line.product_id in service_products)
             if not livestock_lines:
                 continue
 
-            existing_line_ids = set(slaughter_obj.search([
-                ('direct_deposit_line_id', 'in', livestock_lines.ids),
-            ]).mapped('direct_deposit_line_id').ids)
-
             for line in livestock_lines:
-                if line.id in existing_line_ids:
-                    continue
-
-                slaughter_vals = {
+                vals = {
                     'product_id': line.product_id.id,
                     'donee_id': deposit.donor_id.id,
-                    'direct_deposit_line_id': line.id,
-                    'quantity': int(line.quantity),
-                    'price': line.amount,
                     'ref': deposit.name,
+                    # the POS session / POS the deposit was made at
+                    **deposit._pos_link_vals(),
                 }
-                slaughter_vals.update(deposit._get_livestock_department_vals(line.product_id))
-
-                try:
-                    with self.env.cr.savepoint():
-                        slaughter_obj.create(slaughter_vals)
-                except IntegrityError:
-                    continue
+                vals.update(deposit._get_livestock_department_vals(line.product_id))
+                # line.amount is the unit price
+                slaughter_obj._create_for_source(
+                    'direct_deposit_line_id', line, line.quantity, line.amount * line.quantity, vals)
 
     def action_clear(self):
         res = super().action_clear()

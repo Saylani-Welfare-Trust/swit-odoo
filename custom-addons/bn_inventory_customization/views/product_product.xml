@@ -14,23 +14,7 @@
                     <label for="check_stock"/>
                 </span>
             </xpath>
-            
-            <!-- Add Livestock Configuration section in General Information tab -->
-            <xpath expr="//group[@name='group_general']" position="after">
-                <group string="Livestock Configuration" name="livestock_config" invisible="check_stock == False">
-                    <group>
-                        <field name="livestock_variant" options="{'no_create': True, 'no_open': True}"/>
-                        <field name="purchase_product" options="{'no_create': True, 'no_open': True}"/>
-                    </group>
-                    <group>
-                        <field name="main_attribute_id" options="{'no_create': True, 'no_open': True}"/>
-                    </group>
-                </group>
-            </xpath>
 
-            <xpath expr="//field[@name='detailed_type']" position="after">
-                <field name="analytic_account_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="0"/>
-            </xpath>
         </field>
     </record>
 

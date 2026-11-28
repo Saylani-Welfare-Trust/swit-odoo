@@ -1,17 +1,63 @@
 from odoo import models, fields, api, _
-from odoo.exceptions import UserError
-from datetime import date, timedelta
+from odoo.exceptions import AccessError, UserError
+from datetime import timedelta
+
+from .res_partner_category import donor_account_domain
+
+STATE_LABELS = {
+    'draft': 'Draft', 'approval_1': 'Approval 1', 'approval_2': 'Approval 2',
+    'approved': 'Approved', 'rejected': 'Rejected',
+}
+APPROVAL_GROUPS = {
+    'approval_1': 'bn_advance_donation.group_adv_don_approval_1',
+    'approval_2': 'bn_advance_donation.group_adv_don_approval_2',
+}
+
+# The terms of a donation: set in Draft, fixed once it is sent for approval
+# (what the approvers approved is what is paid and disbursed)
+TERM_FIELDS = {
+    'donor_id', 'category_id', 'contract_type', 'payment_type', 'total_no_of_product',
+    'contract_frequency', 'product_id', 'amount_percentage', 'no_of_product',
+    'contract_start_date', 'contract_end_date', 'no_of_days', 'no_of_weeks',
+    'service_charges', 'service_charge_product_id', 'service_charge_amount',
+}
+
+
+def changed_fields(record, vals, names):
+    """The fields of ``names`` that ``vals`` really changes on ``record``."""
+    changed = set()
+    for name in names & set(vals):
+        field = record._fields[name]
+        new = vals[name]
+        old = record[name].id if field.type == 'many2one' else record[name]
+        if field.type == 'many2one':
+            new = new or False
+        if (old or False) != (new or False):
+            changed.add(name)
+    return changed
+
+
+# An open contract is one amount: no frequency, no date range
+OPEN_CONTRACT_EMPTY = {
+    'contract_frequency': False,
+    'contract_start_date': False,
+    'contract_end_date': False,
+    'no_of_days': 0,
+    'no_of_weeks': 0,
+}
+
 
 class AdvanceDonation(models.Model):
     _name = 'advance.donation'
     _description = "Advance Donation"
-    # _table = 'advance_donation_new'   
+    _inherit = ['step.activity.mixin', 'mail.thread', 'mail.activity.mixin']
 
     name = fields.Char(string="Name", required=True, copy=False, readonly=True, default=lambda self: _('New'))
+    # only donors registered for Advance Donation (Record Search > Donor Account)
     donor_id = fields.Many2one(
         'res.partner', 
         string='Donor',
-        domain=[('category_id.name', '=', 'Donor')]
+        domain=donor_account_domain,
     )
     category_id = fields.Many2one('advance.donation.category', string='Category')
     contract_type = fields.Selection([('product', 'Quantity Based'),
@@ -24,7 +70,7 @@ class AdvanceDonation(models.Model):
                                    string='Payment Type', default='cash')
 
     total_no_of_product = fields.Integer('Total No of Products')
-    donation_slip_ids = fields.Many2many('advance.donation.receipt', 'rel_2', string='Donation Slip')
+    donation_slip_ids = fields.Many2many('advance.donation.receipt', 'rel_2', string='Donation Slip', copy=False)
 
     contract_frequency = fields.Selection([('daily', 'Daily'),
                                     ('weekly', 'Weekly')],
@@ -42,8 +88,8 @@ class AdvanceDonation(models.Model):
     no_of_weeks = fields.Integer('No of Weeks')
 
     is_revert = fields.Boolean()
-    approval_1_remarks = fields.Html(string="Remarks")
-    approval_2_remarks = fields.Html(string="Remarks")
+    approval_1_remarks = fields.Html(string='Approval (1) Remarks')
+    approval_2_remarks = fields.Html(string='Approval (2) Remarks')
 
     currency_id = fields.Many2one('res.currency', 'Currency', default=lambda self: self.env.company.currency_id.id)
     total_product_amount = fields.Monetary('Total Amount', currency_field='currency_id')
@@ -52,8 +98,6 @@ class AdvanceDonation(models.Model):
     
     # New fields for balance management
     total_balance = fields.Monetary('Total Balance', currency_field='currency_id', compute='_compute_total_balance', store=False)
-    # manual_payment_amount = fields.Monetary('Manual Payment Amount', currency_field='currency_id', default=0 ,store=True)
-    # available_balance = fields.Monetary('Available Balance', currency_field='currency_id', compute='_compute_available_balance', store=True)
 
     state = fields.Selection([
         ('draft', 'Draft'),
@@ -87,11 +131,37 @@ class AdvanceDonation(models.Model):
         currency_field='currency_id'
     )
 
-    @api.model
-    def create(self, vals):
-        if vals.get('name', _('New') == _('New')):
-            vals['name'] = self.env['ir.sequence'].next_by_code('advance.donation') or ('New')
-        return super().create(vals)
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get('name', _('New')) == _('New'):
+                vals['name'] = self.env['ir.sequence'].next_by_code('advance.donation') or _('New')
+            if vals.get('contract_type') == 'open_contract':
+                vals.update(OPEN_CONTRACT_EMPTY)
+        records = super().create(vals_list)
+        records.filtered('donation_slip_ids')._check_slip_allowed()
+        return records
+
+    # ------------------------------------------------------------------
+    # Workflow checks
+    # ------------------------------------------------------------------
+    def _check_slip_allowed(self):
+        """Donation slips (receipts) are used only on an approved donation."""
+        self._check_donation_state(('approved',), _('Add Donation Slip'))
+
+    def _check_donation_state(self, allowed, action):
+        for rec in self:
+            if rec.state not in allowed:
+                raise UserError(_('"%(action)s" is not possible for %(name)s in status "%(state)s".') % {
+                    'action': action, 'name': rec.name, 'state': STATE_LABELS.get(rec.state, rec.state)})
+
+    def _check_approver(self, action):
+        """The approver of the current approval step decides."""
+        self._check_donation_state(('approval_1', 'approval_2'), action)
+        for rec in self:
+            if not self.env.su and not self.env.user.has_group(APPROVAL_GROUPS[rec.state]):
+                raise AccessError(_('Only %(step)s approvers can do "%(action)s" on %(name)s.') % {
+                    'step': STATE_LABELS[rec.state], 'action': action, 'name': rec.name})
 
     @api.depends('advance_donation_lines')
     def _compute_amount(self):
@@ -108,15 +178,9 @@ class AdvanceDonation(models.Model):
 
     @api.depends('advance_donation_lines.is_disbursed')
     def _compute_fully_disbursed(self):
-        donation_length = len(self.advance_donation_lines)
-        disbursed_records = self.advance_donation_lines.filtered(
-            lambda line: line.is_disbursed == True
-        )
-        disbursed_records = len(disbursed_records)
-        if donation_length <= disbursed_records:
-            self.is_fully_disbursed = True
-        else:
-            self.is_fully_disbursed = False
+        for rec in self:
+            lines = rec.advance_donation_lines
+            rec.is_fully_disbursed = bool(lines) and all(lines.mapped('is_disbursed'))
     
     @api.depends('donor_id', 'donation_slip_usage_lines', 'donation_slip_usage_lines.usage_amount')
     def _compute_total_balance(self):
@@ -139,11 +203,6 @@ class AdvanceDonation(models.Model):
             else:
                 rec.total_balance = 0
     
-    # @api.depends('total_balance', 'manual_payment_amount')
-    # def _compute_available_balance(self):
-    #     """Calculate available balance after manual payment"""
-    #     for rec in self:
-    #         rec.available_balance = rec.total_balance - rec.manual_payment_amount
     
     @api.onchange('contract_type')
     def _onchange_contract_type(self):
@@ -151,6 +210,9 @@ class AdvanceDonation(models.Model):
             self.total_no_of_product = 1
             self.no_of_product = 1   # also for consistency
             self.amount_percentage = 100.00
+            self.update(OPEN_CONTRACT_EMPTY)
+        elif self.contract_type == 'frequency' and not self.contract_frequency:
+            self.contract_frequency = 'daily'
     @api.onchange('service_charges')
     def _onchange_service_charges(self):
         if not self.service_charges:
@@ -165,12 +227,16 @@ class AdvanceDonation(models.Model):
         )
 
     def compute_donation(self):
+        self.ensure_one()
+        self._check_donation_state(('draft',), _('Compute Donation'))
+        if any(self.advance_donation_lines.mapped('paid_amount')) or self.advance_donation_lines.filtered('is_disbursed'):
+            raise UserError(_('%s already has payments or disbursements: cancel the payments before computing the lines again.') % self.name)
         self.advance_donation_lines.unlink()
         amount = (self.product_id.lst_price / 100) * self.amount_percentage
         unit_service_charge = self.service_charge_amount or 0.0 if self.service_charges else 0.0
 
         dates = []
-        if self.contract_type in ('frequency', 'open_contract') and self.contract_start_date and self.contract_end_date:
+        if self.contract_type == 'frequency' and self.contract_start_date and self.contract_end_date:
             start_date = fields.Date.from_string(self.contract_start_date)
             end_date = fields.Date.from_string(self.contract_end_date)
             if self.contract_frequency == 'daily':
@@ -201,27 +267,6 @@ class AdvanceDonation(models.Model):
                     })
                     serial += 1
                     total_lines += 1
-        elif self.contract_type == 'open_contract' and dates:
-            # The total is spread over the days (or weeks), the last line takes the rounding difference
-            currency = self.currency_id or self.env.company.currency_id
-            count = len(dates)
-            share = currency.round(self.total_product_amount / count)
-            charge_share = currency.round(line_service_charge / count)
-            for line_date in dates:
-                last = serial == count
-                line_amount = self.total_product_amount - share * (count - 1) if last else share
-                line_charge = line_service_charge - charge_share * (count - 1) if last else charge_share
-                self.advance_donation_lines.create({
-                    'serial_no': serial,
-                    'product_id': self.product_id.id,
-                    'amount': line_amount,
-                    'service_charge_amount': line_charge,
-                    'remaining_amount': line_amount + line_charge,
-                    'advance_donation_id': self.id,
-                    'date': line_date,
-                })
-                serial += 1
-                total_lines += 1
         else:
             # Lines that are not spread over days are dated the day they are computed
             today = fields.Date.context_today(self)
@@ -260,7 +305,6 @@ class AdvanceDonation(models.Model):
     def onchange_donor_id(self):
         """Refresh balance when donor changes"""
         self._compute_total_balance()
-        # self._compute_available_balance()
 
     @api.onchange('contract_start_date', 'contract_end_date', 'contract_frequency')
     def compute_no_of_days(self):
@@ -291,94 +335,54 @@ class AdvanceDonation(models.Model):
 
 
     def action_send_for_approval(self):
-        # self._validate_manual_payment()
+        self._check_donation_state(('draft',), _('Send for Approval'))
+        for rec in self:
+            if not rec.advance_donation_lines:
+                raise UserError(_('Compute the donation lines of %s before sending it for approval.') % rec.name)
         self.write({'state': 'approval_1'})
     
-    # def _validate_manual_payment(self):
-    #     """Validate that manual payment doesn't exceed available balance"""
-    #     if self.manual_payment_amount > self.total_balance:
-    #         raise UserError(
-    #             f'Manual payment amount ({self.manual_payment_amount}) cannot be greater than '
-    #             f'total available balance ({self.total_balance})'
-    #         )
-        
-    #     if self.manual_payment_amount > self.remaining_amount:
-    #         # Allow partial payment but show warning
-    #         return True
-    
-    # def action_apply_manual_payment(self):
-    #     """Apply manual payment to donation lines"""
-    #     self._validate_manual_payment()
-    #     if self.manual_payment_amount <= 0:
-    #         raise UserError('Please enter a valid payment amount')
-
-    #     # Get available receipts in FIFO order (oldest first)
-    #     available_receipts = self.env['advance.donation.receipt'].search([
-    #         ('donor_id', '=', self.donor_id.id),
-    #         ('state', '=', 'paid'),
-    #         ('remaining_amount', '>', 0)
-    #     ], order='date asc, id asc')
-    #     if not available_receipts:
-    #         raise UserError('No available donation receipts found for this donor')
-
-    #     # Apply FIFO logic to determine which receipts to use
-    #     receipts_to_use = self._get_receipts_for_payment(available_receipts, self.manual_payment_amount)
-
-    #     # Auto-attach the receipts to donation_slip_ids field
-    #     current_slips = list(self.donation_slip_ids.ids)
-    #     for receipt in receipts_to_use:
-    #         if receipt.id not in current_slips:
-    #             current_slips.append(receipt.id)
-
-    #     # Update donation_slip_ids which will trigger onchange_donation_slip_ids automatically
-    #     self.write({'donation_slip_ids': [(6, 0, current_slips)]})
-
         # Now reset manual_payment_amount AFTER distribution
-        # self.manual_payment_amount = 0
     
     def action_refresh_balance(self):
         """Refresh total balance computation"""
         self._compute_total_balance()
-        # self._compute_available_balance()
         return True
 
     def action_approved(self):
-        if self.state == 'approval_1':
-            self.write({'state': 'approval_2'})
-        else:
-            self.write({
-                'approved_date': fields.datetime.now(),
-                'state': 'approved'
-            })
+        self._check_approver(_('Approve'))
+        for rec in self:
+            if rec.state == 'approval_1':
+                rec.write({'state': 'approval_2'})
+            else:
+                rec.write({'approved_date': fields.Datetime.now(), 'state': 'approved'})
+
+    def _check_remarks(self):
+        for rec in self:
+            if not (rec.approval_1_remarks if rec.state == 'approval_1' else rec.approval_2_remarks):
+                raise UserError(_('Please provide remarks'))
 
     def action_revert(self):
-        if self.state == 'approval_1':
-            if not self.approval_1_remarks:
-                raise UserError('Please provide remarks')
-            self.is_revert = True
-            self.write({'state': 'draft'})
-        if self.state == 'approval_2':
-            if not self.approval_2_remarks:
-                raise UserError('Please provide remarks')
-            self.is_revert = True
-            self.write({'state': 'approval_1'})
+        self._check_approver(_('Revert'))
+        self._check_remarks()
+        for rec in self:
+            rec.write({'is_revert': True, 'state': 'draft' if rec.state == 'approval_1' else 'approval_1'})
 
     def action_rejected(self):
-        if self.state == 'approval_1':
-            if not self.approval_1_remarks:
-                raise UserError('Please provide remarks')
-        if self.state == 'approval_2':
-            if not self.approval_2_remarks:
-                raise UserError('Please provide remarks')
+        self._check_approver(_('Reject'))
+        self._check_remarks()
         self.write({'state': 'rejected'})
 
     def action_cancel_payment(self):
         """Cancel payment for non-disbursed lines and return amounts to receipts"""
         self.ensure_one()
+        self._check_donation_state(('draft', 'approval_1', 'approval_2', 'approved'), _('Cancel Payment'))
         
-        # Get non-disbursed lines
-        non_disbursed_lines = self.advance_donation_lines.filtered(lambda l: not l.is_disbursed)
-        
+        # A line of which anything was disbursed keeps its payment: refunding it
+        # would give the disbursed part out a second time
+        def used(line):
+            return line.is_disbursed or line.disbursed_amount > 0
+        non_disbursed_lines = self.advance_donation_lines.filtered(lambda l: not used(l))
+
         if not non_disbursed_lines:
             raise UserError('No non-disbursed lines to cancel. All lines have been disbursed.')
         
@@ -389,7 +393,7 @@ class AdvanceDonation(models.Model):
         old_receipts = self.donation_slip_ids
         
         # Calculate total disbursed amount BEFORE unlinking usage lines
-        disbursed_lines = self.advance_donation_lines.filtered(lambda l: l.is_disbursed)
+        disbursed_lines = self.advance_donation_lines.filtered(used)
         total_disbursed_amount = sum(disbursed_lines.mapped('paid_amount')) if disbursed_lines else 0
         
         # Remove all existing usage lines
@@ -412,8 +416,6 @@ class AdvanceDonation(models.Model):
             sorted_receipts = self.donation_slip_ids.sorted(lambda x: (x.date, x.id))
             remaining_to_allocate = total_disbursed_amount
             
-            # Track how much we've allocated from each receipt in this operation
-            allocated_per_receipt = {}
             
             for receipt in sorted_receipts:
                 if remaining_to_allocate <= 0:
@@ -453,6 +455,7 @@ class AdvanceDonation(models.Model):
         
         # Create Customer Payment (Sent) for the cancelled amount
         if cancelled_amount > 0 and self.donor_id:
+            journal = self.env.company._get_advance_donation_journal()
             payment_vals = {
                 'payment_type': 'outbound',
                 'partner_type': 'customer',
@@ -461,15 +464,12 @@ class AdvanceDonation(models.Model):
                 'currency_id': self.currency_id.id,
                 'date': fields.Date.today(),
                 'ref': f'Cancelled payment for {self.name}',
-                'journal_id': self.env['account.journal'].search([
-                    ('type', '=', 'bank'),
-                    ('company_id', '=', self.env.company.id)
-                ], limit=1).id,
+                'journal_id': journal.id,
             }
-            
-            payment = self.env['account.payment'].create(payment_vals)
-            # Optionally post the payment automatically
-            # payment.action_post()
+
+            # Advance Donation users cancel payments (the button's group) but have no
+            # accounting rights: the refund payment is created on their behalf
+            self.env['account.payment'].sudo().create(payment_vals)
         
         # Reload the form view
         return {
@@ -481,76 +481,30 @@ class AdvanceDonation(models.Model):
             'context': self.env.context,
         }
 
-    def onchange_donation_slip_ids(self,amount):
-        # Reset all donation lines to unpaid state
-        for rec in self.advance_donation_lines:
-            rec.paid_amount = 0
-            rec.remaining_amount = rec.amount + rec.service_charge_amount
-
-        # Use manual_payment_amount instead of total from all slips
-        payment_to_distribute = amount
-        remaining_value = payment_to_distribute
-
-        # If no manual payment amount is set, don't distribute anything
-        if payment_to_distribute <= 0:
-            return
-
-        # Sort donation slips by date for FIFO logic
-        sorted_donation_slips = self.donation_slip_ids.sorted(lambda x: (x.date, x.id))
-
-        for donation_slip in sorted_donation_slips:
-            donation_slip_remaining_amount = donation_slip.amount - donation_slip.used_amount
-
-            if donation_slip_remaining_amount <= 0 or remaining_value <= 0:
-                continue
-
-            for donation_line in self.advance_donation_lines:
-                remaining_installment_amount = donation_line.remaining_amount
-                if remaining_installment_amount <= 0:
-                    continue
-
-                if remaining_value <= 0:
-                    break  # Exit the loop if there's no remaining value to distribute
-
-                # Skip if the line is already fully paid
-                if donation_line.paid_amount >= donation_line.amount:
-                    continue
-
-                # Only continue if there's still remaining amount for both the donation slip and donation line
-                if donation_slip_remaining_amount <= 0:
-                    continue  # Skip if this donation slip has no remaining amount to use
-
-                # Determine how much can be paid from this donation slip
-                amount_to_pay = min(remaining_installment_amount, donation_slip_remaining_amount, remaining_value)
-
-                # Update the donation line's paid amount
-                donation_line.write({
-                    'paid_amount': donation_line.paid_amount + amount_to_pay,
-                    'remaining_amount': donation_line.remaining_amount - amount_to_pay
-                })
-
-                # Update remaining values
-                remaining_value -= amount_to_pay  # Deduct from the total remaining value
-                donation_slip_remaining_amount -= amount_to_pay  # Deduct from the slip's available balance
-                remaining_installment_amount -= amount_to_pay  # Deduct from the line's remaining balance
-
-                # Create a DonationSlipUsage record to track the used amount
-                self.env['advance.donation.slip.usage'].create({
-                    'advance_donation_id': self.id,
-                    'donation_slip_id': donation_slip.id,
-                    'usage_amount': amount_to_pay,
-                    'receipt_date': date.today()
-                })
-
     def write(self, vals):
+        if not self.env.su:
+            for rec in self.filtered(lambda r: r.state != 'draft'):
+                changed = changed_fields(rec, vals, TERM_FIELDS)
+                if changed:
+                    raise UserError(_('The terms of %(name)s can only be changed in Draft (status: %(state)s). '
+                                      'Changed: %(fields)s.') % {
+                        'name': rec.name, 'state': STATE_LABELS.get(rec.state, rec.state),
+                        'fields': ', '.join(sorted(rec._fields[f].string for f in changed))})
+        if vals.get('contract_type') == 'open_contract':
+            vals = dict(vals, **OPEN_CONTRACT_EMPTY)
         # Only handle donation_slip_ids changes, don't unlink usage lines for other field updates
         if 'donation_slip_ids' in vals:
             # Store old receipts for recomputation
             old_donation_receipts = self.donation_slip_ids
-            
+            old_slips = {rec.id: rec.donation_slip_ids for rec in self}
+
             # Perform the write operation
             res = super(AdvanceDonation, self).write(vals)
-            
+
+            # A slip can be added only once the donation is approved; removing
+            # slips (Cancel Payment) stays possible in every state.
+            self.filtered(lambda rec: rec.donation_slip_ids - old_slips[rec.id])._check_slip_allowed()
+
             # Trigger receipt recomputation for old and new receipts
             for donation_slip in old_donation_receipts:
                 donation_slip._compute_amount()
@@ -563,55 +517,24 @@ class AdvanceDonation(models.Model):
             # For other field updates, just do the normal write
             return super(AdvanceDonation, self).write(vals)
     
-    def _get_receipts_for_payment(self, available_receipts, payment_amount):
-        """Get receipts needed for payment using FIFO basis"""
-        receipts_to_use = []
-        remaining_amount = payment_amount
-        
-        for receipt in available_receipts:
-            if remaining_amount <= 0:
-                break
-                
-            receipt_available = receipt.remaining_amount
-            if receipt_available > 0:
-                receipts_to_use.append(receipt)
-                remaining_amount -= receipt_available
-        
-        return receipts_to_use
-    
-    def get_used_receipts_data(self):
-        """Get data for used donation receipts"""
-        usage_lines = self.donation_slip_usage_lines
-        return [{
-            'receipt_name': line.donation_slip_id.name,
-            'receipt_amount': line.donation_slip_id.amount,
-            'used_amount': line.usage_amount,
-            'receipt_date': line.donation_slip_id.date,
-            'payment_type': line.donation_slip_id.payment_type,
-        } for line in usage_lines]
-
-
     def _compute_fully_paid(self):
-        paid_lines = self.advance_donation_lines.filtered(lambda line: line.state == 'paid')
-
-        if len(paid_lines) == len(self.advance_donation_lines):
-            self.is_fully_paid = True
-            return {
-                'domain': {
-                    'donation_slip_ids': [('id', 'in', self.donation_slip_ids.ids)]
-                    # Only show already selected records
-                }
-            }
-        else:
-            self.is_fully_paid = False
+        for rec in self:
+            lines = rec.advance_donation_lines
+            rec.is_fully_paid = bool(lines) and all(state == 'paid' for state in lines.mapped('state'))
     
     def action_print_non_cash_report(self):
         return self.env.ref('bn_advance_donation.action_report_advance_donation_non_cash').report_action(self)
     
     def allocate_payment(self, amount, receipt_ids):
         self.ensure_one()
+        self._check_donation_state(('approved',), _('Add Payment'))
         if amount <= 0:
             raise UserError(_('Payment amount must be positive.'))
+        foreign = self.env['advance.donation.receipt'].browse(receipt_ids).filtered(
+            lambda r: r.donor_id != self.donor_id or r.state != 'paid')
+        if foreign:
+            raise UserError(_('Only paid receipts of the donor %(donor)s can be used (not %(receipts)s).') % {
+                'donor': self.donor_id.display_name, 'receipts': ', '.join(foreign.mapped('name'))})
 
         unpaid_lines = self.advance_donation_lines.filtered(lambda l: l.remaining_amount > 0)
         unpaid_lines = unpaid_lines.sorted(lambda l: (l.date or fields.Date.today(), l.serial_no))
@@ -696,6 +619,7 @@ class AdvanceDonation(models.Model):
 
 
     def action_open_payment_wizard(self):
+        self._check_donation_state(('approved',), _('Add Payment'))
         return {
             'type': 'ir.actions.act_window',
             'name': 'Add Payment',

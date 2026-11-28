@@ -43,18 +43,17 @@ class AccountRegisterPayments(models.TransientModel):
     
     def action_create_payments(self):
         res = super().action_create_payments()
-        # Handle welfare line and recurring line disbursement for Cash + Bank payments
-        if self.line_ids:
-            for line in self.line_ids:
-                if line.move_id:
-                    bill = line.move_id
-                    
-                    # Check if bill is linked to welfare recurring line
-                    if bill.recurring_line_id and bill.recurring_line_id.state == 'delivered':
-                        bill.recurring_line_id.action_disbursed()
-                    # Check if bill is linked to welfare line
-                    elif bill.welfare_line_id and bill.welfare_line_id.state == 'delivered':
-                        bill.welfare_line_id.action_disbursed()
+        # Welfare lines and recurring lines (Cash + Bank) are disbursed once their bill is
+        # paid in full: a partial payment leaves them delivered
+        for bill in self.line_ids.move_id:
+            if bill.payment_state not in ('paid', 'in_payment'):
+                continue
+            # Check if bill is linked to welfare recurring line
+            if bill.recurring_line_id and bill.recurring_line_id.state == 'delivered':
+                bill.recurring_line_id.action_disbursed()
+            # Check if bill is linked to welfare line
+            elif bill.welfare_line_id and bill.welfare_line_id.state == 'delivered':
+                bill.welfare_line_id.action_disbursed()
 
         return res
 

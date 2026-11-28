@@ -1,8 +1,8 @@
 {
     'name': 'User Customization',
-    'version': '1.1',
+    'version': '17.0.1.2.0',
     'author': 'Syed Owais Noor',
-    'website': 'https://bytesnode.com/',
+    'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
     'category': 'BytesNode/User Customization',
     'depends': [

@@ -18,4 +18,4 @@ from . import res_partner
 from . import upgrade_steps
 from . import program_types
 from . import sadqa_jariya_scope
-from . import welfare_takeover
+from . import node

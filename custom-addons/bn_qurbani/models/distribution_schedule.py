@@ -1,4 +1,5 @@
-from odoo import models, fields, api
+from odoo import _, models, fields, api
+from odoo.exceptions import AccessError
 
 
 class DistributionSchedule(models.Model):
@@ -13,7 +14,7 @@ class DistributionSchedule(models.Model):
     day_id = fields.Many2one('qurbani.day', string="Day", tracking=True)
     hijri_id = fields.Many2one('hijri', string="Hijri", tracking=True, domain=[('approved', '=', True)])
     inventory_product_id = fields.Many2one('product.product', string="Inventory Product", tracking=True)
-    slaughter_location_id = fields.Many2one('stock.location', string="Slaughter Location", tracking=True)
+    slaughter_location_id = fields.Many2one('stock.location', string="Slaughter Location", tracking=True, domain="[('is_slaughter_location', '=', True)]")
 
     location_id = fields.Many2one('stock.location', string="Distribution Location", tracking=True)
 
@@ -31,6 +32,10 @@ class DistributionSchedule(models.Model):
     # --------------------------------
     @api.model
     def get_distribution_details(self, product_id):
+        # POS booking: every city's slots, whatever locations the cashier has
+        if not self.env.user.has_group('point_of_sale.group_pos_user'):
+            raise AccessError(_('Only Point of Sale users can book a Qurbani.'))
+        self = self.sudo()
 
         # ==================================================
         # 1. GET HIJRI

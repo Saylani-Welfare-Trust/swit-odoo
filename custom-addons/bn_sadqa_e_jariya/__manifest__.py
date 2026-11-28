@@ -1,6 +1,6 @@
 {
     'name': 'Sadqa e Jariya',
-    'version': '17.0.2.16',
+    'version': '17.0.2.27',
     'author': 'BytesNode',
     'website': 'https://bytesnode.com/',
     'license': 'LGPL-3',
@@ -32,7 +32,6 @@
         'data/server_action_fetch.xml',
         'data/mail_template.xml',
         'data/move_portal_photos.xml',
-        'data/welfare_takeover.xml',
 
         'reports/collection_report.xml',
         'reports/donee_profile_report.xml',
@@ -48,6 +47,10 @@
         'wizards/record_search_views.xml',
 
         'views/menu.xml',
+        'views/search_filters.xml',
+        'views/chatter_forms.xml',
+        'views/node_views.xml',
+        'security/node_rules.xml',
     ],
     'assets': {
         'point_of_sale._assets_pos': [

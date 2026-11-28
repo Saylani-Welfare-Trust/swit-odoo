@@ -1,7 +1,7 @@
 import logging
 
 from odoo import models, fields, api, _
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
 
@@ -27,6 +27,7 @@ recurring_duration_selection = [
 
 class SadqaJariyaLine(models.Model):
     _name = 'sadqa.jariya.line'
+    _inherit = ['mail.thread', 'mail.activity.mixin']
     _description = 'Sadqa e Jariya Disbursement Line'
 
     application_id = fields.Many2one('sadqa.jariya', string='Application', ondelete='cascade')
@@ -228,10 +229,8 @@ class SadqaJariyaLine(models.Model):
             return
         account = self.product_id.property_account_expense_id or self.product_id.categ_id.property_account_expense_categ_id
         if not account:
-            account = self.env['account.account'].search([
-                ('account_type', '=', 'expense'),
-                ('company_id', '=', self.company_id.id),
-            ], limit=1)
+            # never the first expense account found: the product says where it goes
+            raise UserError(_('Set an expense account on %s or its category.') % self.product_id.display_name)
         line_vals = {
             'product_id': self.product_id.id,
             'name': self.product_id.name or 'Sadqa e Jariya Payment',
@@ -262,8 +261,9 @@ class SadqaJariyaLine(models.Model):
         for line in self.filtered(lambda l: l.disbursement_category_id.name == 'In Kind'):
             if line.state != 'draft':
                 raise ValidationError(_('A delivery is only created for a Draft line (%s).') % line.display_name)
-            # the Sadqa e Jariya Delivery operation type of the user's warehouse
-            picking_type = self.env['stock.warehouse']._get_program_type('sadqa_jariya')
+            # the Sadqa e Jariya Delivery operation type of the line's branch warehouse (else the user's)
+            picking_type = self.env['stock.warehouse']._get_program_type(
+                'sadqa_jariya', branch=line.pos_analytic_account_id or line.analytic_account_id)
             location_src = picking_type.default_location_src_id or picking_type.warehouse_id.lot_stock_id
             location_dest = picking_type.default_location_dest_id or self.env.ref('stock.stock_location_customers')
             picking = self.env['stock.picking'].create({

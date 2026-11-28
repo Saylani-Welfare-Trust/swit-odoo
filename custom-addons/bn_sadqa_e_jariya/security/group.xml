@@ -3,12 +3,12 @@
 
     <!-- Fetch Institution and Institutional Disbursement came from bn_welfare (its 1.2 migration kept their users) -->
     <record id="group_fetch_institution" model="res.groups">
-        <field name="name">Fetch Institution (Sadqa e Jariya)</field>
+        <field name="name">Fetch Institution</field>
         <field name="category_id" ref="base.module_category_hidden"/>
     </record>
     <!-- Sadqa e Jariya user: applications, portal, move to HOD approval -->
     <record id="group_institutional_disbursement" model="res.groups">
-        <field name="name">Institutional Disbursement (Sadqa e Jariya)</field>
+        <field name="name">Institutional Disbursement</field>
         <field name="category_id" ref="base.module_category_hidden"/>
     </record>
 

@@ -1,10 +1,17 @@
 # -*- coding: utf-8 -*-
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError
+from odoo.addons.bn_profile_management.models.partner_tag_domain import tag_domain
 
+
+# states in which RFQs are still created for the products not on an RFQ yet
+REMAINING_RFQ_STATES = ('rfq_sent', 'vendor_selected', 'cxo_approved', 'funds_check', 'in_progress', 'done')
 
 class PurchaseRequisition(models.Model):
     _inherit = 'purchase.requisition'
+
+    # only the contacts tagged Vendor
+    vendor_id = fields.Many2one(domain=tag_domain('vendor'))
 
     requesting_department_id = fields.Many2one(
         related='material_request_id.department_id',
@@ -16,15 +23,22 @@ class PurchaseRequisition(models.Model):
     defer_reason = fields.Text(string='Deferral Reason')
 
     # Who creates the RFQs: once someone is assigned, only they can select the
-    # vendors (Vendor Selection Wizard) for this request.
-    assigned_employee_id = fields.Many2one(
-        'hr.employee', string='Assigned To', tracking=True, copy=False,
+    # vendors (Vendor Selection Wizard) for this request. Chosen from the RFQ
+    # Assignee List (Master Setup), see allowed_assignee_employee_ids.
+    assigned_employee_ids = fields.Many2many(
+        'hr.employee', 'purchase_requisition_assigned_employee_rel', 'requisition_id', 'employee_id',
+        string='Assigned To', tracking=True, copy=False,
         domain=[('user_id', '!=', False)],
-        help='Employee who creates the RFQs of this request. Once set, only this '
-             'employee can select the vendors for its RFQs.')
+        help='Employees who create the RFQs of this request. Once set, only these '
+             'employees can select the vendors for its RFQs.')
     # Stored, so that users without HR access can be matched against it.
-    assigned_user_id = fields.Many2one(
-        related='assigned_employee_id.user_id', string='Assigned User', store=True)
+    assigned_user_ids = fields.Many2many(
+        'res.users', 'purchase_requisition_assigned_user_rel', 'requisition_id', 'user_id',
+        string='Assigned Users', compute='_compute_assigned_user_ids', store=True)
+    # The employees of the RFQ Assignee List: the ones "Assigned To" offers.
+    # An id domain, because users without HR access search hr.employee.public.
+    allowed_assignee_employee_ids = fields.Many2many(
+        'hr.employee', compute='_compute_allowed_assignee_employee_ids')
     assigned_by_id = fields.Many2one('res.users', string='Assigned By', readonly=True, copy=False)
     is_rfq_creator_allowed = fields.Boolean(
         compute='_compute_is_rfq_creator_allowed',
@@ -97,81 +111,124 @@ class PurchaseRequisition(models.Model):
         approval."""
         self.ensure_one()
         shariah_law = self.env['shariah.law']
-        rfq = self.selected_rfq_id
         insufficient_accounts = self.env['account.analytic.account']
-        lowest_balance = 0.0
-        if not rfq:
-            return True, lowest_balance, insufficient_accounts
+        if not self.selected_rfq_id:
+            return True, 0.0, insufficient_accounts
         balances = []
-        for line in rfq.order_line:
-            if not line.product_id:
-                continue
-            analytic = self.env['account.analytic.account'].search(
-                [('product_ids', 'in', [line.product_id.id])], limit=1)
-            if not analytic:
-                continue
-            balance = shariah_law.get_closing_balance(analytic.id)
+        # {segment id: subtotal of the RFQ's lines on it}, each line going to
+        # the analytic account set on its product
+        for analytic_id, required in self.selected_rfq_id._get_shariah_amounts().items():
+            balance = shariah_law.get_closing_balance(analytic_id)
             balances.append(balance)
-            if line.price_subtotal > balance:
-                insufficient_accounts |= analytic
-        if balances:
-            lowest_balance = min(balances)
-        return not insufficient_accounts, lowest_balance, insufficient_accounts
+            if required > balance:
+                insufficient_accounts |= insufficient_accounts.browse(analytic_id)
+        return not insufficient_accounts, min(balances, default=0.0), insufficient_accounts
+
+    @api.depends('assigned_employee_ids.user_id')
+    def _compute_assigned_user_ids(self):
+        for requisition in self:
+            requisition.assigned_user_ids = requisition.assigned_employee_ids.user_id
+
+    def _compute_allowed_assignee_employee_ids(self):
+        employees = self.env['master.rfq.assignee'].search([]).employee_id
+        for requisition in self:
+            requisition.allowed_assignee_employee_ids = employees
 
     @api.depends_context('uid')
-    @api.depends('assigned_employee_id', 'assigned_user_id')
+    @api.depends('assigned_employee_ids', 'assigned_user_ids')
     def _compute_is_rfq_creator_allowed(self):
         for requisition in self:
+            # the employees' users (many2one): a stored many2many leaves archived users out
+            # when read, which would refuse a user the request is assigned to
             requisition.is_rfq_creator_allowed = (
-                not requisition.assigned_employee_id or requisition.assigned_user_id == self.env.user)
+                not requisition.assigned_employee_ids
+                or self.env.user in requisition.sudo().assigned_employee_ids.user_id)
 
     def _check_rfq_creator(self):
         for requisition in self:
             if not requisition.is_rfq_creator_allowed:
                 raise ValidationError(_(
-                    'Only %(employee)s, assigned to Purchase Request %(request)s, can select the vendors for its RFQs.',
-                    employee=requisition.sudo().assigned_employee_id.name, request=requisition.name))
+                    'Only %(employees)s, assigned to Purchase Request %(request)s, can select the vendors for its RFQs.',
+                    employees=', '.join(requisition.sudo().assigned_employee_ids.mapped('name')),
+                    request=requisition.name))
 
     @api.model_create_multi
     def create(self, vals_list):
-        for vals in vals_list:
-            if vals.get('assigned_employee_id'):
-                vals['assigned_by_id'] = self.env.uid
         requisitions = super().create(vals_list)
-        requisitions.filtered('assigned_user_id')._notify_assigned_user()
+        assigned = requisitions.filtered('assigned_employee_ids')
+        assigned.write({'assigned_by_id': self.env.uid})
+        assigned._notify_assigned_users()
         return requisitions
 
     def write(self, vals):
         old_users = {}
-        if 'assigned_employee_id' in vals:
-            vals = dict(vals, assigned_by_id=self.env.uid if vals['assigned_employee_id'] else False)
-            old_users = {requisition.id: requisition.assigned_user_id for requisition in self}
+        if 'assigned_employee_ids' in vals:
+            old_users = {requisition.id: requisition.assigned_user_ids for requisition in self}
         res = super().write(vals)
-        if 'assigned_employee_id' in vals:
-            self.filtered(
-                lambda requisition: requisition.assigned_user_id
-                and requisition.assigned_user_id != old_users.get(requisition.id)
-            )._notify_assigned_user()
+        if 'assigned_employee_ids' in vals:
+            # the field is written with x2many commands: whether anyone is
+            # still assigned is only known once they are applied
+            assigned = self.filtered('assigned_employee_ids')
+            assigned.write({'assigned_by_id': self.env.uid})
+            (self - assigned).write({'assigned_by_id': False})
+            self._notify_assigned_users(old_users)
+        if 'picking_type_id' in vals:
+            self._sync_operation_type_to_rfqs()
         return res
 
-    def _notify_assigned_user(self):
-        """A message in the assigned employee's Discuss inbox: the request now
-        waits for them to create its RFQs. Also sent to someone assigning
-        themselves (mail_notify_author: Odoo leaves the author out otherwise)."""
+    def _get_open_rfqs(self):
+        """RFQs of these requests not confirmed yet: their own, and the
+        consolidated ones they contributed lines to (requisition_ids)."""
+        orders = self.purchase_ids | self.env['purchase.order'].search(
+            [('requisition_ids', 'in', self.ids)])
+        return orders.filtered(lambda order: order.state in ('draft', 'sent', 'to approve'))
+
+    def _sync_operation_type_to_rfqs(self):
+        """The Operation Type of a Purchase Request is the one its RFQs - and the
+        Purchase Order they become - receive the products with. A confirmed
+        Purchase Order keeps its own: its receipts are already created."""
+        # sudo: the RFQs may be outside what the user editing the request can write
+        for requisition in self.sudo():
+            rfqs = requisition._get_open_rfqs().filtered(
+                lambda order: order.picking_type_id != requisition.picking_type_id)
+            # skip_operation_type_sync: not sent back up to the requests
+            rfqs.with_context(skip_operation_type_sync=True).write(
+                {'picking_type_id': requisition.picking_type_id.id})
+
+    def _notify_assigned_users(self, old_users=None):
+        """A message in the Discuss inbox of each newly assigned employee: the
+        request now waits for them to create its RFQs. Also sent to someone
+        assigning themselves (mail_notify_author: Odoo leaves the author out
+        otherwise).
+
+        :param dict old_users: {requisition id: users assigned before}, who are
+            not notified again
+        """
+        old_users = old_users or {}
         for requisition in self:
-            user = requisition.assigned_user_id
+            users = requisition.assigned_user_ids - old_users.get(requisition.id, self.env['res.users'])
+            if not users:
+                continue
             # Inbox, so the message shows in Discuss rather than as an email.
-            # sudo: whoever assigns need not be allowed to edit other users.
-            user.sudo().filtered(lambda u: u.notification_type != 'inbox').notification_type = 'inbox'
             requisition.with_context(mail_notify_author=True).message_notify(
                 body=_('Purchase Request %(request)s has been assigned to you by %(user)s to create its RFQs.',
                        request=requisition.display_name, user=self.env.user.display_name),
-                partner_ids=user.partner_id.ids,
+                partner_ids=users.partner_id.ids,
                 subject=_('Purchase Request Assigned'),
             )
 
+    def _can_create_rfqs(self):
+        """The first RFQs in Procurement Manager Approval; later ones, for the
+        products not on an RFQ yet, from RFQ Sent on ("Create RFQs for Remaining
+        Products" shows in the same states)."""
+        self.ensure_one()
+        return self.state == 'procurement_approval' or (
+            self.state in REMAINING_RFQ_STATES and self.has_lines_to_rfq)
+
     def action_create_multi_vendor_rfqs(self):
         self._check_rfq_creator()
+        if not self._can_create_rfqs():
+            raise ValidationError(_('RFQs cannot be created for this request in its current state.'))
         return super().action_create_multi_vendor_rfqs()
 
     def action_procurement_approve(self):
@@ -179,15 +236,12 @@ class PurchaseRequisition(models.Model):
         approval step in this workflow. Moves the PR into its own 'Procurement Manager
         Approval' state, which unlocks RFQ creation."""
         self.ensure_one()
-        # if self.state != 'confirm':
-        #     raise ValidationError(_('This request is not in confirm state.'))
-        # if not self.env.user.has_group('bn_procurement_workflow.group_procurement_manager'):
-        #     raise ValidationError(_('Only a Procurement Manager can approve this request.'))
-        # if not self.material_request_id:
-        #     raise ValidationError(
-        #         _('This Purchase Requisition has no source Material Request, so there is no '
-        #           'requesting department to run Technical Evaluation against. It cannot enter '
-        #           'the Procurement workflow.'))
+        # Confirm (a request entered by hand), or Draft (a request created for
+        # the remaining products of a Material Request)
+        if self.state not in ('draft', 'confirm'):
+            raise ValidationError(_('This request is not waiting for Procurement Manager approval.'))
+        if not self.env.su and not self.env.user.has_group('bn_procurement_workflow.group_procurement_manager'):
+            raise ValidationError(_('Only a Procurement Manager can approve this request.'))
         # The request gets its number here, so that the RFQs sent out next carry it.
         self._assign_reference_number()
         self.write({
@@ -200,8 +254,8 @@ class PurchaseRequisition(models.Model):
     def action_open_defer_wizard(self):
         """Open the small popup collecting the mandatory deferral reason."""
         self.ensure_one()
-        if self.state != 'draft':
-            raise ValidationError(_('This request is not in Draft state.'))
+        if self.state not in ('draft', 'confirm'):
+            raise ValidationError(_('Only a request waiting for Procurement Manager approval can be deferred.'))
         if not self.env.user.has_group('bn_procurement_workflow.group_procurement_manager'):
             raise ValidationError(_('Only a Procurement Manager can defer this request.'))
         return {
@@ -216,8 +270,8 @@ class PurchaseRequisition(models.Model):
     def action_procurement_defer(self, reason):
         """Procurement Manager defers the PR instead of approving it."""
         self.ensure_one()
-        if self.state != 'draft':
-            raise ValidationError(_('This request is not in Draft state.'))
+        if self.state not in ('draft', 'confirm'):
+            raise ValidationError(_('Only a request waiting for Procurement Manager approval can be deferred.'))
         if not self.env.user.has_group('bn_procurement_workflow.group_procurement_manager'):
             raise ValidationError(_('Only a Procurement Manager can defer this request.'))
         if not reason:
@@ -226,22 +280,13 @@ class PurchaseRequisition(models.Model):
         self.message_post(body=_('Purchase Requisition deferred by Procurement Manager.\nReason: %s') % reason)
 
     def action_procurement_resume(self):
-        """Resume a deferred PR back to Draft for Procurement Manager review."""
+        """Resume a deferred PR back to Confirm for Procurement Manager review."""
         self.ensure_one()
         if self.state != 'deferred':
             raise ValidationError(_('This request is not Deferred.'))
         if not self.env.user.has_group('bn_procurement_workflow.group_procurement_manager'):
             raise ValidationError(_('Only a Procurement Manager can resume this request.'))
-        self.state = 'draft'
-
-    def action_mark_rfq_sent(self):
-        """Called once RFQs have been created for this requisition."""
-        self.ensure_one()
-        if self.state != 'procurement_approval':
-            raise ValidationError(_('This request is not in Procurement Manager Approval state.'))
-        if not self.procurement_manager_id:
-            raise ValidationError(_('This request must be approved by the Procurement Manager before RFQs can be sent.'))
-        self.state = 'rfq_sent'
+        self.state = 'confirm'
 
     @api.depends('material_request_id', 'state', 'purchase_ids.state',
                  'purchase_ids.order_line.product_id', 'purchase_ids.order_line.product_qty',
@@ -266,50 +311,12 @@ class PurchaseRequisition(models.Model):
     def _get_lines_to_rfq(self):
         """Lines not yet fully sent out on an RFQ. A requisition whose RFQs were
         all created before lines were locked has no line locked at all, and is
-        treated as having none left."""
+        treated as having none left - unless those RFQs are all cancelled."""
         self.ensure_one()
-        if not any(line.locked_qty for line in self.line_ids):
+        if not any(line.locked_qty for line in self.line_ids) and \
+                self.sudo().purchase_ids.filtered(lambda rfq: rfq.state != 'cancel'):
             return self.line_ids.browse()
         return self.line_ids.filtered(lambda line: not line.is_locked)
-
-    def action_create_remaining_request(self):
-        """A closed request whose Purchase Order covers only part of its Material
-        Request: create a new Purchase Request for the products and quantities
-        that are not on an RFQ yet. This one is left as it is. While a request
-        is open, its remaining products get their RFQs on it instead. The new
-        one starts in Procurement Manager Approval, ready for RFQs: the
-        Procurement Manager creating it is the one who would approve it."""
-        self.ensure_one()
-        if self.state != 'done':
-            raise ValidationError(_(
-                'This request is still open: create the RFQs for its remaining products on it instead.'))
-        if not self.material_request_id:
-            raise ValidationError(_('This Purchase Requisition has no source Material Request.'))
-        if self._has_newer_request():
-            raise ValidationError(_('A more recent Purchase Request already exists for this Material Request.'))
-        shortfall = self._get_request_shortfall()
-        if not shortfall:
-            raise ValidationError(_('Every product and quantity of the Material Request is already on an RFQ.'))
-        new_request = self._create_remaining_request()
-        new_request.action_procurement_approve()
-        products = ', '.join(
-            '%s (%g %s)' % (product.display_name, quantity, product.uom_id.name)
-            for product, quantity in shortfall.items())
-        self.message_post(body=_(
-            '%(user)s created %(request)s for what is not on an RFQ yet: %(products)s.',
-            user=self.env.user.display_name,
-            request=new_request._get_html_link(), products=products))
-        new_request.message_post(body=_(
-            'Created from %(request)s for what the Material Request still needs: %(products)s.',
-            request=self._get_html_link(), products=products))
-        return {
-            'type': 'ir.actions.act_window',
-            'name': _('Purchase Request'),
-            'res_model': 'purchase.requisition',
-            'res_id': new_request.id,
-            'view_mode': 'form',
-            'target': 'current',
-        }
 
     def _is_selecting_rfqs(self):
         """Whether a winning quote can be selected for this requisition. Each
@@ -425,6 +432,42 @@ class PurchaseRequisition(models.Model):
         self.message_post(body=_('CFO / Shariah Dept confirmed fund transfer.\nRemarks: %s') % remarks)
         self._release_po()
 
+    def _follow_cancelled_selected_rfq(self):
+        """The request follows its selected RFQ through CXO / CFO approval and
+        the funds check. Once that RFQ is cancelled, it follows another winning
+        quote still open - at whatever approval that one has reached - or goes
+        back to RFQ Sent, for a new quote to be selected (its products are
+        available again for new RFQs: bn_material_request)."""
+        for requisition in self.filtered(
+                lambda r: r.selected_rfq_id.state == 'cancel'
+                and r.state in ('vendor_selected', 'cxo_approved', 'funds_check', 'in_progress')):
+            cancelled = requisition.selected_rfq_id
+            winner = requisition.purchase_ids.filtered(
+                lambda rfq: rfq.is_selected_quote and rfq.state in ('draft', 'sent', 'to approve'))[:1]
+            if winner:
+                state = 'funds_check' if winner.cfo_approved else (
+                    'cxo_approved' if winner.cxo_approved else 'vendor_selected')
+                message = _('Selected RFQ %(cancelled)s cancelled - following the other winning quote %(winner)s.')
+            else:
+                state = 'rfq_sent'
+                message = _('Selected RFQ %(cancelled)s cancelled - back to RFQ Sent, for a new quote to be selected.')
+            requisition.write({
+                'selected_rfq_id': winner.id,
+                'state': state,
+                'funds_available': False,
+                'funds_gate_approver_id': False,
+                'funds_gate_date': False,
+            })
+            requisition.message_post(body=message % {
+                'cancelled': '%s (%s)' % (cancelled.name, cancelled.partner_id.name),
+                'winner': '%s (%s)' % (winner.name, winner.partner_id.name)})
+
+    @api.model
+    def _backfill_cancelled_selected_rfq(self):
+        """Run on upgrade: requests whose selected RFQ was cancelled before
+        they followed it."""
+        self.sudo().search([('selected_rfq_id.state', '=', 'cancel')])._follow_cancelled_selected_rfq()
+
     def action_view_selected_rfq(self):
         self.ensure_one()
         if not self.selected_rfq_id:
@@ -462,3 +505,9 @@ class PurchaseRequisition(models.Model):
         # if it ran once the PO has closed it.
         self.action_in_progress()
         self.selected_rfq_id.button_confirm()
+
+
+class PurchaseRequisitionStepActivity(models.Model):
+    """Activity for whoever has to act next (step.activity.mixin)."""
+    _name = 'purchase.requisition'
+    _inherit = ['step.activity.mixin', 'purchase.requisition']

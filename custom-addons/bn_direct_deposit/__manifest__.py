@@ -1,11 +1,11 @@
 {
     'name': 'Direct Deposit',
-    'version': '1.0',
+    'version': '17.0.1.2.13',
     'author': 'Syed Owais Noor',
-    'website': 'https://bytesnode.com/',
+    'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
     'category': 'BytesNode/Direct Deposit',
-    'depends': [
+    'depends': ['bn_stock_location', 
         'bn_pos_cheque',
         'bn_donation_home_service',
         'bn_microfinance',
@@ -14,7 +14,7 @@
     ],
     'data': [
         'security/group.xml',
-        'security/ir.model.access.csv',
+        'security/ir.model.access.csv', 'security/analytic_scope_rule.xml',
         
         'data/server_action.xml',
         'data/sequence.xml',
@@ -22,10 +22,18 @@
         'views/direct_deposit.xml',
         'views/pos_direct_deposit.xml',
         'views/direct_deposit_account_setup.xml',
+        'data/account_setup.xml',
         
         'reports/direct_deposit_provisional_report.xml',
         'reports/direct_deposit_duplicate_report.xml',
         'reports/direct_deposit_dn_report.xml',
+        'data/program_types.xml',
+        'views/pos_link_views.xml',
+        'views/search_views.xml',
+        'views/search_filters.xml',
+        'views/chatter_forms.xml',
+        'views/node_views.xml',
+        'security/node_rules.xml',
     ],
     'auto_install': False,
     'application': False,

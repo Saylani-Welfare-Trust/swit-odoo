@@ -1,13 +1,18 @@
 # -*- coding: utf-8 -*-
 import re
 
-from odoo import api, models
+from odoo import _, api, models
+from odoo.exceptions import ValidationError
 
 
 class ResPartner(models.Model):
-    """Finding the existing contact of a person (CNIC, Registration ID or
-    mobile with its phone code), so a programme reuses it and only adds its
-    tags instead of creating a second contact."""
+    """One contact per person, whatever module or screen creates it.
+
+    A person is identified by CNIC, Registration ID or mobile number (with its
+    phone code). Every module that creates contacts goes through
+    _find_or_create_person: an existing person is reused and only gets the
+    missing tags. The constraint below refuses a second contact for the same
+    person from any other path (Contacts app, imports, RPC ...)."""
     _inherit = 'res.partner'
 
     @api.model
@@ -28,8 +33,8 @@ class ResPartner(models.Model):
                 return partner.sudo(False)
         if registration_id:
             code = registration_id.strip()
-            partner = Partner.search(['|', ('primary_registration_id', '=', code),
-                                      ('secondary_registration_id', '=', code)], limit=1)
+            partner = Partner.search(['|', ('registration_ids.code', '=', code),
+                                      ('primary_registration_id', '=', code)], limit=1)
             if partner:
                 return partner.sudo(False)
         if mobile:
@@ -48,7 +53,7 @@ class ResPartner(models.Model):
         for partner in self:
             missing = [tag for tag in tag_ids if tag not in partner.category_id.ids]
             if missing:
-                partner.sudo().write({'category_id': [(4, tag) for tag in missing]})
+                partner.sudo()._profile_write({'category_id': [(4, tag) for tag in missing]})
 
     @api.model
     def _find_or_create_person(self, vals, tags=()):
@@ -76,3 +81,36 @@ class ResPartner(models.Model):
             elif isinstance(command, (list, tuple)) and command[0] == 4:
                 ids.add(command[1])
         return ids
+
+    # ------------------------------------------------------------------
+    # POS: "create customer" with the mobile / CNIC of an existing person
+    # ------------------------------------------------------------------
+    @api.model
+    def create_from_ui(self, partner):
+        if not partner.get('id'):
+            mobile = partner.get('mobile')
+            country = partner.get('country_code_id')
+            if isinstance(country, (list, tuple)):
+                country = country[0] if country else None
+            existing = self._find_person(mobile=mobile, country=int(country) if country else None,
+                                         cnic=partner.get('cnic_no'))
+            if existing:
+                tags = self.env['res.partner.category']
+                donor = self.env.ref('bn_profile_management.donor_partner_category', raise_if_not_found=False)
+                if donor:
+                    tags |= donor
+                existing._add_person_tags(tags)
+                return existing.id
+        return super().create_from_ui(partner)
+
+    # ------------------------------------------------------------------
+    @api.constrains('primary_registration_id', 'active')
+    def _check_duplicate_registration_id(self):
+        for rec in self.filtered(lambda p: p.active and p.primary_registration_id):
+            other = self.with_context(active_test=True).search([
+                ('id', '!=', rec.id), '|', ('primary_registration_id', '=', rec.primary_registration_id),
+                ('registration_ids.code', '=', rec.primary_registration_id)], limit=1)
+            if other:
+                raise ValidationError(_(
+                    'Registration ID %(code)s already belongs to "%(name)s": a person has one contact.',
+                    code=rec.primary_registration_id, name=other.display_name))

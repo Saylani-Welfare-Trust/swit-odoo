@@ -20,7 +20,7 @@ patch(ActionScreen.prototype, {
                 title: _t("Your Attention is Needed for a Microfinance Request!"),
                 list: [
                     { id: "0", label: _t("Security Deposit"), item: "provisional_order" },
-                    { id: "1", label: _t("Insallment Receipt"), item: "settle" },
+                    { id: "1", label: _t("Installment Receipt"), item: "settle" },
                     { id: "2", label: _t("Microfinance Recovery"), item: "recovery" },
                 ],
             },
@@ -28,20 +28,20 @@ patch(ActionScreen.prototype, {
 
         if (confirmed) {
             if (selectedOption === 'provisional_order') {
-                this.popup.add(ProvisionalPopup, {
+                await this.openActionPopup(ProvisionalPopup, {
                     title: 'Security Deposit Details',
                     action_type: "mf"
                 });
             }
             if (selectedOption === 'recovery') {
-                this.popup.add(ReceivingPopup, {
+                await this.openActionPopup(ReceivingPopup, {
                     title: "Microfinance Recovery",
                     placeholder: "MF/XX/XX/XXXXX",
                     action_type: "mf recovery"
                 });
             } 
             if (selectedOption === 'settle') {
-                this.popup.add(ReceivingPopup, {
+                await this.openActionPopup(ReceivingPopup, {
                     title: "Microfinance Installment",
                     placeholder: "MF/XX/XX/XXXXX",
                     action_type: "mf"

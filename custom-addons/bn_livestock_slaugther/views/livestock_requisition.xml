@@ -47,6 +47,11 @@
                         </page>
                     </notebook>
                 </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="activity_ids"/>
+                    <field name="message_ids"/>
+                </div>
             </form>
         </field>
     </record>
@@ -64,6 +69,7 @@
 
     <menuitem
         id="requisition_menu"
+        groups="bn_livestock_slaugther.livestock_slaugther_user_group,bn_livestock_slaugther.livestock_slaugther_audit_group"
         name="Requisition"
         action="livestock_requisition_action"
         parent="bn_livestock_slaugther.livestock_menu"

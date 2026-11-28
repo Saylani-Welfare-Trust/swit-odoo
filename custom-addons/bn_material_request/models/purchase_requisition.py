@@ -2,6 +2,8 @@
 
 from collections import defaultdict
 
+from markupsafe import Markup
+
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError
 from odoo.tools import float_compare
@@ -38,6 +40,13 @@ class PurchaseRequisition(models.Model):
     
 
     
+    def _can_create_rfqs(self):
+        """Whether RFQs can be created on this Purchase Request now (the vendor
+        selection wizard checks it). Base flow: an open request; the procurement
+        workflow (bn_procurement_workflow) has its own states."""
+        self.ensure_one()
+        return self.state in ('in_progress', 'open')
+
     def action_create_multi_vendor_rfqs(self):
         """Open wizard to create RFQs (Purchase Orders) for multiple vendors"""
         self.ensure_one()
@@ -169,28 +178,6 @@ class PurchaseRequisition(models.Model):
             ('id', '>', self._origin.id),
         ], limit=1))
 
-    def _create_remaining_request(self):
-        """Create the requisition for what the source Material Request still
-        needs purchased, and return it. It is a requisition of its own; this
-        one is left as it is."""
-        self.ensure_one()
-        reference = self._get_request_reference()
-        # sudo: like the first requisition of a Material Request, it may be
-        # created by someone who is not a purchase user.
-        return self.env['purchase.requisition'].sudo().create({
-            'origin': self.origin,
-            'material_request_id': self.material_request_id.id,
-            'user_id': self.user_id.id,
-            'type_id': self.type_id.id,
-            'company_id': self.company_id.id,
-            'line_ids': [(0, 0, {
-                'product_id': product.id,
-                'product_uom_id': product.uom_id.id,
-                'product_qty': quantity,
-                'product_description_variants': reference[product][1],
-            }) for product, quantity in self._get_request_shortfall().items()],
-        }).sudo(False)
-
     deleted_line_count = fields.Integer(
         string='Deleted Lines', compute='_compute_deleted_line_count',
         help='How many of this Purchase Request\'s lines were deleted, and by whom - see the deletion log.')
@@ -220,6 +207,60 @@ class PurchaseRequisition(models.Model):
             'target': 'current',
         }
 
+    def _get_all_rfqs(self):
+        """Its RFQs / Purchase Orders: its own, and the consolidated ones it contributed lines to."""
+        self.ensure_one()
+        return self.purchase_ids | self.env['purchase.order'].search([('requisition_ids', 'in', self.id)])
+
+    def _release_quantities_not_on_rfqs(self):
+        """A line whose product is on none of the request's RFQs that is not
+        cancelled is held by none: all of its locked quantity is available
+        again. This catches what the RFQ batches (purchase.requisition.line.lock)
+        do not record - RFQs created before they were. Returns
+        {requisition: [(line, quantity released)]}."""
+        # sudo: the lines are given back whoever cancels the RFQ
+        Lock = self.env['purchase.requisition.line.lock'].sudo()
+        released = defaultdict(list)
+        for requisition in self.sudo().filtered(lambda r: r.state != 'cancel'):
+            rfqs = requisition._get_all_rfqs()
+            live_products = rfqs.filtered(lambda rfq: rfq.state != 'cancel').order_line.product_id
+            for line in requisition.line_ids.filtered(
+                    lambda l: l.locked_qty and l.product_id not in live_products):
+                quantity = line.locked_qty
+                locks = Lock.search([('requisition_line_id', '=', line.id)])
+                # left over: their RFQs are gone
+                locks.filtered(lambda lock: not lock.released).unlink()
+                # recorded as a released batch of the cancelled RFQs nothing records
+                # yet, so that setting one back to draft takes the quantity again
+                Lock.create({
+                    'requisition_line_id': line.id,
+                    'quantity': quantity,
+                    'order_ids': [(6, 0, (rfqs.filtered(
+                        lambda rfq: line.product_id in rfq.order_line.product_id) - locks.order_ids).ids)],
+                    'released': True,
+                })
+                line._unlock_quantity(quantity)
+                released[requisition].append((line, quantity))
+        return released
+
+    @api.model
+    def _backfill_release_cancelled_rfq_quantities(self):
+        """Run on upgrade: give back what RFQs cancelled before cancelling
+        released quantities kept locked on their Purchase Requests."""
+        requisitions = self.sudo().search([('state', '!=', 'cancel'), ('line_ids.locked_qty', '>', 0)])
+        for requisition, lines in requisitions._release_quantities_not_on_rfqs().items():
+            requisition._post_released_quantities(lines, _('Its RFQs are cancelled'))
+
+    def _post_released_quantities(self, lines, reason):
+        """Say on the request which quantities are available again. ``lines``:
+        [(line, quantity)]."""
+        self.ensure_one()
+        self.message_post(body=Markup('%s<ul>%s</ul>') % (
+            _('%s - available again to send out on a new RFQ:') % reason,
+            Markup().join(Markup('<li>%s: %s %s</li>') % (
+                line.product_id.display_name, quantity, line.product_uom_id.name or '')
+                for line, quantity in lines)))
+
     def _close_if_fully_locked(self):
         """Move a requisition to 'done' (Closed) once every one of its lines
         has been fully locked by the consolidated-RFQ process. Called after
@@ -229,27 +270,6 @@ class PurchaseRequisition(models.Model):
                 continue
             if requisition.line_ids and all(line.is_locked for line in requisition.line_ids):
                 requisition.state = 'done'
-
-    def _get_pending_rfq_line_quantities(self):
-        """{requisition line: quantity still to send out for quotation, in the
-        line's unit}: what the line asks for, less what the confirmed Purchase
-        Orders of this requisition already cover. A requisition without a
-        Material Request always sends all its lines in full."""
-        self.ensure_one()
-        if not self.material_request_id:
-            return {line: line.product_qty for line in self.line_ids}
-        ordered = self._get_ordered_quantities([('requisition_id', '=', self.id)])
-        pending = {}
-        for line in self.line_ids:
-            uom = line.product_id.uom_id
-            line_uom = line.product_uom_id or uom
-            requested = line_uom._compute_quantity(line.product_qty, uom)
-            # An ordered quantity is taken off the lines of its product one after the other.
-            covered = min(requested, ordered[line.product_id.id])
-            ordered[line.product_id.id] -= covered
-            if float_compare(requested - covered, 0.0, precision_rounding=uom.rounding) > 0:
-                pending[line] = uom._compute_quantity(requested - covered, line_uom)
-        return pending
 
     def action_view_material_request(self):
         """View the source Material Request"""
@@ -296,15 +316,33 @@ class PurchaseRequisitionLine(models.Model):
         for line in self:
             line.remaining_qty = max(line.product_qty - line.locked_qty, 0.0)
 
-    def _lock_quantity(self, qty):
+    def _lock_quantity(self, qty, orders=None):
         """Consume ``qty`` of this line's remaining quantity for a
-        consolidated RFQ, and lock the line once nothing is left on it."""
+        consolidated RFQ, and lock the line once nothing is left on it.
+        ``orders``: the RFQs it goes out on (one per vendor, for the same
+        quantity) - it comes back to the line once they are all cancelled."""
         self.ensure_one()
         uom = self.product_id.uom_id
         self.locked_qty += qty
         if float_compare(self.locked_qty, self.product_qty, precision_rounding=uom.rounding or 0.01) >= 0:
             self.locked_qty = self.product_qty
             self.is_locked = True
+        if orders:
+            # sudo: a record of the process, whoever runs it
+            self.env['purchase.requisition.line.lock'].sudo().create({
+                'requisition_line_id': self.id,
+                'quantity': qty,
+                'order_ids': [(6, 0, orders.ids)],
+            })
+
+    def _unlock_quantity(self, qty):
+        """Give ``qty`` back to this line's remaining quantity: the RFQs it
+        went out on are cancelled, so it can go out on a new RFQ."""
+        self.ensure_one()
+        uom = self.product_id.uom_id
+        self.locked_qty = max(self.locked_qty - qty, 0.0)
+        self.is_locked = float_compare(
+            self.locked_qty, self.product_qty, precision_rounding=uom.rounding or 0.01) >= 0
 
     def unlink(self):
         """Log who deleted this line, and what it was, before it is gone for
@@ -326,3 +364,24 @@ class PurchaseRequisitionLine(models.Model):
             # sudo: whoever may delete a PR line need not have access to the log model.
             self.env['purchase.requisition.line.deletion.log'].sudo().create(log_vals)
         return result
+
+
+class PurchaseRequisitionLineLock(models.Model):
+    """A quantity of a Purchase Request line sent out on one batch of RFQs -
+    one Vendor Selection Wizard run, an RFQ per vendor quoting for that same
+    quantity. Once every RFQ of the batch is cancelled the quantity goes back
+    to the line (released); it is taken again if one of them is set back to
+    draft."""
+    _name = 'purchase.requisition.line.lock'
+    _description = 'Purchase Request Line Quantity on RFQs'
+
+    requisition_line_id = fields.Many2one(
+        'purchase.requisition.line', string='Purchase Request Line',
+        required=True, ondelete='cascade', index=True)
+    requisition_id = fields.Many2one(related='requisition_line_id.requisition_id', string='Purchase Request')
+    quantity = fields.Float(string='Quantity', required=True)
+    order_ids = fields.Many2many(
+        'purchase.order', 'purchase_requisition_line_lock_order_rel', 'lock_id', 'order_id', string='RFQs')
+    released = fields.Boolean(
+        string='Released', default=False,
+        help='Every RFQ of the batch is cancelled: the quantity is back on the Purchase Request line.')

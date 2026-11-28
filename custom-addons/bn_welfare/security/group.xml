@@ -29,6 +29,8 @@
     <record id ="group_welfare_profile" model="res.groups">
         <field name="name">Welfare Profile</field>
         <field name="category_id" ref="base.module_category_hidden"/>
+        <!-- its Record Search (register donees) needs Profile Management / User -->
+        <field name="implied_ids" eval="[(4, ref('bn_profile_management.profile_management_user_group'))]"/>
     </record>
     <!---All Welfare Lines Group-->
     <record id ="welfare_consolidated_group" model="res.groups">

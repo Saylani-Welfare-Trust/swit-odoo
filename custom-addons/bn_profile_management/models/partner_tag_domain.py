@@ -42,3 +42,45 @@ class ResPartner(models.Model):
         if registered:
             domain.append(('state', '=', 'register'))
         return domain
+
+
+class ResPartnerDefaultTags(models.Model):
+    _inherit = 'res.partner'
+
+    @api.model
+    def default_get(self, fields_list):
+        """``default_partner_tags`` in the context ("donee,individual,medical"):
+        the tags of a contact created from a programme's field, by name of
+        TAGS rather than database ids (which differ between databases)."""
+        res = super().default_get(fields_list)
+        names = self.env.context.get('default_partner_tags')
+        if names and 'category_id' in fields_list:
+            ids = [category.id for category in (
+                self.env.ref(TAGS[name.strip()], raise_if_not_found=False)
+                for name in names.split(',') if name.strip() in TAGS) if category]
+            if ids:
+                res['category_id'] = [(6, 0, ids)]
+        return res
+
+
+class AccountMove(models.Model):
+    """Bills and vendor refunds: vendors; customer invoices and credit notes:
+    donors (the contacts' tags). Journal entries are not limited."""
+    _inherit = 'account.move'
+
+    partner_tag_ids = fields.Many2many(
+        'res.partner.category', string='Partner Tags', compute='_compute_partner_tag_ids',
+        help="Tags the partner of this document must have.")
+
+    @api.depends('move_type')
+    def _compute_partner_tag_ids(self):
+        Category = self.env['res.partner.category']
+        vendor = self.env.ref(TAGS['vendor'], raise_if_not_found=False) or Category
+        donor = self.env.ref(TAGS['donor'], raise_if_not_found=False) or Category
+        for move in self:
+            if move.move_type in ('in_invoice', 'in_refund', 'in_receipt'):
+                move.partner_tag_ids = vendor
+            elif move.move_type in ('out_invoice', 'out_refund', 'out_receipt'):
+                move.partner_tag_ids = donor
+            else:
+                move.partner_tag_ids = Category

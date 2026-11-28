@@ -400,6 +400,7 @@
                                     </div>
                                 </div>
                             </div>
+                            <div style="text-align: center; font-size: 10px; color: #666; margin-top: 10px;">Powered by BytesNode</div>
                         </div>
                     </t>
                 </main>
@@ -414,7 +415,6 @@
             <field name="report_file">bn_microfinance.pos_donation_receipt_template</field>
             <field name="binding_model_id" ref="bn_microfinance.model_microfinance_installment"/>
             <field name="binding_type">report</field>
-            <!-- <field name="paperformat_id" ref="bn_pos_order.paperformat_pos_donation_receipt_a4"/> -->
         </record>
     </data>
 </odoo>

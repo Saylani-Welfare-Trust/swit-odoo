@@ -1,7 +1,5 @@
-from unittest import result
-
 from odoo import models, fields, api, _
-from odoo.exceptions import ValidationError, UserError
+from odoo.exceptions import AccessError, ValidationError, UserError
 
 import re
 import logging
@@ -25,13 +23,14 @@ status_selection = [
     ('completed', 'Completed'),
     ('send_for_inquiry', 'Send for Inquiry'),
     ('inquiry', 'Inquiry Officer'),
-    ('ceo_approval', 'Approval(1)'),
-    ('cfo_approval', 'Approval(2)'),
+    ('ceo_approval', 'CEO Approval'),
+    ('cfo_approval', 'CFO Approval'),
     ('approved', 'Approved'),
     ('sd_received', 'Security Received'),
     ('payment_received', 'Payment Received'),
     ('validate', 'Validate'),
     ('return', 'Return'),
+    ('refund_ceo_approval', 'Refund Approval'),
     ('refund', 'Refund'),
     ('payment_return','Payment Return'),
     ('donate', 'Donate'),
@@ -48,14 +47,21 @@ case_type_selection = [
 ]
 
 
+
+
+def _equipment_donee_domain(model):
+    """Registered donees tagged Medical Equipment (tag 'medical'; the "Medical"
+    tag of the Medical & Health POS patients is 'patient' and is not enough)."""
+    return model.env['res.partner']._tag_domain('donee', 'medical', registered=True)
+
 class MedicalEquipment(models.Model):
     _name = 'medical.equipment'
     _description = "Medical Equipment"
-    _inherit = ["mail.thread", "mail.activity.mixin"]
+    _inherit = ['step.activity.mixin', "mail.thread", "mail.activity.mixin", 'pos.link.mixin']
 
 
 
-    donee_id = fields.Many2one('res.partner', string="Donee")
+    donee_id = fields.Many2one('res.partner', string="Donee", domain=_equipment_donee_domain)
     currency_id = fields.Many2one('res.currency', 'Currency', default=lambda self: self.env.company.currency_id)
     picking_id = fields.Many2one('stock.picking', string="Picking")
     return_picking_id = fields.Many2one('stock.picking', string="Return Picking")
@@ -147,7 +153,6 @@ class MedicalEquipment(models.Model):
 
     is_donee_register = fields.Boolean('Is Donee Register', compute="_set_is_donee_register", store=True)
 
-    approval_count = fields.Integer('Approval Count')
     approval_button_check = fields.Boolean('Approval Button Check', compute='_compute_approval_button_check')
 
     move_id = fields.Many2one('account.move', string="Account Move")
@@ -175,6 +180,10 @@ class MedicalEquipment(models.Model):
         readonly=True
     )
     employee_domain = fields.Char('Employee Domain', compute='_compute_employee_domain')
+    
+    refund_remarks_approval1 = fields.Text('Refund Approval Remarks')
+    refund_approved_by_1 = fields.Many2one('res.users', string='Refund Approved By', readonly=True, copy=False)
+    refund_approved_date_1 = fields.Datetime('Refund Approved On', readonly=True, copy=False)
 
     def _inverse_mobile(self):
         for rec in self:
@@ -291,21 +300,18 @@ class MedicalEquipment(models.Model):
             if record.actual_deposit_percentage < 0 or record.actual_deposit_percentage > 100:
                 raise ValidationError("Actual Deposit Percentage must be between 0 and 100.")
 
-    # @api.constrains('mobile')
-    # def _check_mobile_number(self):
-    #         for rec in self:
-    #             if rec.donee_id and rec.donee_id.state != 'register':
-    #                 existing_partner = self.env['res.partner'].search([
-    #                     ('mobile', '=', rec.mobile),
-    #                     ('id', '!=', rec.donee_id.id),
-    #                     ('state', '=', 'register'),
-    #                     ('category_id.name', '=', 'Donee'),
-    #                 ], limit=1)
-    #                 if existing_partner:
-    #                     raise ValidationError(
-    #                         f"A Partner with the same Mobile No. {rec.mobile} already exists in the System."
-    #                     )
+    def _check_me_state(self, allowed, action):
+        labels = dict(status_selection)
+        for rec in self:
+            if rec.state not in allowed:
+                raise UserError(_('"%(action)s" is not possible for %(name)s in status "%(state)s".') % {
+                    'action': action, 'name': rec.name, 'state': labels.get(rec.state, rec.state)})
+
     def action_reject(self):
+        # the button is the group's: also refused over RPC
+        if not self.env.su and not any(self.env.user.has_group(group) for group in ('bn_medical_equipment.medical_equipment_manager_group', 'bn_medical_equipment.medical_equipment_ceo_approval_group', 'bn_medical_equipment.medical_equipment_cfo_approval_group')):
+            raise AccessError(_('You are not allowed to do this action.'))
+        self._check_me_state(('draft', 'completed', 'inquiry', 'send_for_inquiry', 'ceo_approval', 'cfo_approval'), _('Reject'))
         self.state = 'closed'
 
     @api.depends('date_of_birth')
@@ -402,20 +408,6 @@ class MedicalEquipment(models.Model):
 
 
     def write(self, vals):
-        # Handle the scenario where mobile is being set but donee is already registered
-        # if vals.get('donee_id') or self.donee_id:
-        #     donee_id = vals.get('donee_id', self.donee_id.id if self.donee_id else None)
-        #     if donee_id:
-        #         donee = self.env['res.partner'].browse(donee_id)
-        #         if donee and donee.state == 'register':
-        #             # Remove related fields that would cause duplicate validation
-        #             fields_to_remove = ['mobile', 'cnic_no', 'city', 'street', 'gender', 'date_of_birth', 'country_code_id']
-        #             for field in fields_to_remove:
-        #                 if field in vals:
-        #                     _logger.info(f"Removing {field} from vals for registered donee: {vals.get(field)}")
-        #                     del vals[field]
-        #             if not vals:
-        #                 return True
 
         # Handle medical equipment reference logic
         if vals.get('medical_equipment_reference_id'):
@@ -523,48 +515,35 @@ class MedicalEquipment(models.Model):
             if rec.donee_id and rec.donee_id.state == 'register':
                 rec.is_donee_register = True
     
-    @api.model
-    def create(self, vals):
-        # Handle the scenario where mobile is being set but donee is already registered
-        # if vals.get('donee_id'):
-        #     donee = self.env['res.partner'].browse(vals.get('donee_id'))
-        #     if donee and donee.state == 'register':
-        #         # Remove mobile from vals to prevent duplicate validation
-        #         # The mobile is already in the donee record
-        #         fields_to_remove = ['mobile', 'cnic_no', 'city', 'street', 'gender', 'date_of_birth', 'country_code_id']
-        #         for field in fields_to_remove:
-        #             if field in vals:
-        #                 _logger.info(f"Removing {field} from vals for registered donee: {vals.get(field)}")
-        #                 del vals[field]
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get('name', _('New')) == _('New'):
+                vals['name'] = self.env['ir.sequence'].next_by_code('medical_equipment') or ('New')
 
-        if vals.get('name', _('New')) == _('New'):
-            vals['name'] = self.env['ir.sequence'].next_by_code('medical_equipment') or ('New')
-
-        if vals.get('medical_equipment_reference_id'):
-            vals['actual_deposit_percentage'] = 0.0
-            vals.setdefault('initial_deposit_percentage', 0.0)
-        elif 'actual_deposit_percentage' in vals:
-            vals['initial_deposit_percentage'] = vals['actual_deposit_percentage']
-
-        record = super(MedicalEquipment, self).create(vals)
-        
-        # If donee is selected and registered, check portal status
-        if vals.get('donee_id'):
-            donee = self.env['res.partner'].browse(vals.get('donee_id'))
-            if donee and donee.state == 'register':
-                # Try to check if donee exists in portal and update portal_donee_id
-                try:
-                    existing_donee = record._check_donee_exists_in_portal()
-                    if existing_donee and existing_donee.get('id'):
-                        record.write({
-                            'portal_donee_id': existing_donee.get('id'),
-                            'portal_sync_status': 'synced'
-                        })
-                        _logger.info(f"Linked existing portal donee {existing_donee.get('id')} to new record {record.id}")
-                except Exception as e:
-                    _logger.warning(f"Could not check portal donee during create: {str(e)}")
-
-        return record
+            if vals.get('medical_equipment_reference_id'):
+                vals['actual_deposit_percentage'] = 0.0
+                vals.setdefault('initial_deposit_percentage', 0.0)
+            elif 'actual_deposit_percentage' in vals:
+                vals['initial_deposit_percentage'] = vals['actual_deposit_percentage']
+        records = super().create(vals_list)
+        for record, vals in zip(records, vals_list):
+            # If donee is selected and registered, check portal status
+            if vals.get('donee_id'):
+                donee = self.env['res.partner'].browse(vals.get('donee_id'))
+                if donee and donee.state == 'register':
+                    # Try to check if donee exists in portal and update portal_donee_id
+                    try:
+                        existing_donee = record._check_donee_exists_in_portal()
+                        if existing_donee and existing_donee.get('id'):
+                            record.write({
+                                'portal_donee_id': existing_donee.get('id'),
+                                'portal_sync_status': 'synced'
+                            })
+                            _logger.info(f"Linked existing portal donee {existing_donee.get('id')} to new record {record.id}")
+                    except Exception as e:
+                        _logger.warning(f"Could not check portal donee during create: {str(e)}")
+        return records
     
     @api.depends('state', 'case_type', 'Portal_acknowledgment')
     def _compute_approval_button_check(self):
@@ -587,13 +566,14 @@ class MedicalEquipment(models.Model):
         Automatically create return picking and update state
         """
         self.ensure_one()
-        
+        self._check_me_state(('validate',), _('Return'))
+
         if not self.picking_id:
             raise ValidationError('No stock picking found to return. Please validate the equipment first.')
-        
+
         if self.picking_id.state != 'done':
             raise ValidationError('Stock picking must be validated before returning.')
-        
+
         # Create return wizard and generate return picking
         return_wizard = self.env['stock.return.picking'].with_context(
             active_id=self.picking_id.id,
@@ -632,18 +612,32 @@ class MedicalEquipment(models.Model):
         """
         # Ensure we're working with a single record
         self.ensure_one()
-        
-        operation_type = self.env.ref('bn_medical_equipment.medical_equipment_stock_picking_type')  # Outgoing shipment
-        
+        # paid at the POS (payment_received) or no payment due (sd_received)
+        self._check_me_state(('sd_received', 'payment_received'), _('Validate'))
+        if self.picking_id:
+            raise UserError(_('%s is already validated.') % self.name)
+
+        operation_type = self.env['stock.warehouse']._get_program_type(
+            'medical_equipment', branch=self.pos_analytic_account_id)
+        source = operation_type.default_location_src_id
+        # the serials (reserved for this application when it was completed) must be in that location
+        for line in self.medical_equipment_line_ids.filtered('lot_ids'):
+            missing = line.lot_ids.filtered(lambda lot: not self.env['stock.quant'].sudo().search_count([
+                ('lot_id', '=', lot.id), ('location_id', 'child_of', source.id), ('quantity', '>', 0)]))
+            if missing:
+                raise UserError(_('%(lots)s of %(product)s are not in %(location)s, where the equipment is shipped from.') % {
+                    'lots': ', '.join(missing.mapped('name')), 'product': line.product_id.display_name,
+                    'location': source.display_name})
+
         # Prepare stock picking values
         picking_vals = {
             'picking_type_id': operation_type.id,
             'location_id': operation_type.default_location_src_id.id,
             'location_dest_id': operation_type.default_location_dest_id.id,
             'origin': self.name,  # Reference to your medical equipment record
+            'source_record_ref': '%s,%s' % (self._name, self.id),
             'scheduled_date': fields.Datetime.now(),
             'move_ids': [(0, 0, {
-                'name': f'Medical Equipment: {self.name}',
                 'product_id': product_line.product_id.id,
                 'product_uom_qty': product_line.quantity,
                 'product_uom': product_line.product_id.uom_id.id,
@@ -681,7 +675,21 @@ class MedicalEquipment(models.Model):
         - Reference: Two approvals (CEO → CFO) with no remarks
         """
         self.ensure_one()
-        
+
+        # The step is the role's (the buttons are only hidden): CEO from
+        # Completed / Inquiry, CFO after that - also refused over RPC.
+        if self.state in ('completed', 'inquiry'):
+            group, role = 'bn_medical_equipment.medical_equipment_ceo_approval_group', _('CEO')
+            if not self.approval_button_check:
+                raise ValidationError(_('%s is not ready for approval yet.') % self.name)
+        elif self.state in ('ceo_approval', 'cfo_approval'):
+            group, role = 'bn_medical_equipment.medical_equipment_cfo_approval_group', _('CFO')
+        else:
+            raise ValidationError(_('This record has already been approved or is in an invalid state.'))
+        if not self.env.su and not self.env.user.has_group(group):
+            raise AccessError(_('Only the %(role)s approvers can approve %(name)s at this step.') % {
+                'role': role, 'name': self.name})
+
         case_type = self.case_type
         current_state = self.state
         
@@ -708,7 +716,9 @@ class MedicalEquipment(models.Model):
                 raise ValidationError('Approval(1) remarks are required for this case type.')
             if is_zero_percent and not self.remarks_approval1:
                 raise ValidationError('Approval(1) remarks are required for 0% deposit cases.')
-            self.write({'state': 'ceo_approval'})
+            # 100%: the CEO's is the only approval, the request now waits for its
+            # security deposit (taken at the POS from CFO Approval / Approved)
+            self.write({'state': 'ceo_approval' if requires_two_approvals else 'cfo_approval'})
             
         elif current_state == 'ceo_approval':
             # Second approval: from ceo_approval to cfo_approval or approved or sd_received
@@ -725,7 +735,7 @@ class MedicalEquipment(models.Model):
                 else:
                     self.write({'state': 'cfo_approval'})
             else:
-                # 100% case: directly approved
+                # a 100% case approved by the CEO before single approval existed
                 self.write({'state': 'cfo_approval'})
                 
         elif current_state == 'cfo_approval':
@@ -734,76 +744,8 @@ class MedicalEquipment(models.Model):
             
         else:
             raise ValidationError('This record has already been approved or is in an invalid state.')
-        
-        self.approval_count += 1
+
     
-    def action_sync_welfare_portal(self):
-        """
-        Sync Below 50% cases to welfare portal - follows welfare.py pattern
-        """
-        if not self:
-            raise UserError("Please select at least one record.")
-        
-        invalid = self.filtered(lambda r: r.case_type != 'below_50_percent')
-        if invalid:
-            raise UserError("Only Below 50% cases can be synced to welfare portal.")
-        # self.state = 'inquiry'
-        
-        success_msgs = []
-        error_msgs = []
-        
-        for rec in self:
-            if not rec.donee_id or not rec.donee_id.name:
-                error_msgs.append(f"[{rec.display_name}] Donee is required.")
-                continue
-            if not rec.cnic_no and not rec.donee_id.mobile:
-                error_msgs.append(f"[{rec.display_name}] CNIC or Mobile is required.")
-                continue
-            
-            try:
-                # Step 1: Check if donee exists in portal
-                donee_exists = rec._check_donee_exists_in_portal()  
-                
-                # Step 2: Create donee if needed
-                if not donee_exists:
-                    donee_data = rec._create_donee_in_portal()
-                    portal_donee_id = donee_data.get('id')
-                else:
-                    portal_donee_id = donee_exists.get('id')
-                
-                # Step 3: Create application in portal
-                portal_application = rec._create_me_portal_application()
-                portal_application_id = portal_application.get('id')
-                
-                # Step 4: Mark as synced in portal
-                # rec._mark_me_application_synced()
-                
-                # Step 5: Update record with portal information (like welfare does)
-                rec.write({
-                    'welfare_portal_id': portal_application_id,
-                    # 'Portal_acknowledgment': True,
-                    'last_sync_date': self.last_sync_date,
-                    'state': 'send_for_inquiry',
-
-                })
-                
-                result_message = f"✅ Successfully synced to Welfare Portal. Application ID: {portal_application_id}"
-                success_msgs.append(f"[{rec.display_name}] {result_message}")
-                
-            except Exception as e:
-                error_message = f"[{rec.display_name}] Portal sync failed: {str(e)}"
-                error_msgs.append(error_message)
-        
-        summary = ""
-        if success_msgs:
-            summary += "<b>Success:</b><br/>" + "<br/>".join(success_msgs) + "<br/>"
-        if error_msgs:
-            summary += "<b>Errors:</b><br/>" + "<br/>".join(error_msgs)
-        if not summary:
-            summary = "No records processed."
-        
-        return self._show_notification('Welfare Portal Sync Results', summary, 'info')
-
     def _create_donee_in_portal(self):
         """Create donee in welfare portal"""
         try:
@@ -867,8 +809,10 @@ class MedicalEquipment(models.Model):
             return result.get('json', {})
             
         except requests.exceptions.RequestException as e:
-            _logger.error(f"Welfare API Request failed: {str(e)}")
-            raise Exception(f"Network error: {str(e)}")
+            # Keep the portal's response body: on a 4xx it says which field was rejected
+            body = e.response.text[:1000] if e.response is not None else ''
+            _logger.error("Welfare API Request failed: %s | response: %s", e, body)
+            raise Exception(f"Network error: {str(e)}" + (f" | Portal response: {body}" if body else ''))
         except Exception as e:
             _logger.error(f"Welfare API Processing failed: {str(e)}")
             raise e
@@ -888,17 +832,6 @@ class MedicalEquipment(models.Model):
             }
         }
     
-    def action_acknowledge_welfare_portal(self):
-        """
-        Mark welfare portal acknowledgment received for Below 50% cases
-        """
-        self.ensure_one()
-        
-        if self.case_type != 'below_50_percent':
-            raise ValidationError('Only Below 50% cases can receive welfare acknowledgment.')
-        
-        self.write({'Portal_acknowledgment': True})
-        
     def action_show_picking(self):
         return {
             'type': 'ir.actions.act_window',
@@ -942,6 +875,47 @@ class MedicalEquipment(models.Model):
             'target': 'current',
         }
     
+    # ---------- SECURITY DEPOSIT (POS, cheque, direct deposit) ----------
+    def _get_security_deposit(self):
+        self.ensure_one()
+        return self.sd_slip_id or self.env['medical.security.deposit'].search(
+            [('medical_equipment_id', '=', self.id)], order='id desc', limit=1)
+
+    def _receive_security_deposit(self, state, vals=None):
+        """Record the security deposit of an approved request. 'paid' moves
+        the request to Security Received; 'pending' waits for its cheque."""
+        self.ensure_one()
+        if self.state in ('draft', 'completed', 'send_for_inquiry', 'inquiry', 'ceo_approval', 'closed'):
+            raise UserError(_('The security deposit of %s cannot be received in status "%s".') % (
+                self.name, dict(status_selection).get(self.state, self.state)))
+        deposit = self._get_security_deposit()
+        vals = dict(vals or {}, state=state)
+        if deposit:
+            deposit.write(vals)
+        else:
+            deposit = self.env['medical.security.deposit'].create(dict({
+                'medical_equipment_id': self.id,
+                'donee_id': self.donee_id.id,
+                'cnic_no': self.donee_id.cnic_no or '',
+                'amount': self.total_amount,
+                'date': fields.Date.today(),
+            }, **vals))
+        if self.sd_slip_id != deposit:
+            self.sd_slip_id = deposit
+        if state == 'paid' and self.state in ('cfo_approval', 'approved'):
+            self.state = 'sd_received'
+        return deposit
+
+    def _bounce_security_deposit(self, deposit=None):
+        """The cheque of the security deposit bounced: the request waits for
+        a new deposit again."""
+        self.ensure_one()
+        deposit = deposit or self._get_security_deposit()
+        if deposit:
+            deposit.state = 'bounced'
+        if self.state == 'sd_received':
+            self.state = 'cfo_approval'
+
     def action_show_move(self):
         return {
             'type': 'ir.actions.act_window',
@@ -952,93 +926,13 @@ class MedicalEquipment(models.Model):
             'target': 'current',
         }
 
-    @api.model
-    def create_me_record(self, data):
-        product_lines = []
-
-        for line in data['order_lines']:
-            # Assuming 'product_id' is a valid product ID
-            product_lines.append((0, 0, {
-                'product_id': line['product_id'],
-                'quantity': line['quantity'],
-            }))
-        
-        me = self.env['medical.equipment'].create({
-            'donee_id': data['donee_id'],
-            'medical_equipment_line_ids': product_lines
-        })
-
-        for line in me.medical_equipment_line_ids:
-            base_price = line.product_id.lst_price
-            taxes = line.product_id.taxes_id
-
-            total_price_incl_tax = base_price
-
-            for tax in taxes:
-                if tax.amount_type == 'percent':
-                    tax_amount = base_price * (tax.amount / 100)
-
-                    total_price_incl_tax += tax_amount
-                else:
-                    total_price_incl_tax += tax.amount
-
-            line.security_deposit = total_price_incl_tax * line.quantity
-
-        me.calculate_amount()
-       
-        return{
-            "status": "success",
-            "id": me.id
-        }
-    
-    @api.model
-    def get_me_record(self, data):
-        """Fetch ME record by name and return product information"""
-        # Search for the ME record
-        me = self.sudo().search([('name', '=', data['name']), ('state', '!=', 'paid')], limit=1)
-        
-        if not me:
-            return {
-                "status": "error",
-                "body": f"Donation Home Service record with reference {data['name']} not found."
-            }
-        
-        if me.state not in ['gate_pass', 'gate_in']:
-            return {
-                "status": "error",
-                "body": f"Current status of {data['name']} is in a {me.state.capitalize()}."
-            }
-        
-        # Prepare product data for POS
-        products_data = []
-        
-        # Add regular product lines
-        for line in me.medical_equipment_line_ids:
-            product = line.product_id
-            products_data.append({
-                'product_id': product.id,
-                'name': product.name,
-                'quantity': line.quantity,
-                'price': product.lst_price,
-                'default_code': product.default_code,
-                'category': product.categ_id.name if product.categ_id else ''
-            })
-        
-        return {
-            'id': me.id,
-            'name': me.name,
-            'donee_id': me.donee_id.id if me.donee_id else False,
-            'donor_name': me.donee_id.name if me.donee_id else '',
-            'products': products_data,
-            'success': True
-        }
-    
     def action_recovery(self):
         """
         Automatically create recovery picking and update state
         """
         self.ensure_one()
-        
+        self._check_me_state(('validate',), _('Recovery'))
+
         if not self.picking_id:
             raise ValidationError('No stock picking found to return. Please validate the equipment first.')
         if self.return_picking_id:
@@ -1078,10 +972,38 @@ class MedicalEquipment(models.Model):
         
         raise ValidationError('Failed to create recovery picking.')
     
-    def action_refund(self):
-        self.state = 'refund'
+    def action_request_refund(self):
+        """Initiate the refund approval flow from the Return state."""
+        self._check_me_state(('return',), _('Request Refund'))
+        self.write({'state': 'refund_ceo_approval'})
+
+    def action_refund_approve(self):
+        """Handle refund approval. Only one approval is required now."""
+        self.ensure_one()
+        self._check_me_state(('refund_ceo_approval',), _('Refund Approval'))
+        if not self.env.user.has_group('bn_medical_equipment.medical_equipment_ceo_approval_group'):
+            raise UserError(_('You are not allowed to approve a refund.'))
+
+        case_type = self.case_type
+        is_zero_percent = self.medical_equipment_reference_id and self.actual_deposit_percentage == 0.0
+        
+        # Determine if remarks are required (keeping the same logic as before for the first approval)
+        requires_remarks = case_type in ['50_percent', 'below_50_percent'] or is_zero_percent
+
+        if requires_remarks and not self.refund_remarks_approval1:
+            raise ValidationError('Refund Approval remarks are required for this case type.')
+
+        # Single approval: Move directly to 'refund' state
+        self.write({
+            'state': 'refund',
+            'refund_approved_by_1': self.env.user.id,
+            'refund_approved_date_1': fields.Datetime.now(),
+        })
+
+        return True
     
     def action_donate(self):
+        self._check_me_state(('return',), _('Donate'))
         return {
             'type': 'ir.actions.act_window',
             'name': 'Product Wizard',
@@ -1100,15 +1022,23 @@ class MedicalEquipment(models.Model):
         for app in applications:
             # Match by CNIC (most reliable)
             # _logger.info(f"Checking application: {app} and id is system {self.id} portal {app.get('id')}" )
-            if app.get('odooId') == self.id and app.get('department') == "medical":
+            if app.get('department') != "medical":
+                continue
+            # Results are already filtered by the inquiry officer's employee ID; pick this record by
+            # the portal application ID saved at sync time, else by the donee's CNIC
+            portal_ids = {str(i) for i in (self.portal_application_id, self.welfare_portal_id) if i}
+            if portal_ids and str(app.get('id')) in portal_ids:
                 return app
-            # # Match by name and WhatsApp
-            # if (app.get('name') == self.donee_id.name and 
-            #     app.get('whatsapp') == self.donee_id.mobile):
-            #     return app
+        cnic = (self.cnic_no or '').replace('-', '')
+        for app in applications:
+            if (cnic and app.get('department') == "medical"
+                    and str(app.get('cnicNo') or '').replace('-', '') == cnic):
+                return app
         return None            
     
     def action_complete(self):
+        self.ensure_one()
+        self._check_me_state(('draft',), _('Complete'))
         if not self.medical_equipment_line_ids:
             raise ValidationError(_('You must add Medical Equipment Line before completing.'))
         
@@ -1162,7 +1092,7 @@ class MedicalEquipment(models.Model):
     def _handle_existing_application(self, portal_application):
             """Handle existing application found in portal"""
             # Mark application as synced in portal
-            synced_application = self._mark_application_synced()
+            self._mark_application_synced()
             
             return {
             'action': 'linked_existing',
@@ -1214,9 +1144,9 @@ class MedicalEquipment(models.Model):
 
         summary = ""
         if success_msgs:
-            summary += "<b>Success:</b><br/>" + "<br/>".join(success_msgs) + "<br/>"
+            summary += "Success:\n" + "\n".join(success_msgs) + "\n"
         if error_msgs:
-            summary += "<b>Errors:</b><br/>" + "<br/>".join(error_msgs)
+            summary += "Errors:\n" + "\n".join(error_msgs)
         if not summary:
             summary = "No records processed."
 
@@ -1240,6 +1170,8 @@ class MedicalEquipment(models.Model):
         
         self.message_post(body=message_body)
 
+
+
     def _handle_new_application(self, existing_donee):
         """Handle creation of new application/donee in portal"""
         donee_data = None
@@ -1247,23 +1179,38 @@ class MedicalEquipment(models.Model):
         if not existing_donee:
             # Create new donee in portal
             donee_data = self._create_donee_in_portal()
-        portal_application = self.create_portal_application()
-        portal_application_id = portal_application.get('id')
-        
+        already_on_portal = False
+        try:
+            portal_application = self.create_portal_application()
+        except Exception as e:
+            # An earlier attempt already created this application on the portal (odooId = self.id):
+            # link to it instead of failing
+            if 'already exists' not in str(e):
+                raise
+            already_on_portal = True
+            existing_app, _note = self._search_portal_applications()
+            portal_application = existing_app or {}
+            _logger.info("Application for %s already exists on portal; linking it (%s)", self.display_name, portal_application.get('id'))
+        portal_application_id = portal_application.get('id') or self.welfare_portal_id or self.portal_application_id
+
         
         # Update disbursement record with portal information
         update_vals = {
             'portal_donee_id': donee_data.get('id') if donee_data else existing_donee.get('id'),
             'is_synced': True,
             'last_sync_date': fields.Datetime.now(),
-            'portal_application_id': portal_application_id
+            'portal_application_id': portal_application_id,
+            'welfare_portal_id': portal_application_id,
         }
         
         self.write(update_vals)
         
         action = 'created_donee' if not existing_donee else 'linked_existing_donee'
         message = "✅ New donee created in portal" if not existing_donee else "✅ Existing donee linked in portal "
-        message += f" | 📋 Application created with ID: {portal_application_id} " if portal_application_id else f" Portal application not created Error {portal_application.get('code', 'Unknown error')}"
+        if already_on_portal:
+            message += f" | 📋 Application already on portal, linked{f' (ID: {portal_application_id})' if portal_application_id else ''} "
+        else:
+            message += f" | 📋 Application created with ID: {portal_application_id} " if portal_application_id else f" Portal application not created Error {portal_application.get('code', 'Unknown error')}"
         
         return {
             'action': action,
@@ -1324,7 +1271,7 @@ class MedicalEquipment(models.Model):
                     self._update_donee_odoo_mapping(result.get('id'))
                     return result
             
-            _logger.info(f"Donee not found in portal by any criteria")
+            _logger.info("Donee not found in portal by any criteria")
             return None
             
         except Exception as e:
@@ -1333,6 +1280,9 @@ class MedicalEquipment(models.Model):
 
     def _update_donee_odoo_mapping(self, portal_donee_id):
         """Update portal mapping for donee if found by alternate criteria"""
+        if not self.env.company.update_donee_mapping_endpoint:
+            _logger.info("Donee mapping not updated: no Update Donee Mapping Endpoint in the company settings")
+            return
         try:
             data = {
                 "json": {
@@ -1354,7 +1304,6 @@ class MedicalEquipment(models.Model):
    
     def _make_sadqa_api_call(self, endpoint, method='POST', data=None):
         """Make API call to Sadqa Jaria portal"""
-        # base_url = 'https://backend.switsjmm.com'
         url = f"{self.env.company.welfare_url}{endpoint}"
         headers = self._get_sadqa_api_headers()
 
@@ -1388,8 +1337,10 @@ class MedicalEquipment(models.Model):
             return result.get('json', {})
             
         except requests.exceptions.RequestException as e:
-            _logger.error(f"Sadqa Jaria API Request failed: {str(e)}")
-            raise Exception(f"Network error: {str(e)}")
+            # Keep the portal's response body: on a 4xx it says which field was rejected
+            body = e.response.text[:1000] if e.response is not None else ''
+            _logger.error("Sadqa Jaria API Request failed: %s | response: %s", e, body)
+            raise Exception(f"Network error: {str(e)}" + (f" | Portal response: {body}" if body else ''))
         except Exception as e:
             _logger.error(f"Sadqa Jaria API Processing failed: {str(e)}")
             raise e
@@ -1409,17 +1360,14 @@ class MedicalEquipment(models.Model):
         
      
         donee_data = self._check_donee_exists_in_portal()
-
-            
         if donee_data:
-                message = f"✅ Donee exists in portal. Name: {donee_data.get('name')}"
-
+            message = f"✅ Donee exists in portal. Name: {donee_data.get('name')}"
         else:
-            donee_in_portal = self._create_donee_in_portal()
-            # message = "✅ Donee created in portal"  # Add this line
+            self._create_donee_in_portal()
+            message = "✅ Donee created in portal"
         # Check for applications
-        application = self._search_portal_applications()
-        # _logger.info(f"Applications found: {application}")    
+        application, search_note = self._search_portal_applications()
+        # _logger.info(f"Applications found: {application}")
         app_state = application.get('status') if application else None
         inquiry_reports = application.get('inquiryReports') if application else None
         all_media = []
@@ -1433,7 +1381,10 @@ class MedicalEquipment(models.Model):
                         all_media.append(f'<a href="{url}" target="_blank">View Image</a>')
                 if remarks:
                     all_remarks.append(remarks)
-        # raise UserError(f"media: {media}, proccessedMedia: {all_media}")
+        if not application:
+            message += f" | ⚠️ Application not found in portal search (officer {self.employee_id.barcode}, CNIC {self.cnic_no}, department medical): {search_note}"
+        elif app_state != 'inquiry_complete':
+            message += f" | 📋 Portal status: {app_state} (data is imported only when status is inquiry_complete)"
         if app_state == 'inquiry_complete': # type: ignore
             self.write({"inquiry_media": '<br/>'.join(all_media) if all_media else ''})
             self.write({"portal_review_notes": '\n'.join(all_remarks) if all_remarks else '' })
@@ -1441,35 +1392,62 @@ class MedicalEquipment(models.Model):
             self.write({"Portal_acknowledgment": application.get('welfareAcknowledgment', True)})
             self.write({"state":"inquiry"})
             result = self._handle_existing_application(application)
-            message = f" | 📋 application status: {app_state} "
+            message += f" | 📋 application status: {app_state} "
             if result and isinstance(result, dict) and 'message' in result:
                 message += f" | 📋 {result['message']} "
             else:
-                message += f" | 📋 No applications found"     # type: ignore
+                message += " | 📋 No applications found"     # type: ignore
         return self._show_notification('Portal Status Check', message, 'info')
     
     def _search_portal_applications(self):
         """Search for matching applications in portal"""
-        try:
-            result = self._make_sadqa_api_call(self.env.company.search_endpoint)
-            applications = result
-            # raise ValidationError(str(applications))
-            if applications:
-                _logger.info(f"Unsynced applications found: {applications}")
-                # Find matching application based on donee information
-                matching_app = self._find_matching_application(applications)
-                return matching_app
-            return None
-            
-        except Exception as e:
-            # raise ValidationError(str(e))
-            _logger.warning(f"Error occurred while searching portal applications: {str(e)}")
-            return None
+        """Returns (application or None, note explaining why nothing matched)"""
+        endpoint = self.env.company.search_endpoint
+        officer_code = (self.employee_id.barcode or '').strip()
+        if not officer_code:
+            return None, f"Inquiry Officer {self.employee_id.name or ''} has no Badge ID (barcode)"
+        portal_id = self.welfare_portal_id or self.portal_application_id
+        # Search by department first, then by the portal application id saved at sync time;
+        # the officer-only search is kept as a last resort (it returns at most 50 unsynced rows)
+        attempts = [('department', {"department": "medical"})]
+        if portal_id:
+            attempts.append(('department+applicationId', {"department": "medical", "applicationId": portal_id}))
+            attempts.append(('department+id', {"department": "medical", "id": portal_id}))
+        attempts.append(('officer', {"employeeId": officer_code}))
+        notes = []
+        last_list = []
+        for label, payload in attempts:
+            try:
+                applications = self._make_sadqa_api_call(endpoint, 'POST', {"json": payload})
+            except Exception as e:
+                _logger.info("Portal search [%s] %s failed: %s", label, payload, e)
+                notes.append(f"{label}: error {str(e)[:120]}")
+                continue
+            if isinstance(applications, dict):
+                applications = [applications]
+            if not isinstance(applications, list):
+                notes.append(f"{label}: unexpected data {str(applications)[:120]}")
+                continue
+            departments = {}
+            for a in applications:
+                if isinstance(a, dict):
+                    dept = repr(a.get('department'))
+                    departments[dept] = departments.get(dept, 0) + 1
+            notes.append(f"{label}: {len(applications)} result(s) {departments}")
+            matching_app = self._find_matching_application(applications)
+            if matching_app:
+                _logger.info("Portal search [%s] matched application %s", label, matching_app.get('id'))
+                return matching_app, ''
+            last_list = applications
+        medical_ids = [(a.get('id'), a.get('cnicNo'), a.get('odooId')) for a in last_list
+                       if isinstance(a, dict) and a.get('department') == 'medical']
+        return None, ("searches tried -> " + "; ".join(notes) + ". "
+                      f"Medical (portal id, CNIC, odooId) in last result: {medical_ids or 'none'}; "
+                      f"this record odooId={self.id}, portal id={portal_id or '-'}")
 
 
     def create_portal_application(self):
         """Create application in Sadqa Jaria portal"""
-        # self.ensure_one()
         officer_code = (self.employee_id.barcode or '').strip()
         if not officer_code:
             raise UserError(_("Inquiry Officer %s has no Badge ID (barcode); the portal needs it.")
@@ -1484,7 +1462,6 @@ class MedicalEquipment(models.Model):
                 "actualDepositPercentage": line.actual_deposit_percentage,
                 "securityDeposit": line.security_deposit,
         })
-        # raise ValidationError(str(data_list))
         data = {
             "json": {
                 "applicationData": {
@@ -1495,9 +1472,10 @@ class MedicalEquipment(models.Model):
                     "form": {
                         "category": "medical",
                         "subcategory": "medical",
-                        "date": fields.Date.today().strftime("%d-%m-%Y"),
+                        # same format and key as bn_welfare, which the portal accepts
+                        "date": str(fields.Date.today()),
                         "loanRequestAmount": self.loan_request_amount,
-                        "applicationInformation": {
+                        "applicantInformation": {
                             "name": self.donee_id.name,
                             "fatherName": self.donee_id.father_name,
                             "cnic": self.cnic_no,
@@ -1520,7 +1498,6 @@ class MedicalEquipment(models.Model):
                 }
             }
         }
-        # raise UserError(str(data))
         result = self._make_sadqa_api_call(
             self.env.company.create_application_endpoint,  # endpoint from res.company
             'POST',

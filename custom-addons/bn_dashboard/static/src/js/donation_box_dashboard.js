@@ -1,5 +1,6 @@
 /** @odoo-module **/
 import { registry } from "@web/core/registry";
+import { loadBundle } from "@web/core/assets";
 import { browser } from "@web/core/browser/browser"; // <-- IMPORTED BROWSER
 import { Component, onWillStart, onMounted, useState } from "@odoo/owl";
 import { useService } from "@web/core/utils/hooks";
@@ -65,10 +66,11 @@ export class DonationBoxDashboard extends Component {
         this.is_mounted = false;
 
         onWillStart(async () => {
-            await this.fetch_dropdowns();
-            await this.fetch_data();
+            // Chart.js of Odoo, loaded only when a dashboard opens
+            await loadBundle("web.chartjs_lib");
             this._init_comparison_periods();
-            await this.fetch_comparison();
+            // independent queries: sent together, the page waits for the slowest one only
+            await Promise.all([this.fetch_dropdowns(), this.fetch_data(), this.fetch_comparison()]);
         });
 
         onMounted(() => {
@@ -200,8 +202,7 @@ export class DonationBoxDashboard extends Component {
 
     async applyFilter() {
         this.save_filters(); // <-- SAVE FILTERS
-        await this.fetch_data();
-        await this.fetch_comparison(); 
+        await Promise.all([this.fetch_data(), this.fetch_comparison()]);
     }
 
     async onchange_province() {

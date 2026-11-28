@@ -10,11 +10,10 @@ class AccountPaymentRegister(models.TransientModel):
         compute='_compute_amount_locked',
         help='The bill of a Purchase Order is paid for what is still due on it: the amount cannot be changed.')
 
-
     # The amount of the wizard stays the tax-included one, so the bill is settled for all of it;
     # the payment is created for what is left after the tax (see account.payment).
     payment_tax_id = fields.Many2one(
-        'account.tax', string='Tax', check_company=True, domain="[('type_tax_use', '=', 'purchase')]",
+        'account.tax', string='Payment Tax', check_company=True, domain="[('type_tax_use', '=', 'purchase')]",
         help='Tax deducted from the tax-included amount.')
     payment_tax_amount = fields.Monetary(string='Tax Amount', compute='_compute_payment_tax_amount')
     payment_net_amount = fields.Monetary(string='Net Amount', compute='_compute_payment_tax_amount')
@@ -46,6 +45,8 @@ class AccountPaymentRegister(models.TransientModel):
         return vals
 
     def _create_payments(self):
+        # Bills of a Purchase Order: confirmed by Finance and forwarded to Treasury first
+        self.line_ids.move_id._check_treasury_payable()
         # The amount is read-only on the form; this keeps it from being set another way.
         self.ensure_one()
         if self.amount_locked and self.can_edit_wizard:

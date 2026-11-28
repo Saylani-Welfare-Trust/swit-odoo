@@ -1,5 +1,5 @@
 from odoo import models, fields, api, _
-from odoo.exceptions import ValidationError, UserError
+from odoo.exceptions import UserError
 
 
 class PurchaseOrder(models.Model):
@@ -16,15 +16,38 @@ class PurchaseOrder(models.Model):
     hod_approved_by = fields.Many2one('res.users', string='HOD Approved By', readonly=True, copy=False)
     hod_approved_date = fields.Datetime(string='HOD Approved On', readonly=True, copy=False)
 
-    designated_cxo_approver_id = fields.Many2one(
-            'master.cxo.approver', 
-            string='Assigned CXO Approver', 
-            tracking=True,
-            help='If set, ONLY this user can give CXO approval to this RFQ.'
-        )
-    
-    def action_cxo_approve_po(self):
+    payment_status = fields.Selection(
+        [('draft', 'Draft'), ('paid', 'Paid')], string='Payment Status',
+        compute='_compute_payment_status', store=True, copy=False,
+        help='Paid once the order has vendor bills and the payment of every one of them has been '
+             'registered; Draft while it has no bill yet, or a bill is unpaid or only partly paid.')
+
+    @api.depends('order_line.invoice_lines.move_id.move_type',
+                 'order_line.invoice_lines.move_id.state',
+                 'order_line.invoice_lines.move_id.payment_state')
+    def _compute_payment_status(self):
         for order in self:
+            # its vendor bills (not the refunds), a cancelled one aside
+            bills = order.order_line.invoice_lines.move_id.filtered(
+                lambda move: move.move_type == 'in_invoice' and move.state != 'cancel')
+            # in_payment: the payment is registered, not yet matched with the bank statement
+            order.payment_status = 'paid' if bills and all(
+                bill.state == 'posted' and bill.payment_state in ('paid', 'in_payment')
+                for bill in bills) else 'draft'
+
+    def _check_po_approval(self, group, label):
+        if not self.env.user.has_group(group):
+            raise UserError(_('You are not allowed to give %s.') % label)
+        for order in self:
+            if order.state not in ('draft', 'sent'):
+                raise UserError(_('%(label)s is only possible on an RFQ, not on %(name)s.') % {
+                    'label': label, 'name': order.display_name})
+
+    def action_cxo_approve_po(self):
+        self._check_po_approval('bn_purchase_customization.purchase_cxo_group', _('CXO Approval'))
+        for order in self:
+            if order.cxo_approved:
+                raise UserError(_('RFQ %s is already CXO approved.') % order.display_name)
             order.write({
                 'cxo_approved': True,
                 'cxo_approved_by': self.env.user.id,
@@ -32,7 +55,10 @@ class PurchaseOrder(models.Model):
             })
 
     def action_hod_approve_po(self):
+        self._check_po_approval('bn_purchase_customization.purchase_hod_group', _('HOD Approval'))
         for order in self:
+            if order.hod_approved:
+                raise UserError(_('RFQ %s is already HOD approved.') % order.display_name)
             if not order.cxo_approved:
                 raise UserError(_('CXO approval is required before HOD approval.'))
             order.write({
@@ -52,7 +78,6 @@ class PurchaseOrder(models.Model):
     def action_open_comparative_analysis(self):
         purchase_ids = self.requisition_id.purchase_ids.filtered(lambda p: p.id != self.id)
 
-        # raise ValidationError(str(purchase_ids))
 
         return {
             'type': 'ir.actions.act_window',
@@ -65,11 +90,12 @@ class PurchaseOrder(models.Model):
             }
         }
         
-    @api.model
-    def create(self, vals):
-        # Don't assign the PO sequence when creating an RFQ
-        vals['name'] = '/'
-        return super().create(vals)
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            # Don't assign the PO sequence when creating an RFQ
+            vals['name'] = '/'
+        return super().create(vals_list)
 
     def button_confirm(self):
         for order in self:

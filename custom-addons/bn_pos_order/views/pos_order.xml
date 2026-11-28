@@ -13,6 +13,12 @@
             <xpath expr="//field[@name='partner_id']" position="after">
                 <field name="analytic_account_id" string="Branch" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
             </xpath>
+
+            <!-- Source Document (bn_pos_custom_action) is only on the form: add it here so the
+                 editable list below can make it read-only -->
+            <xpath expr="//field[@name='pos_reference']" position="after">
+                <field name="source_document" optional="show" />
+            </xpath>
         </field>
     </record>
 
@@ -71,7 +77,6 @@
             <xpath expr="//button[@name='action_pos_order_invoice']" position="replace" />
 
             <xpath expr="//header" position="inside">
-                <!-- <button string="Refund Request" name="action_refund_request" type="object" invisible="state not in ['paid', 'done'] or not has_refundable_lines" /> -->
                 <button string="CFO Approval" name="action_cfo_approval" type="object" class="oe_highlight" invisible="state != 'draft'" groups="bn_pos_order.pos_order_cfo_approval_group" />
                 <button string="Reject" name="action_reject" type="object" class="oe_highlight" invisible="state != 'draft'" groups="bn_pos_order.pos_order_cfo_approval_group" />
             </xpath>

@@ -22,6 +22,11 @@
                         <field name="contact_id"/>
                     </group>
                 </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="activity_ids"/>
+                    <field name="message_ids"/>
+                </div>
             </form>
         </field>
     </record>
@@ -42,5 +47,6 @@
         name="Medical Equipment Reference"
         action="medical_equipment_reference_action"
         parent="bn_master_setup.master_setup_menu"
-        sequence="6"/>
+        sequence="6"
+        groups="bn_medical_equipment.medical_equipment_admin_group"/>
 </odoo>

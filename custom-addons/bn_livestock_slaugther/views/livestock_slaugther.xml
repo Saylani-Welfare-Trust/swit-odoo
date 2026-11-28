@@ -7,9 +7,12 @@
         <field name="arch" type="xml">
             <tree delete="0">
                 <header>
-                    <button string="Bulk Transfer" name="action_open_bulk_transfer" type="object" class="btn-primary" />
+                    <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Order Transfer" name="action_open_order_transfer" type="object" class="btn-primary" />
+                    <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Bulk Transfer" name="action_open_bulk_transfer" type="object" class="btn-primary" />
+                    <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Bulk Cutting" name="action_bulk_cutting" type="object" class="btn-primary" />
                 </header>
                 <field name="is_meat_depart" column_invisible="1" />
+                <field name="is_chicken_depart" column_invisible="1" />
                 <field name="is_goat_depart" column_invisible="1" />
                 <field name="confirm_hide" column_invisible="1" />
                 <field name="cutting_hide" column_invisible="1" />
@@ -17,21 +20,24 @@
 
                 <field name="product_id" />
                 <field name="on_hand_qty"/>
-                <!-- <field name="code" /> -->
                 <field name="donee_id" />
                 <field name="quantity" />
                 <field name="price" />
                 <field name="pos_order_id" optional="show" />
-                <field name="source_location_id" column_invisible="1" />
+                <field name="order_date" optional="hide" />
+                <field name="source_location_id" optional="hide" />
+                <field name="slaughter_location_id" optional="show" />
+                <field name="cutting_location_id" optional="hide" />
                 <field name="transfer_location" optional="show" />
+                <field name="truck_number" optional="show" />
                 <field name="transfer_picking_id" optional="hide" />
+                <field name="order_transfer_picking_id" optional="hide" />
                 <field name="ref" />
-                <field name="state" widget="badge" decoration-warning="state == 'not_received'" decoration-success="state == 'received'" decoration-info="state == 'cutting' or state == 'material_request'" readonly="1" />
+                <field name="state" widget="badge" decoration-warning="state == 'not_received'" decoration-success="state == 'slaughtered'" decoration-info="state == 'cutting' or state == 'material_request'" readonly="1" />
 
-                <button string="Confirm" name="action_confirm" type="object" class="oe_highlight" invisible="confirm_hide or state != 'not_received'" />
-                <button string="Cutting" name="action_cutting" type="object" class="oe_highlight" invisible="cutting_hide or state != 'received'" />
-                <button string="Material Request" name="action_material_request" type="object" class="oe_highlight" invisible="state != 'cutting'" />
-                <button string="Transfer" name="action_open_wizard" type="object" class="oe_highlight" invisible="transfer_bool" />
+                <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Slaughter" name="action_confirm" type="object" class="oe_highlight" invisible="confirm_hide or state != 'not_received'" />
+                <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Cutting" name="action_cutting" type="object" class="oe_highlight" invisible="cutting_hide or state != 'slaughtered'" />
+                <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Split" name="action_material_request" type="object" class="oe_highlight" invisible="state != 'cutting'" />
             </tree>
         </field>
     </record>
@@ -42,19 +48,19 @@
         <field name="arch" type="xml">
             <form>
                 <field name="is_meat_depart" invisible="1" />
+                <field name="is_chicken_depart" invisible="1" />
                 <field name="is_goat_depart" invisible="1" />
                 <field name="confirm_hide" invisible="1" />
                 <field name="cutting_hide" invisible="1" />
                 <field name="transfer_bool" invisible="1" />
 
                 <header>
-                    <button string="Confirm" name="action_confirm" type="object" class="oe_highlight" invisible="confirm_hide or state != 'not_received'" />
-                    <button string="Cutting" name="action_cutting" type="object" class="oe_highlight" invisible="cutting_hide or state != 'received'" />
-                    <button string="Material Request" name="action_material_request" type="object" class="oe_highlight" invisible="state != 'cutting'" />
-                    <button string="End Cutting" name="action_end_cutting" type="object" class="oe_highlight" invisible="state not in ['material_request', 'cutting']" />
-                    <button string="Transfer" name="action_open_wizard" type="object" class="oe_highlight" invisible="transfer_bool" />
+                    <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Slaughter" name="action_confirm" type="object" class="oe_highlight" invisible="confirm_hide or state != 'not_received'" />
+                    <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Cutting" name="action_cutting" type="object" class="oe_highlight" invisible="cutting_hide or state != 'slaughtered'" />
+                    <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Split" name="action_material_request" type="object" class="oe_highlight" invisible="state != 'cutting'" />
+                    <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Order Transfer" name="action_open_wizard" type="object" class="oe_highlight" invisible="order_transfer_picking_id or state != 'not_received'" />
 
-                    <field name="state" widget="statusbar" statusbar_visible="not_received, received, cutting, material_request, done"/>
+                    <field name="state" widget="statusbar" statusbar_visible="not_received,slaughtered,cutting,material_request,done"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -64,7 +70,7 @@
 
                     <group>
                         <group name="livestock_slaugther_col_1">
-                            <field name="donee_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" domain="[('category_id.name', '=', 'Donee')]" />
+                            <field name="donee_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                             <field name="code" />
                             <field name="ref" />
                             <field name="pos_order_id" readonly="1" />
@@ -72,24 +78,26 @@
                         <group name="livestock_slaugther_col_2">
                             <field name="quantity" />
                             <field name="price" />
-                            <field name="source_location_id" invisible="1" />
-                            <field name="transfer_location" readonly="1" invisible="not transfer_bool" />
+                            <field name="source_location_id" readonly="1" invisible="not source_location_id" />
+                            <field name="slaughter_location_option_ids" invisible="1"/>
+                            <field name="slaughter_location_id" readonly="1" invisible="not slaughter_location_id"/>
+                            <field name="cutting_location_id" readonly="1" invisible="not cutting_location_id"/>
+                            <field name="order_transfer_location_id" invisible="not order_transfer_location_id" />
+                            <field name="order_transfer_picking_id" invisible="not order_transfer_picking_id" />
+                            <field name="transfer_location" readonly="1" invisible="not transfer_location" />
+                            <field name="truck_number" invisible="not truck_number" />
                             <field name="transfer_picking_id" invisible="not transfer_picking_id" />
                             <field name="transfer_remarks" readonly="1" invisible="not transfer_remarks" />
-                            <field name="start_time" />
-                            <field name="end_time" />
                         </group>
                     </group>
 
                     <notebook>
-                        <page name="cutting" string="Cutting" invisible="state not in ['received', 'cutting', 'material_request', 'done']">
+                        <page name="cutting" string="Cutting" invisible="state not in ['slaughtered', 'cutting', 'material_request', 'done']">
                             <group>
                                 <field name="cutting_material_id" readonly="1"/>
-                                <field name="start_time" readonly="1"/>
-                                <field name="end_time" readonly="1"/>
                             </group>
                         </page>
-                        <page name="material_request" string="Material Request" invisible="state not in ['material_request', 'done']">
+                        <page name="material_request" string="Split" invisible="state not in ['material_request', 'done']">
                             <group>
                                 <field name="material_request_id" readonly="1"/>
                             </group>
@@ -131,7 +139,6 @@
         <field name="name">Meat Department</field>
         <field name="res_model">livestock.slaugther</field>
         <field name="view_mode">tree</field>
-        <!-- <field name="view_mode">tree,form</field> -->
         <field name="domain">[('is_meat_depart', '=', True)]</field>
         <field name="context">{
             'default_is_meat_depart': True,
@@ -147,10 +154,9 @@
         <field name="name">Goat Department</field>
         <field name="res_model">livestock.slaugther</field>
         <field name="view_mode">tree</field>
-        <!-- <field name="view_mode">tree,form</field> -->
         <field name="domain">[('is_goat_depart', '=', True)]</field>
         <field name="context">{
-            'default_is_goat_depart': True
+            'default_is_goat_depart': True,
         }</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">
@@ -159,14 +165,31 @@
         </field>
     </record>
 
+    <record id="chicken_department_action" model="ir.actions.act_window">
+        <field name="name">Chicken Department</field>
+        <field name="res_model">livestock.slaugther</field>
+        <field name="view_mode">tree</field>
+        <field name="domain">[('is_chicken_depart', '=', True)]</field>
+        <field name="context">{
+            'default_is_chicken_depart': True,
+        }</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Let's add a new chicken department...
+            </p>
+        </field>
+    </record>
+
     <menuitem
         id="livestock_menu"
+        groups="bn_livestock_slaugther.livestock_slaugther_menu_group"
         name="Livestock"
         web_icon="bn_livestock_slaugther,static/description/icon.png"
         sequence="7"/>
 
     <menuitem
         id="slaugther_menu"
+        groups="bn_livestock_slaugther.livestock_slaugther_user_group,bn_livestock_slaugther.livestock_slaugther_audit_group"
         name="Slaugther"
         action="livestock_slaugther_action"
         parent="livestock_menu"
@@ -174,6 +197,7 @@
 
     <menuitem
         id="meat_department_menu"
+        groups="bn_livestock_slaugther.livestock_slaugther_user_group,bn_livestock_slaugther.livestock_slaugther_audit_group"
         name="Meat Department"
         action="meat_department_action"
         parent="livestock_menu"
@@ -181,9 +205,18 @@
 
     <menuitem
         id="goat_department_menu"
+        groups="bn_livestock_slaugther.livestock_slaugther_user_group,bn_livestock_slaugther.livestock_slaugther_audit_group"
         name="Goat Department"
         action="goat_department_action"
         parent="livestock_menu"
-        sequence="5"/>
+        sequence="3"/>
+
+    <menuitem
+        id="chicken_department_menu"
+        groups="bn_livestock_slaugther.livestock_slaugther_user_group,bn_livestock_slaugther.livestock_slaugther_audit_group"
+        name="Chicken Department"
+        action="chicken_department_action"
+        parent="livestock_menu"
+        sequence="4"/>
 
 </odoo>

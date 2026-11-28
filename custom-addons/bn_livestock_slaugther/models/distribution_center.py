@@ -1,5 +1,6 @@
 from odoo import models, fields, api, _
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
+from odoo.addons.bn_profile_management.models.partner_tag_domain import tag_domain
 
 from dateutil.relativedelta import relativedelta
 
@@ -20,16 +21,17 @@ type_selection = [
 
 class DistributionCenter(models.Model):
     _name = 'distribution.center'
-    _decription = "Distribution Center"
+    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _description = "Distribution Center"
 
 
     name = fields.Char('Name', default="New")
 
-    donee_id = fields.Many2one('res.partner', string="Donee")
+    donee_id = fields.Many2one('res.partner', string="Donee", domain=tag_domain('donee'))
     purchase_requisition_id = fields.Many2one('purchase.requisition', string="Purchase Requisition")
     picking_id = fields.Many2one('stock.picking', string="Picking")
 
-    request_date = fields.Date('Request Date', default=fields.Date.today())
+    request_date = fields.Date('Request Date', default=fields.Date.context_today)
     delivery_date = fields.Date('Delivery Date', compute="_set_delivery_date", store=True)
 
     type = fields.Selection(selection=type_selection, string="Type")
@@ -52,31 +54,47 @@ class DistributionCenter(models.Model):
             if rec.request_date and rec.lead_time:
                 rec.delivery_date = rec.request_date + relativedelta(days=rec.lead_time)
 
-    @api.model
-    def create(self, vals):
-        if vals.get('name', _('New') == _('New')):
-            vals['name'] = self.env['ir.sequence'].next_by_code('distribution_center') or ('New')
-        
-        return super(DistributionCenter, self).create(vals)
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if not vals.get('name') or vals.get('name') == _('New'):
+                vals['name'] = self.env['ir.sequence'].next_by_code('distribution_center') or ('New')
+        return super().create(vals_list)
     
     def action_confirm(self):
         self.ensure_one()
 
+        if self.state != 'draft':
+            raise ValidationError(_('Only Draft records can be confirmed.'))
         if not self.distribution_center_line_ids:
             raise ValidationError(_('Please select at least one item.'))
-        
+
         self.state = 'item_selected'
+
+    def _check_livestock_group(self, xmlid, role):
+        """Manager / role steps: the view hides the button, this also refuses it over RPC."""
+        if not self.env.su and not self.env.user.has_group(xmlid):
+            raise UserError(_('Only the Livestock %s can do this step.') % role)
 
     def action_welfare_approve(self):
         self.ensure_one()
+        self._check_livestock_group('bn_livestock_slaugther.livestock_slaugther_welfare_approval_group', _('Welfare Approval'))
+        if self.state != 'item_selected' or self.type != 'jahaiz':
+            raise ValidationError(_('Only Jahaiz requests with their items selected are approved by Welfare.'))
 
         self.state = 'welfare_approved'
 
     def action_issue_purchase_requisition(self):
         """Purchase Requisition to Supply Chain Dept for all distribution lines."""
         self.ensure_one()
+        self._check_livestock_group('bn_livestock_slaugther.livestock_slaugther_manager_group', _('Manager'))
 
         PurchaseRequisition = self.env['purchase.requisition']
+        # once, after the items are selected (and approved by Welfare for Jahaiz)
+        allowed = ('welfare_approved',) if self.type == 'jahaiz' else ('item_selected', 'welfare_approved')
+        if self.state not in allowed or self.purchase_requisition_id:
+            raise ValidationError(_('The purchase request of %s is issued once, after the items are selected'
+                                    ' (and approved by Welfare for Jahaiz).') % self.name)
 
         if not self.distribution_center_line_ids:
             raise ValidationError("No distribution lines found to create a Purchase Request.")
@@ -106,21 +124,27 @@ class DistributionCenter(models.Model):
     def action_issue_delivery_note(self):
         """Manually create and confirm the outgoing Delivery Note."""
         self.ensure_one()
+        self._check_livestock_group('bn_livestock_slaugther.livestock_slaugther_manager_group', _('Manager'))
+        # once, at its step: a second run would deliver the items twice
+        if self.state != 'purchase_requisition' or self.picking_id:
+            raise ValidationError(_('The delivery note of %s is issued once, from the Purchase Requisition step.') % self.name)
 
         purchase_order = self.purchase_requisition_id.purchase_ids.filtered(lambda x: x.state in ['purchase', 'done'])
 
         if not purchase_order:
             raise ValidationError('Please validate one of the respected Purchase Requisition RFQ.')
 
-        warehouse_loc = self.env['stock.location'].search([
-            ('name', 'ilike', 'stock'),
-            ('usage', '=', 'internal'),
-        ], limit=1)
+        # the stock of the warehouse the purchase was received in
+        warehouse = purchase_order.picking_type_id.warehouse_id[:1]
+        if not warehouse:
+            raise ValidationError(_('The purchase order of %s has no warehouse to deliver from.') % self.name)
+        warehouse_loc = warehouse.lot_stock_id
         
         picking = self.env['stock.picking'].create({
             'origin': self.name,
+            'source_record_ref': '%s,%s' % (self._name, self.id),
             'partner_id': self.donee_id.id,
-            'picking_type_id': self.env.ref('stock.picking_type_out').id,
+            'picking_type_id': self.env['stock.warehouse']._get_program_type('livestock_distribution', warehouse_loc).id,
             'location_id': warehouse_loc.id,
             'location_dest_id': self.donee_id.property_stock_customer.id,
             'move_ids': [

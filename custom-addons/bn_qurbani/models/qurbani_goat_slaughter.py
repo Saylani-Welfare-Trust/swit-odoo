@@ -1,5 +1,4 @@
 from odoo import models, fields, api, _
-from odoo.exceptions import ValidationError
 
 
 state_selection = [
@@ -11,13 +10,14 @@ state_selection = [
 
 class QurbaniGoatSlaughter(models.Model):
     _name = 'qurbani.goat.slaughter'
+    _inherit = ['mail.thread', 'mail.activity.mixin']
     _description = "Qurbani Goat Slaughter"
 
 
     hijri_id = fields.Many2one('hijri', string="Hijri", domain=[('approved', '=', True)])
     day_id = fields.Many2one('qurbani.day', string="Day")
     inventory_product_id = fields.Many2one('product.product', string="Inventory Product")
-    slaughter_location_id = fields.Many2one('stock.location', string="Slaughter Location")
+    slaughter_location_id = fields.Many2one('stock.location', string="Slaughter Location", domain="[('is_slaughter_location', '=', True)]")
 
     start_time = fields.Float('Start Time')
     end_time = fields.Float('End Time')
@@ -46,16 +46,16 @@ class QurbaniGoatSlaughter(models.Model):
             if rec.qurbani_order_no:
                 rec.state = 'full'
 
-    @api.model
-    def create(self, vals):
-        if vals.get('name', _('New') == _('New')):
-            slaughter_location = self.env['stock.location'].browse(vals['slaughter_location_id'])
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if not vals.get('name') or vals.get('name') == _('New'):
+                slaughter_location = self.env['stock.location'].browse(vals['slaughter_location_id'])
 
-            vals['name'] = f'Goat - {str(slaughter_location.goat_sequence_number).zfill(5)}'
+                vals['name'] = f'Goat - {str(slaughter_location.goat_sequence_number).zfill(5)}'
 
-            slaughter_location.goat_sequence_number += 1
-
-        return super(QurbaniGoatSlaughter, self).create(vals)
+                slaughter_location.goat_sequence_number += 1
+        return super().create(vals_list)
     
     def action_transfer(self):
         return {

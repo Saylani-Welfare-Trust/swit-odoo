@@ -1,5 +1,5 @@
-from odoo import models, fields
-from odoo.exceptions import ValidationError
+from odoo import _, api, models, fields
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 
 month_selection = [
@@ -10,9 +10,9 @@ month_selection = [
     ('may', 'May'),
     ('jun', 'June'),
     ('jul', 'July'),
-    ('aug', 'Auguest'),
     ('aug', 'August'),
     ('sep', 'September'),
+    ('oct', 'October'),
     ('nov', 'November'),
     ('dec', 'December'),
 ]
@@ -32,41 +32,66 @@ state_selection = [
 class BranchKitchenRequest(models.Model):
     _name = 'branch.kitchen.request'
     _description = "Branch Kitchen Request"
+    _inherit = ['step.activity.mixin', 'mail.thread', 'mail.activity.mixin']
 
 
     branch_id = fields.Many2one('stock.location', string="Branch")
+    # the kitchen that cooks for the branch (a location marked Is Kitchen Location; a
+    # warehouse may hold several): ingredients from its warehouse's stock, dishes into it
+    kitchen_location_id = fields.Many2one(
+        'stock.location', string="Kitchen", domain="[('is_kitchen_location', '=', True)]",
+        default=lambda self: self._default_kitchen_location(),
+        help="The kitchen that produces this request (a location marked Is Kitchen Location): the "
+             "ingredients come from the stock of its warehouse.")
+
+    @api.model
+    def _default_kitchen_location(self):
+        """The only kitchen (several: chosen on the request)."""
+        kitchens = self.env['stock.location'].sudo()._role_locations('is_kitchen_location')
+        return kitchens.sudo(False) if len(kitchens) == 1 else self.env['stock.location']
 
     type = fields.Selection(selection=type_selection, string="Type")
 
     month = fields.Selection(selection=month_selection, string="Month")
 
-    date = fields.Date('Date', default=fields.Date.today())
+    date = fields.Date('Date', default=fields.Date.context_today)
 
     name = fields.Char(related='branch_id.name', string="Name")
     year = fields.Char('Year', size=4)
 
     state = fields.Selection(selection=state_selection, string="State", default='draft')
 
-    mrp_ids = fields.Many2many('mrp.production', string="MRP's")
-
     is_daily_request = fields.Boolean('Is daily Request')
 
     branch_kitchen_request_line_ids = fields.One2many('branch.kitchen.request.line', 'branch_kitchen_request_id', string="Branch Kitchen Request Line")
-    daily_branch_kitchen_request_line_ids = fields.One2many('daily.branch.kitchen.request.line', 'branch_kitchen_request_id', string="Branch Kitchen Request Line")
+    daily_branch_kitchen_request_line_ids = fields.One2many('daily.branch.kitchen.request.line', 'branch_kitchen_request_id', string='Daily Branch Kitchen Request Lines')
 
 
     def action_approve(self):
+        # the button is the group's: also refused over RPC
+        if not self.env.su and not any(self.env.user.has_group(group) for group in ('bn_kitchen.kitchen_manager_group',)):
+            raise AccessError(_('You are not allowed to do this action.'))
+        if any(rec.state != 'draft' for rec in self):
+            raise UserError(_('Only a draft kitchen request can be approved.'))
         self.state = 'approve'
 
     def action_manufacture(self):
+        self.ensure_one()
+        if self.state != 'approve':
+            raise UserError(_('Only an approved kitchen request can be manufactured.'))
         Production = self.env['mrp.production']
-        kitchen_loc = self.env['stock.location'].search([('usage', '=', 'internal'), ('name', 'ilike', 'kitchen')], limit=1)
-        warehouse_loc = self.env['stock.location'].search([('usage', '=', 'internal'), ('name', 'ilike', 'stock')],limit=1)
+        if not self.kitchen_location_id:
+            raise UserError(_('Choose the Kitchen of %s.') % (self.name or self.branch_id.display_name))
+        # the kitchen: ingredients from its warehouse's stock, dishes into it
+        kitchen_loc = self.kitchen_location_id
+        warehouse_loc = kitchen_loc.warehouse_id.lot_stock_id
+        if not warehouse_loc:
+            raise UserError(_('The kitchen %s is not in a warehouse.') % kitchen_loc.display_name)
 
         mo_ids = []
 
-        for bn_line in self.branch_kitchen_request_line_ids:
-            for line in bn_line.kitchen_menu_id.kitchen_menu_line_ids:
+        for request_line in self.branch_kitchen_request_line_ids:
+            for line in request_line.kitchen_menu_id.kitchen_menu_line_ids:
                 bom = self.env['mrp.bom'].search([
                     '|',
                     ('product_id', '=', line.product_id.id),
@@ -82,6 +107,8 @@ class BranchKitchenRequest(models.Model):
                     'product_qty': line.quantity,
                     'product_uom_id': line.product_id.uom_id.id,
                     'bom_id': bom.id,
+                    # the Kitchen Production operation type of the stock's warehouse
+                    'picking_type_id': self.env['stock.warehouse']._get_program_type('kitchen', warehouse_loc).id,
                     'location_src_id': warehouse_loc.id,
                     'location_dest_id': kitchen_loc.id,
                     'origin': f"Kitchen Request {self.id}",
@@ -91,8 +118,5 @@ class BranchKitchenRequest(models.Model):
                 mo.action_confirm()
 
                 mo_ids.append(mo.id)
-
-        # add all MOs at once
-        self.mrp_ids = [(6, 0, mo_ids)]
 
         self.state = 'done'
