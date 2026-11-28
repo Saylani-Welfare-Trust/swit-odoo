@@ -1,6 +1,6 @@
 {
     'name': 'Master Setup',
-    'version': '17.0.1.4.1',
+    'version': '17.0.1.4.3',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',

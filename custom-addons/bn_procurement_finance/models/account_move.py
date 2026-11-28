@@ -97,6 +97,34 @@ class AccountMove(models.Model):
             self.action_post()
         return True
 
+    def action_bulk_set_date_reference(self):
+        """Open the wizard to set the bill date and vendor reference on all
+        selected vendor bills. Draft bills only."""
+        if not self:
+            raise UserError(_('Please select at least one vendor bill first.'))
+
+        non_draft = self.filtered(lambda m: m.state != 'draft')
+        if non_draft:
+            raise UserError(_(
+                'Bulk set is only allowed on draft bills. '
+                'The following bills are not draft: %s',
+                ', '.join(non_draft.mapped('display_name'))))
+
+        # Create the wizard now, with the selection baked in. This is the only
+        # reliable way to make move_ids visible on the freshly opened form.
+        wizard = self.env['bulk.bill.date.reference.wizard'].create({
+            'move_ids': [(6, 0, self.ids)],
+        })
+
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Bulk Set Bill Date & Reference'),
+            'res_model': 'bulk.bill.date.reference.wizard',
+            'res_id': wizard.id,
+            'view_mode': 'form',
+            'target': 'new',
+        }
+
     def _check_treasury_payable(self):
         """A bill of a Purchase Order is paid only once Finance has confirmed it
         and forwarded it to Treasury, and only by its assigned Treasury officer

@@ -45,14 +45,11 @@ class DonationInKind(models.Model):
         return False
     
     donor_id = fields.Many2one('res.partner', string="Donor", domain=tag_domain('donor'), tracking=True)
+    # the name the donation is registered in at the POS (Donor button): printed on the receipt instead of the donor's
+    favor = fields.Char('Register Name', tracking=True)
     product_id = fields.Many2one('product.product', string="Product", tracking=True, domain=[('is_donation_in_kind', '=', True)])
-    product_uom_id = fields.Many2one('uom.uom', string='Unit of Measure')
-    
-    # ADD THIS ONCHANGE METHOD:
-    @api.onchange('product_id')
-    def _onchange_product_id_uom(self):
-        if self.product_id:
-            self.product_uom_id = self.product_id.uom_id
+    # always the product's own unit: it is not chosen on the screen
+    product_uom_id = fields.Many2one('uom.uom', string='Unit of Measure', related='product_id.uom_id', store=True)
     picking_type_id = fields.Many2one('stock.picking.type', string='Operations Types', default=lambda self: self.default_set_value('picking_type_id'),
                                       domain=[('program_type', '=', 'donation_in_kind')])
     location_id = fields.Many2one('stock.location', string='Location', default=lambda self: self.default_set_value('location_id'))
@@ -81,7 +78,6 @@ class DonationInKind(models.Model):
     def _build_din_receipt_message(self):
         donation_items = ""
         for line in self.donation_in_kind_line_ids:
-            uom_name = line.product_uom_id.name or line.product_id.uom_id.name
             donation_items += f"{line.quantity} x {line.product_id.name}\n"
 
         return f"""Dear {self.donor_id[:1].name},
@@ -628,17 +624,32 @@ May Allah bless you!
                 "body": "No data receive."
             }
         
+        # the goods are received at this counter: its warehouse's stock, else the configured location
+        session = self._current_pos_session()
+        location = (session.config_id.warehouse_id.lot_stock_id
+                    or self.env['donation.in.kind.config'].sudo().search([], limit=1).location_id)
+        if not location:
+            return {
+                "status": "error",
+                "body": _("This POS has no warehouse and no Donation In Kind location is configured. "
+                          "Ask your administrator to set the POS warehouse."),
+            }
+
+        favor = (data.get('favor') or '').strip() or False
+
         for line in data['order_lines']:
             din = self.create({
                 'donor_id': data['donor_id'],
+                'favor': favor,
+                'location_id': location.id,
+                'picking_type_id': self._din_picking_type(location).id,
                 'product_id': line['product_id'],
-                'product_uom_id': self.env['product.product'].browse(line['product_id']).uom_id.id, # <--- ADD THIS
                 'quantity': line['quantity'],
                 'donation_in_kind_line_ids': [(0, 0, {
                     'product_id': line['product_id'],
-                    'product_uom_id': self.env['product.product'].browse(line['product_id']).uom_id.id, # <--- ADD THIS
                     'quantity': line['quantity'],
                     'avg_price': self.env['product.product'].browse(line['product_id']).standard_price,
+                    'location_id': location.id,
                     'remarks': line.get('remarks') or '',
                 })]
             })

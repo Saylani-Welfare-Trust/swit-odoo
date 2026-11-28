@@ -1,7 +1,7 @@
 import logging
 
 from odoo import models, fields, api, _
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
 
@@ -229,10 +229,8 @@ class SadqaJariyaLine(models.Model):
             return
         account = self.product_id.property_account_expense_id or self.product_id.categ_id.property_account_expense_categ_id
         if not account:
-            account = self.env['account.account'].search([
-                ('account_type', '=', 'expense'),
-                ('company_id', '=', self.company_id.id),
-            ], limit=1)
+            # never the first expense account found: the product says where it goes
+            raise UserError(_('Set an expense account on %s or its category.') % self.product_id.display_name)
         line_vals = {
             'product_id': self.product_id.id,
             'name': self.product_id.name or 'Sadqa e Jariya Payment',

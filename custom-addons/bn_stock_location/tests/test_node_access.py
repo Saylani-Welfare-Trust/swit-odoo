@@ -162,3 +162,35 @@ class TestNodeAccess(TransactionCase):
         self.assertEqual(doc.node_id, self.lahore)
         self.assertFalse(Doc.with_user(self.branch_user).search([('id', '=', doc.id)]))
         self.assertTrue(Doc.with_user(self.national).search([('id', '=', doc.id)]))
+
+    def test_creator_branch_without_sources(self):
+        """A document with no source of its own (a Welfare application) gets its
+        creator's Branch / Site when created, so its creator's rule allows it."""
+        if 'welfare' not in self.env:
+            self.skipTest('Welfare not installed')
+        user = self.branch_user
+        user.groups_id |= self.env.ref('bn_welfare.group_bn_welfare_user') | self.env.ref('bn_welfare.welfare_group')
+        donee = self.env['res.partner'].create({'name': 'NA Donee'})
+        welfare = self.env['welfare'].with_user(user).create({'donee_id': donee.id})
+        self.assertEqual(welfare.sudo().node_id, self.gulshan)
+
+
+@tagged('post_install', '-at_install')
+class TestNationalScopeShortcut(TransactionCase):
+    """National users (All Branches / Sites) get no scope filter (it would keep
+    everything, at the cost of expanding every location on each query); branch
+    users keep theirs."""
+
+    def test_rules_skip_national_users(self):
+        node = self.env['account.analytic.account'].search([('plan_id.name', '=', 'Location')], limit=1)
+        groups = [(6, 0, [self.env.ref('base.group_user').id, self.env.ref('stock.group_stock_user').id])]
+        national = self.env['res.users'].create({'name': 'Nat T', 'login': 'nat_scope_t', 'all_nodes': True, 'groups_id': groups})
+        branch = self.env['res.users'].create({'name': 'Br T', 'login': 'br_scope_t', 'all_nodes': False,
+                                               'allowed_node_ids': [(6, 0, node.ids)], 'groups_id': groups})
+        Rule = self.env['ir.rule']
+        for model in ('stock.move', 'stock.quant', 'stock.location', 'stock.warehouse'):
+            national_domain = str(Rule.with_user(national)._compute_domain(model, 'read'))
+            branch_domain = str(Rule.with_user(branch)._compute_domain(model, 'read'))
+            # the multi-company rule stays; the scope (locations by child_of, warehouses by id) goes
+            self.assertFalse('child_of' in national_domain or "('id', 'in'" in national_domain, (model, national_domain))
+            self.assertTrue('child_of' in branch_domain or "('id', 'in'" in branch_domain, (model, branch_domain))

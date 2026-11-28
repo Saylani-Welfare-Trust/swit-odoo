@@ -63,15 +63,19 @@ patch(ActionScreen.prototype, {
 
             const payload = {
                 'donor_id': donor_id,
+                // the register name given with the Donor button, printed on the receipt instead of the donor's name
+                'favor': order.favor || false,
                 'order_lines': this.prepareOrderLines(orderLines),
             };
 
             await this.orm.call('donation.in.kind', "create_din_record", [payload]).then((data) => {
                 if (data.status === 'error') {
+                    // nothing was recorded: keep the order so it can be corrected
                     this.popup.add(ErrorPopup, {
                         title: _t("Error"),
                         body: data.body,
                     });
+                    return;
                 }
                 
                 if (data.status === 'success') {

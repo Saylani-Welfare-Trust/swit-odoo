@@ -31,7 +31,7 @@
               parent="bn_master_setup.master_setup_menu"
               action="action_bn_medical_equipment_settings"
               sequence="99"
-              groups="bn_medical_equipment.medical_equipment_admin_group"/>
+              groups="-bn_medical_equipment.medical_equipment_admin_group,base.group_system"/>
 
     <!-- Upgrade / install: the journal used so far becomes the configured one -->
     <function model="res.company" name="_set_default_medical_equipment_journal_id"/>

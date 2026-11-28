@@ -29,6 +29,24 @@ export class ActionScreen extends AbstractAwaitablePopup {
         }
     }
 
+    /**
+     * Open the popup of an action and close this Actions menu once it is done:
+     * confirmed, or the order was recorded and replaced by a new one (the
+     * popups close themselves that way on success).
+     */
+    async openActionPopup(Popup, props) {
+        // Close the Actions menu once the action did something: confirmed, a new order,
+        // or lines / donor added to this one (some popups close themselves by cancel)
+        const order = this.pos.get_order();
+        const snapshot = (o) => o ? JSON.stringify([o.get_orderlines().map((l) => [l.cid, l.get_quantity(), l.get_unit_price()]), o.get_partner()?.id]) : '';
+        const before = snapshot(order);
+        const { confirmed } = await this.popup.add(Popup, props);
+        const current = this.pos.get_order();
+        if (confirmed || current !== order || snapshot(current) !== before) {
+            this.cancel();
+        }
+    }
+
     prepareOrderLines(orderLines) {
         return orderLines.map(line => ({
             product_id: line.product.id,

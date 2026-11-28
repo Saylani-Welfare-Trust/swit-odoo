@@ -1,6 +1,6 @@
 {
     'name': 'Welfare',
-    'version': '17.0.1.6.22',
+    'version': '17.0.1.6.25',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -26,6 +26,8 @@
         
         'reports/report_welfare_collection_document.xml',
         'reports/report_welfare_approval_certificate.xml',
+        'reports/report_welfare_payment_voucher.xml',
+        'reports/user_profile_report.xml',
         
         'views/welfare.xml',
         'views/product_product.xml',

@@ -6,8 +6,13 @@
         <field name="model">res.partner</field>
         <field name="inherit_id" ref="bn_profile_management.profile_management_view_form"/>
         <field name="arch" type="xml">
+            <!-- POS orders are for POS users only: for anyone else the profile
+                 (opened from Record Search by program staff) could not load -->
+            <xpath expr="//page[@name='pos']" position="attributes">
+                <attribute name="groups">point_of_sale.group_pos_user</attribute>
+            </xpath>
             <xpath expr="//page[@name='pos']" position="inside">
-                <field name="custom_pos_order_line_ids" readonly="1">
+                <field name="custom_pos_order_line_ids" readonly="1" groups="point_of_sale.group_pos_user">
                     <tree>
                         <field name="currency_id" column_invisible="True"/>
                         <field name="name" decoration-bf="1"/>

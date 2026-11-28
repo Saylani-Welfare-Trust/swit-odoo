@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """One Medical & Health counter: paid till with a doctor, draft prescription filled and
 approved on stock by the doctor's side, then billed at the counter."""
+from datetime import date
+
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
@@ -17,7 +19,9 @@ class TestMedicalFlow(TransactionCase):
         Product = env['product.product']
         services = env['product.category'].create({'name': 'MH Services'})
         medicines = env['product.category'].create({'name': 'MH Medicines'})
-        pos_medical = env['pos.category'].create({'name': 'MH POS', 'mh_medical': True})
+        pos_medical = env['pos.category'].create({'name': 'MH POS', 'mh_medical': True, 'mh_prescription': True})
+        # sold at the counter, but not offered in the prescription lines
+        pos_counter_only = env['pos.category'].create({'name': 'MH Counter Only', 'mh_medical': True})
         pos_medicines = env['pos.category'].create({'name': 'MH POS Medicines', 'parent_id': pos_medical.id})
         cls.consultation = Product.create({
             'name': 'OPD Consultation', 'detailed_type': 'service', 'available_in_pos': True, 'lst_price': 200,
@@ -28,6 +32,9 @@ class TestMedicalFlow(TransactionCase):
         cls.medicine = Product.create({
             'name': 'Paracetamol', 'detailed_type': 'product', 'available_in_pos': True, 'lst_price': 50,
             'categ_id': medicines.id, 'pos_categ_ids': [(6, 0, pos_medicines.ids)]})
+        cls.counter_only = Product.create({
+            'name': 'Counter Only Item', 'detailed_type': 'consu', 'available_in_pos': True,
+            'categ_id': services.id, 'pos_categ_ids': [(6, 0, pos_counter_only.ids)]})
         cls.non_medical = Product.create({
             'name': 'Donation Item', 'detailed_type': 'consu', 'available_in_pos': True, 'categ_id': services.id})
         journal = env['account.journal'].create({'name': 'Cash MH', 'code': 'MHC', 'type': 'cash'})
@@ -169,13 +176,59 @@ class TestMedicalFlow(TransactionCase):
         _order, prescription = self._till()
         domain = safe_eval(self.env['medical.prescription.line']._fields['product_id'].domain)
         offered = self.env['product.product'].search(domain)
-        self.assertIn(self.medicine, offered, "in a sub-category of a Medical & Health category")
+        self.assertIn(self.medicine, offered, "in a sub-category of a Prescription category")
         self.assertNotIn(self.non_medical, offered)
+        self.assertNotIn(self.counter_only, offered, "Medical & Health without Prescription: counter only")
         # a doctor has no POS rights: the dropdown still has to work for them
         self.assertEqual(self.env['product.product'].with_user(self.doctor_user).search(domain) & self.medicine, self.medicine)
-        with self.assertRaises(ValidationError):
-            prescription.write({'line_ids': [(0, 0, {'product_id': self.non_medical.id, 'qty': 1})]})
+        for product in (self.non_medical, self.counter_only):
+            with self.assertRaises(ValidationError):
+                prescription.write({'line_ids': [(0, 0, {'product_id': product.id, 'qty': 1})]})
         self.assertFalse(prescription.line_ids)
+
+    def test_number_restarts_every_day(self):
+        _order, prescription = self._till()
+        today = fields.Date.context_today(prescription).strftime('%d%m%Y')
+        self.assertRegex(prescription.name, r'^RX/%s/\d{4}$' % today)
+        Sequence = self.env['ir.sequence']
+        later = date(2099, 1, 1)
+        self.assertEqual(Sequence.next_by_code('medical.prescription', sequence_date=later), 'RX/01012099/0001')
+        self.assertEqual(Sequence.next_by_code('medical.prescription', sequence_date=later), 'RX/01012099/0002')
+        self.assertEqual(Sequence.next_by_code('medical.prescription', sequence_date=date(2099, 1, 2)), 'RX/02012099/0001')
+
+    def test_on_hand_shown_and_prices_hidden(self):
+        _order, prescription = self._till()
+        self._stock(7)
+        prescription.write({'line_ids': [(0, 0, {'product_id': self.medicine.id, 'qty': 1})]})
+        line = prescription.with_user(self.doctor_user).line_ids
+        self.assertTrue(line.is_storable)
+        self.assertEqual(line.qty_on_hand, 7)
+        view = self.env.ref('bn_medical_prescription.medical_prescription_view_form')
+        doctor_arch = self.env['medical.prescription'].with_user(self.doctor_user).get_view(view.id)['arch']
+        self.assertIn('qty_on_hand', doctor_arch)
+        for price in ('price_unit', 'price_subtotal', 'amount_total'):
+            self.assertNotIn('name="%s"' % price, doctor_arch)
+        manager = self.env['res.users'].create({
+            'name': 'MH Admin', 'login': 'mh_admin_view',
+            'groups_id': [(6, 0, [self.env.ref('base.group_user').id, self.env.ref('bn_medical_pos.group_medical_manager').id])]})
+        self.assertIn('name="price_unit"', self.env['medical.prescription'].with_user(manager).get_view(view.id)['arch'])
+
+    def test_doctor_chooses_the_location(self):
+        _order, prescription = self._till()
+        self.assertEqual(prescription.location_id, self.location, "the counter's stock location by default")
+        shelf = self.env['stock.location'].create({'name': 'MH Shelf', 'usage': 'internal', 'location_id': self.location.location_id.id})
+        self.assertIn(shelf, self.env['stock.location'].with_user(self.doctor_user).search([('usage', '=', 'internal')]))
+        as_doctor = prescription.with_user(self.doctor_user)
+        as_doctor.write({'location_id': shelf.id, 'line_ids': [(0, 0, {'product_id': self.medicine.id, 'qty': 1})]})
+        self._stock(5)  # at the counter's location, not on the shelf
+        self.assertEqual(as_doctor.line_ids.qty_on_hand, 0)
+        with self.assertRaises(UserError):
+            as_doctor.action_approve()
+        self.env['stock.quant']._update_available_quantity(self.medicine, shelf, 2)
+        as_doctor.invalidate_recordset()
+        self.assertEqual(as_doctor.line_ids.qty_on_hand, 2)
+        as_doctor.action_approve()
+        self.assertEqual(prescription.state, 'approved')
 
     def test_bill_of_the_approved_prescription(self):
         _order, prescription = self._till()

@@ -62,6 +62,8 @@
                             <field name="has_cnic"  invisible="',has_cnic,' not in profile_visible_form_field_names"/>
                             <field name="cnic_no" invisible="(has_cnic == 'no') or ',cnic_no,' not in profile_visible_form_field_names" required="(donee_required_fields and has_cnic == 'yes') and ',cnic_no,' in profile_visible_form_field_names" />
                             <field name="cnic_expiration" invisible="(has_cnic == 'no') or ',cnic_expiration,' not in profile_visible_form_field_names" required="(donee_required_fields and has_cnic == 'yes') and ',cnic_expiration,' in profile_visible_form_field_names" />
+                            <field name="cnic_front" invisible="1"/>
+                            <field name="cnic_back" invisible="1"/>
                             <field name="cnic_front_image" filename="cnic_front" invisible="(has_cnic == 'no') or ',cnic_front_image,' not in profile_visible_form_field_names" required="(donee_required_fields and has_cnic == 'yes') and ',cnic_front_image,' in profile_visible_form_field_names" />
                             <field name="cnic_back_image" filename="cnic_back" invisible="(has_cnic == 'no') or ',cnic_back_image,' not in profile_visible_form_field_names" required="(donee_required_fields and has_cnic == 'yes') and ',cnic_back_image,' in profile_visible_form_field_names" />
                             <field name="head_cnic_no" invisible="(has_cnic == 'yes') or ',head_cnic_no,' not in profile_visible_form_field_names" required="(donee_required_fields and has_cnic == 'no') and ',head_cnic_no,' in profile_visible_form_field_names" />
