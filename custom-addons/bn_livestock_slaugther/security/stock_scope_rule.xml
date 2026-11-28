@@ -6,7 +6,7 @@
     <record id="scope_livestock_meat_management_rule" model="ir.rule">
         <field name="name">Meat Management: allowed warehouses / locations</field>
         <field name="model_id" ref="bn_livestock_slaugther.model_livestock_meat_management"/>
-        <field name="domain_force">['|', ('location_id', '=', False), ('location_id', 'child_of', user.scope_location_ids.ids)]</field>
+        <field name="domain_force">[(1, '=', 1)] if user.all_nodes else ['|', ('location_id', '=', False), ('location_id', 'child_of', user.scope_location_ids.ids)]</field>
         <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
     </record>
 
@@ -20,7 +20,7 @@
     <record id="scope_livestock_requisition_rule" model="ir.rule">
         <field name="name">Livestock Requisition: allowed warehouses / locations</field>
         <field name="model_id" ref="bn_livestock_slaugther.model_livestock_requisition"/>
-        <field name="domain_force">['|', '|', ('destination_location_id', '=', False), ('destination_location_id', 'child_of', user.scope_location_ids.ids), ('source_location_id', 'child_of', user.scope_location_ids.ids)]</field>
+        <field name="domain_force">[(1, '=', 1)] if user.all_nodes else ['|', '|', ('destination_location_id', '=', False), ('destination_location_id', 'child_of', user.scope_location_ids.ids), ('source_location_id', 'child_of', user.scope_location_ids.ids)]</field>
         <field name="groups" eval="[(6, 0, [ref('base.group_user')])]"/>
     </record>
 

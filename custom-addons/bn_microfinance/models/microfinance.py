@@ -103,7 +103,7 @@ class Microfinance(models.Model):
     asset_availability = fields.Selection(selection=assest_availability_selection, compute='_compute_asset_availablity', string='Asset Availability')
     state = fields.Selection(selection=state_selection, string='Status', default='draft')
 
-    amount = fields.Monetary('Installement Amount', currency_field='currency_id', compute="_set_amount_and_sd", default=0, store=True)
+    amount = fields.Monetary('Scheme Installment Amount', currency_field='currency_id', compute="_set_amount_and_sd", default=0, store=True)
     product_amount = fields.Monetary('Product Amount', currency_field='currency_id', compute="_set_amount_and_sd", default=0, store=True)
     security_deposit = fields.Monetary('Security Deposit', currency_field='currency_id', compute="_set_amount_and_sd", default=0, store=True)
     advance_donation_id = fields.Many2one(
@@ -483,6 +483,14 @@ class Microfinance(models.Model):
                 raise ValidationError(_('%(loan)s: please fill in %(fields)s.') % {'loan': rec.name, 'fields': ', '.join(missing)})
             if rec.installment_domain and not rec.no_of_installment_id:
                 raise ValidationError(_('%s: please select the No. of Installments.') % rec.name)
+            if rec.total_amount <= 0:
+                # the product's price is the loan: with no price (or one below the security
+                # deposit and advance donation) the loan and its installments would be negative
+                raise ValidationError(_(
+                    '%(loan)s: the Total Amount is %(total)s. The price of %(product)s (%(price)s) must be '
+                    'more than the Security Deposit and Advance Donation: set the product\'s sales price.') % {
+                        'loan': rec.name, 'total': rec.total_amount, 'product': rec.product_id.display_name,
+                        'price': rec.product_amount})
         self._mf_set_state('hod_approve')
 
     @api.depends_context('tz')
@@ -910,6 +918,12 @@ class Microfinance(models.Model):
                 rec._mf_check(_('Move to Done'), ('wfd', 'treasury'), USER)
                 if rec.state == 'wfd' and rec.asset_type == 'movable_asset':
                     raise UserError(_('%s is completed by validating its delivery.') % rec.name)
+                if rec.state == 'treasury':
+                    # a cash loan is disbursed by paying its bill: no installments before that
+                    posted = rec.sudo().bill_ids.filtered(lambda bill: bill.state == 'posted')
+                    if not posted or any(bill.payment_state not in ('paid', 'in_payment') for bill in posted):
+                        raise UserError(_('%s: its vendor bill is not paid yet. The loan is completed '
+                                          'when Accounts pays the bill.') % rec.name)
 
         if self.asset_type != 'cash' and not self.delivery_date:
             raise ValidationError('Please select a Delivery Date.')

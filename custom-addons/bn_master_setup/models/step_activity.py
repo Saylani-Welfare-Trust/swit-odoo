@@ -10,6 +10,10 @@ ACTIVITY_TYPE = 'bn_master_setup.mail_activity_type_next_step'
 # Everybody has these: a button restricted to them names no one in particular
 GENERIC_GROUPS = ('base.group_user', 'base.group_portal', 'base.group_public', 'base.group_system')
 PRIMARY_CLASSES = ('oe_highlight', 'btn-primary')
+# Undoing or stopping a step is never the step itself: these buttons are
+# named on the to-do of whoever has the step, but give no one a to-do
+BACKWARD_PREFIXES = ('action_reject', 'action_revert', 'action_reverse', 'action_cancel',
+                     'action_reset', 'action_draft', 'action_return_to_draft', 'action_set_to_draft')
 
 
 class StepActivityMixin(models.AbstractModel):
@@ -44,7 +48,7 @@ class StepActivityMixin(models.AbstractModel):
     # ------------------------------------------------------------------
     @api.model
     def _step_buttons(self):
-        """[(label, groups, invisible)] of the form's primary header buttons."""
+        """[(label, groups, invisible, backward)] of the form's primary header buttons."""
         cache = self.env.registry.__dict__.setdefault('_step_buttons', {})
         if self._name in cache:
             return cache[self._name]
@@ -64,7 +68,8 @@ class StepActivityMixin(models.AbstractModel):
                            if g.strip() and not g.strip().startswith('!') and g.strip() not in GENERIC_GROUPS)
             if parent is None or not groups or not any(c in classes for c in PRIMARY_CLASSES):
                 continue
-            buttons.append((node.get('string') or node.get('name'), groups, node.get('invisible') or ''))
+            backward = (node.get('name') or '').startswith(BACKWARD_PREFIXES)
+            buttons.append((node.get('string') or node.get('name'), groups, node.get('invisible') or '', backward))
         cache[self._name] = buttons
         return buttons
 
@@ -101,8 +106,12 @@ class StepActivityMixin(models.AbstractModel):
             if fname in self._fields and self._fields[fname].comodel_name == 'res.users' and self[fname]:
                 owner = self[fname]
                 break
-        for label, groups, invisible in self._step_buttons():
+        backward_steps = []
+        for label, groups, invisible, backward in self._step_buttons():
             if not self._button_visible(invisible):
+                continue
+            if backward:
+                backward_steps.append((label, groups))
                 continue
             users = self.env['res.users']
             for xmlid in groups:
@@ -114,6 +123,10 @@ class StepActivityMixin(models.AbstractModel):
                 users = owner
             for user in users:
                 assignees.setdefault(user, []).append(label)
+        for label, groups in backward_steps:
+            for user, labels in assignees.items():
+                if any(user.has_group(xmlid) for xmlid in groups if self.env.ref(xmlid, raise_if_not_found=False)):
+                    labels.append(label)
         return assignees
 
     def _sync_step_activities(self):

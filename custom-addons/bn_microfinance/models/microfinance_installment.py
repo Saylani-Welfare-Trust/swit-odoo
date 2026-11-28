@@ -135,6 +135,10 @@ class MicrofinanceInstallment(models.Model):
             deposit.write(vals)
         else:
             deposit = self.create(dict(vals, payment_type='security', microfinance_id=microfinance_request.id))
+        if not microfinance_request.sd_slip_id:
+            # the loan's one SD slip: Move to Treasury / Proceed need it, without
+            # the officer having to pick it (the cashier has no rights on the loan)
+            microfinance_request.sudo().sd_slip_id = deposit
         return {
             'status': "success",
             'id': microfinance_request.id,

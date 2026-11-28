@@ -78,15 +78,17 @@
                                 type="object"
                                 class="oe_stat_button" 
                                 icon="fa-shopping-cart"
-                                invisible="sale_order_id == False">
+                                invisible="sale_order_id == False" groups="sales_team.group_sale_salesman">
                             <field name="sale_order_id" widget="statinfo" string="Sale Order"/>
                         </button>
+                        <!-- deliveries and bills are opened by Inventory / Accounts users: for
+                             Microfinance staff without those rights the loan could not load -->
                         <button name="action_view_picking" type="object" class="oe_stat_button" icon="fa-truck" 
-                                invisible="not picking_ids">
+                                invisible="not picking_ids" groups="stock.group_stock_user">
                             <field name="picking_ids" widget="statinfo" string="Delivery"/>
                         </button>
                         <button name="action_view_bill" type="object" class="oe_stat_button" icon="fa-file-invoice-dollar" 
-                                invisible="not bill_ids">
+                                invisible="not bill_ids" groups="account.group_account_invoice,account.group_account_readonly">
                             <field name="bill_ids" widget="statinfo" string="Bill"/>
                         </button>
                     </div>
@@ -101,7 +103,7 @@
                             <field name="microfinance_scheme_line_ids" invisible="1" />
                             <field name="product_domain" invisible="1" />
                             
-                            <field name="microfinance_scheme_id" string="Shceme" options="{'no_create': True, 'no_edit': True, 'no_open': True}" required="1" readonly="state != 'draft'" />
+                            <field name="microfinance_scheme_id" string="Scheme" options="{'no_create': True, 'no_edit': True, 'no_open': True}" required="1" readonly="state != 'draft'" />
                             <field name="microfinance_scheme_line_id" string="Application For" domain="[('id', 'in', microfinance_scheme_line_ids)]" options="{'no_create': True, 'no_edit': True, 'no_open': True}" required="1" readonly="state != 'draft'" />
                             <field name="asset_type" options="{'horizontal': True}" widget="radio" />
                             <field name="donee_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" required="1" readonly="state != 'draft'" />

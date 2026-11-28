@@ -18,8 +18,9 @@
     <record id="medical_equipment_user_group" model="res.groups">
         <field name="name">User</field>
         <field name="category_id" ref="module_medical_equipment"/>
-        <field name="implied_ids" eval="[(5, 0, 0)]"/>
-        <field name="comment">Day-to-day access: create and process provisional orders, security deposits and equipment lines. Cannot approve or delete.</field>
+        <!-- Record Search (register patients) needs Profile Management / User -->
+        <field name="implied_ids" eval="[(6, 0, [ref('bn_profile_management.profile_management_user_group')])]"/>
+        <field name="comment">Day-to-day access: create and process provisional orders, security deposits and equipment lines, and the Record Search to register patients. Cannot approve or delete.</field>
     </record>
 
     <record id="medical_equipment_manager_group" model="res.groups">

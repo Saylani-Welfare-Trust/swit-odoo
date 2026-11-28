@@ -22,7 +22,8 @@ class AccountPaymentRegister(models.TransientModel):
 
     def action_create_payments(self):
         res = super().action_create_payments()
-        # Bank lines are disbursed once their bill is paid
+        # Bank lines are disbursed once their bill is paid in full (a partial payment leaves them delivered)
         for lines in self._sadqa_jariya_lines():
-            lines.filtered(lambda l: l.state == 'delivered').action_disbursed()
+            lines.filtered(lambda l: l.state == 'delivered' and l.sudo().bill_id.payment_state in ('paid', 'in_payment')
+                           ).action_disbursed()
         return res

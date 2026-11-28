@@ -175,8 +175,12 @@ class TestMicrofinance(TransactionCase):
         bill = loan.sudo().bill_ids  # the loan officer has no accounting rights
         self.assertEqual(bill.amount_total, loan.total_amount, 'no tax on the loan amount')
 
+        with self.assertRaises(UserError):
+            loan.action_move_to_done()  # not disbursed: its bill is not paid
         bill = bill.with_user(self.accountant)
         bill.action_post()
+        with self.assertRaises(UserError):
+            loan.action_move_to_done()  # posted, still unpaid
         Register = self.env['account.payment.register'].with_user(self.accountant)
         # another bill paid with the loan's name as memo does not complete it
         other = self.env['account.move'].with_user(self.accountant).create({
@@ -193,6 +197,13 @@ class TestMicrofinance(TransactionCase):
         # paid in full: done
         Register.with_context(active_model='account.move', active_ids=bill.ids).create({}).action_create_payments()
         self.assertEqual(loan.state, 'done')
+        # the loan with its bill opens for Microfinance staff (no accounting rights)
+        for user in (self.user, self.hod, self.member):
+            Loan = self.env['microfinance'].with_user(user)
+            arch = Loan.get_views([(False, 'form')])['views']['form']['arch']
+            self.assertNotIn('name="bill_ids"', arch)
+            self.env.invalidate_all()
+            Loan.browse(loan.id).web_read({'state': {}, 'microfinance_line_ids': {'fields': {'amount': {}}}})
         self.assertEqual(len(loan.microfinance_line_ids), 12)
         self.assertAlmostEqual(sum(loan.microfinance_line_ids.mapped('amount')), loan.total_amount)
         with self.assertRaises(AccessError):
@@ -282,3 +293,33 @@ class TestMicrofinance(TransactionCase):
         self.assertEqual(loan.state, 'in_recovery')
         self.assertEqual(loan.microfinance_recovery_line_ids[0].state, 'paid')
         self.assertEqual(loan.microfinance_recovery_line_ids[1].state, 'unpaid')
+
+    def test_loan_amount_must_be_positive(self):
+        # The product's price is the loan: a product without a price (or one
+        # below the security deposit) would give a negative loan and installments
+        self.cash_product.lst_price = 0
+        loan = self.env['microfinance'].with_user(self.user).create({
+            'donee_id': self.donee.id, 'microfinance_scheme_id': self.scheme.id,
+            'microfinance_scheme_line_id': self.cash_line.id, 'product_id': self.cash_product.id})
+        loan.no_of_installment_id = self.cash_product_line.installment_ids
+        self.assertLess(loan.total_amount, 0)
+        with self.assertRaises(ValidationError):
+            loan.action_move_to_hod()
+        self.assertEqual(loan.state, 'draft')
+
+    def test_paid_deposit_linked_to_loan(self):
+        # The SD slip paid at the POS is set on the loan, ready for Move to Treasury
+        loan = self.env['microfinance'].with_user(self.user).create({
+            'donee_id': self.donee.id, 'microfinance_scheme_id': self.scheme.id,
+            'microfinance_scheme_line_id': self.cash_line.id, 'product_id': self.cash_product.id})
+        loan.no_of_installment_id = self.cash_product_line.installment_ids
+        loan.action_move_to_hod()
+        loan.with_user(self.hod).action_move_to_member()
+        loan.with_user(self.member).action_approve()
+        loan.action_sd_slip()
+        result = self.env['microfinance.installment'].with_user(self.cashier).create_microfinance_security_deposit(
+            {'microfinance_request_no': loan.name, 'amount': loan.security_deposit})
+        self.assertEqual(result['status'], 'success')
+        self.assertEqual(loan.sd_slip_id.id, result['deposit_id'])
+        self.assertEqual(loan.sd_slip_id.state, 'paid')
+        loan._mf_security_deposit_paid()

@@ -77,7 +77,7 @@ class ResPartner(models.Model):
 
     gender = fields.Selection(selection=gender_selection, string="Gender", tracking=True)
     religion = fields.Selection(selection=religion_selection, string="Religion", tracking=True)
-    martial_status = fields.Selection(selection=martial_status_selection, string="Martial Status", tracking=True)
+    martial_status = fields.Selection(selection=martial_status_selection, string="Marital Status", tracking=True)
     has_cnic = fields.Selection(selection=general_selection, string="Has CNIC", default='yes', tracking=True)
     state = fields.Selection(selection=state_selection, string='Status', default='draft', tracking=True)
     

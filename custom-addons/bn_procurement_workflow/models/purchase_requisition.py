@@ -138,8 +138,11 @@ class PurchaseRequisition(models.Model):
     @api.depends('assigned_employee_ids', 'assigned_user_ids')
     def _compute_is_rfq_creator_allowed(self):
         for requisition in self:
+            # the employees' users (many2one): a stored many2many leaves archived users out
+            # when read, which would refuse a user the request is assigned to
             requisition.is_rfq_creator_allowed = (
-                not requisition.assigned_employee_ids or self.env.user in requisition.assigned_user_ids)
+                not requisition.assigned_employee_ids
+                or self.env.user in requisition.sudo().assigned_employee_ids.user_id)
 
     def _check_rfq_creator(self):
         for requisition in self:

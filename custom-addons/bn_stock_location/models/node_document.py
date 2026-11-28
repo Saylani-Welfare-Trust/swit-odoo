@@ -106,7 +106,10 @@ class NodeDocumentMixin(models.AbstractModel):
                 return node
         return self.env['account.analytic.account']
 
-    @api.depends(lambda self: self._node_depends())
+    # create_uid: computed when the document is created, also when it has none
+    # of the sources (the creator's Branch / Site); without it a document with
+    # no source got none and its own creator's branch rule refused it
+    @api.depends(lambda self: self._node_depends() + ['create_uid'])
     def _compute_node_id(self):
         for rec in self:
             node = rec._node_from_sources()

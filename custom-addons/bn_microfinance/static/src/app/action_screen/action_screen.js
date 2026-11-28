@@ -20,7 +20,7 @@ patch(ActionScreen.prototype, {
                 title: _t("Your Attention is Needed for a Microfinance Request!"),
                 list: [
                     { id: "0", label: _t("Security Deposit"), item: "provisional_order" },
-                    { id: "1", label: _t("Insallment Receipt"), item: "settle" },
+                    { id: "1", label: _t("Installment Receipt"), item: "settle" },
                     { id: "2", label: _t("Microfinance Recovery"), item: "recovery" },
                 ],
             },

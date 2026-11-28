@@ -78,7 +78,6 @@ class DonationInKind(models.Model):
     def _build_din_receipt_message(self):
         donation_items = ""
         for line in self.donation_in_kind_line_ids:
-            uom_name = line.product_uom_id.name or line.product_id.uom_id.name
             donation_items += f"{line.quantity} x {line.product_id.name}\n"
 
         return f"""Dear {self.donor_id[:1].name},

@@ -31,7 +31,7 @@
               parent="bn_welfare.welfare_config_menu"
               action="action_bn_welfare_settings"
               sequence="99"
-              groups="bn_welfare.group_welfare_admin"/>
+              groups="-bn_welfare.group_welfare_admin,base.group_system"/>
 
     <!-- Upgrade / install: the journal used so far becomes the configured one -->
     <function model="res.company" name="_set_default_welfare_return_journal_id"/>

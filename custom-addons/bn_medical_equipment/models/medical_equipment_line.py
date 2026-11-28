@@ -42,7 +42,9 @@ class DonationHomeServiceLine(models.Model):
     def _compute_on_hand_qty(self):
         location = self._source_location()
         for rec in self:
-            rec.on_hand_qty = rec.product_id.with_context(location=location.id).qty_available \
+            # stock levels as superuser: approvers and auditors have no Inventory rights
+            # (qty_available also reads the product's kits / bills of materials)
+            rec.on_hand_qty = rec.product_id.sudo().with_context(location=location.id).qty_available \
                 if rec.product_id and location else 0.0
 
     @api.depends('product_id')

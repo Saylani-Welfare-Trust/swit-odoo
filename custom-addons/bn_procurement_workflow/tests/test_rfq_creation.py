@@ -77,7 +77,9 @@ class TestRfqCreation(TransactionCase):
 
         request.assigned_employee_ids |= self.officer
         self.assertTrue(request.is_rfq_creator_allowed, "one of several assigned officers")
-        self.assertEqual(request.assigned_user_ids, self.env.user | self.other_officer.user_id)
+        # the test user (superuser) is archived: a many2many hides archived users unless asked
+        self.assertEqual(request.with_context(active_test=False).assigned_user_ids,
+                         self.env.user | self.other_officer.user_id)
         self.assertEqual(request.assigned_by_id, self.env.user)
         wizard = self._wizard(request)
         wizard.action_create_rfqs()

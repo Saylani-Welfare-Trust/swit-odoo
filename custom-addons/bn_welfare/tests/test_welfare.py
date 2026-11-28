@@ -149,3 +149,68 @@ class TestWelfare(TransactionCase):
         """The Final Approval prints the certificate: the collection document stays in the Print menu."""
         report = self.env.ref('bn_welfare.action_report_welfare_collection_document')
         self.assertEqual(report.binding_model_id.model, 'welfare')
+
+    def test_form_opens_for_internal_users(self):
+        # The form shows the family, guarantor and education lines
+        # (microfinance.* models): every user who can read a welfare must be
+        # able to open it, not only Microfinance users
+        welfare = self._welfare()
+        self.env['microfinance.family'].create({'welfare_id': welfare.id, 'complete_name': 'Son T'})
+        sadqa = self.env['res.users'].create({'name': 'sj', 'login': 'wf_t_sj', 'all_nodes': True, 'groups_id': [
+            (6, 0, [self.env.ref('base.group_user').id, self.env.ref('bn_sadqa_e_jariya.group_sadqa_jariya_member').id])]})
+        for user in (self.plain, self.user, self.member, sadqa):
+            Welfare = self.env['welfare'].with_user(user)
+            fields = [f for f in Welfare.get_views([(False, 'form')])['models']['welfare'] if f in Welfare._fields]
+            spec = {f: ({'fields': {'display_name': {}}} if Welfare._fields[f].relational else {}) for f in fields}
+            self.env.invalidate_all()
+            data = Welfare.browse(welfare.id).web_read(spec)[0]
+            self.assertEqual(len(data['family_line_ids']), 1, user.login)
+
+    def test_register_opens_application(self):
+        # After Register, the welfare donee's new application opens
+        self.assertIs(self.donee._profile_after_register(self.env['res.partner']), True)  # none yet
+        welfare = self.donee.with_user(self.user).action_welfare_application()
+        action = self.donee.with_user(self.user)._profile_after_register(self.env['res.partner'])
+        self.assertEqual((action['res_model'], action['res_id'], action['target']), ('welfare', welfare.id, 'current'))
+        # Several donees at once (bulk) keep the plain result
+        self.assertIs((self.donee | self.user.partner_id)._profile_after_register(self.env['res.partner']), True)
+
+    def test_next_step_todo_only_for_the_step(self):
+        # At HOD Approval the HOD has the step; Revert (Welfare User) is no
+        # step of its own and gives the Welfare User no to-do (it is only named
+        # on the HOD's, who may revert too)
+        welfare = self._welfare()
+        self._to_hod(welfare)
+        todo = self.env.ref('bn_master_setup.mail_activity_type_next_step')
+        activities = welfare.activity_ids.filtered(lambda a: a.activity_type_id == todo)
+        self.assertIn(self.hod, activities.user_id)
+        hod_group = self.env.ref('bn_welfare.group_welfare_hod')
+        self.assertTrue(all(u in hod_group.users for u in activities.user_id), activities.user_id.mapped('name'))
+        self.assertNotIn(self.user, activities.user_id)
+
+    def test_program_product_without_taxes(self):
+        # The POS adds a product's taxes to the welfare amount: the configured
+        # disbursement product may not carry any
+        tax = self.env['account.tax'].create({'name': 'T 15%', 'amount': 15, 'type_tax_use': 'sale'})
+        product = self.env['product.template'].create({'name': 'Welfare Payout T', 'detailed_type': 'service', 'taxes_id': [(6, 0, tax.ids)]})
+        with self.assertRaises(ValidationError):
+            self.env.company.welfare_product = 'Welfare Payout T'
+        product.taxes_id = False
+        self.env.company.welfare_product = 'Welfare Payout T'
+        with self.assertRaises(ValidationError):
+            product.taxes_id = tax
+
+    def test_bank_line_disbursed_once_bill_fully_paid(self):
+        # A bank line's bill: a partial payment leaves the line Delivered, the rest disburses it
+        expense = self.env['account.account'].search([('account_type', '=', 'expense'), ('company_id', '=', self.env.company.id)], limit=1)
+        self.product.property_account_expense_id = expense
+        welfare = self._welfare()
+        welfare.sudo().write({'state': 'approve'})  # paid once approved
+        line = welfare.welfare_line_ids
+        bill = line._create_bill()
+        line.state = 'delivered'
+        Register = self.env['account.payment.register'].with_context(active_model='account.move', active_ids=bill.ids)
+        Register.create({'amount': bill.amount_total / 2}).action_create_payments()
+        self.assertEqual(line.state, 'delivered', 'half paid')
+        Register.create({}).action_create_payments()
+        self.assertEqual(line.state, 'disbursed')

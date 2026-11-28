@@ -33,7 +33,7 @@
               parent="bn_advance_donation.advance_donation_menu"
               action="action_advance_donation_settings"
               sequence="1"
-              groups="bn_advance_donation.group_adv_don_admin"/>
+              groups="-bn_advance_donation.group_adv_don_admin,base.group_system"/>
 
     <!-- Upgrade / install: the journal used so far becomes the configured one -->
     <function model="res.company" name="_set_default_advance_donation_journal"/>

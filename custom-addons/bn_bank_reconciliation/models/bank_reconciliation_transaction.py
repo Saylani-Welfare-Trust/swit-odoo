@@ -244,12 +244,12 @@ class BankReconciliationTransaction(models.Model):
         return super(BankReconciliationTransaction, self).write(vals)
 
     def _auto_match_transactions(self):
+        # already reconciled: one query instead of one per transaction
+        done_ids = set(self.env['bank.reconciliation.reconciled'].search(
+            [('transaction_id', 'in', self.ids)]).transaction_id.ids)
         for transaction in self:
             # Skip if already reconciled
-            if transaction.state == 'reconciled':
-                continue
-            # Skip if already has reconciled record
-            if self.env['bank.reconciliation.reconciled'].search_count([('transaction_id', '=', transaction.id)]) > 0:
+            if transaction.state == 'reconciled' or transaction.id in done_ids:
                 continue
             if transaction.state not in ['draft', 'unmatched']:
                 continue

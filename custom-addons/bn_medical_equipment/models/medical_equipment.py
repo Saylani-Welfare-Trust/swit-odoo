@@ -716,7 +716,9 @@ class MedicalEquipment(models.Model):
                 raise ValidationError('Approval(1) remarks are required for this case type.')
             if is_zero_percent and not self.remarks_approval1:
                 raise ValidationError('Approval(1) remarks are required for 0% deposit cases.')
-            self.write({'state': 'ceo_approval'})
+            # 100%: the CEO's is the only approval, the request now waits for its
+            # security deposit (taken at the POS from CFO Approval / Approved)
+            self.write({'state': 'ceo_approval' if requires_two_approvals else 'cfo_approval'})
             
         elif current_state == 'ceo_approval':
             # Second approval: from ceo_approval to cfo_approval or approved or sd_received
@@ -733,7 +735,7 @@ class MedicalEquipment(models.Model):
                 else:
                     self.write({'state': 'cfo_approval'})
             else:
-                # 100% case: directly approved
+                # a 100% case approved by the CEO before single approval existed
                 self.write({'state': 'cfo_approval'})
                 
         elif current_state == 'cfo_approval':
