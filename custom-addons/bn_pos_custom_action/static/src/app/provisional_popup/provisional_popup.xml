@@ -58,7 +58,8 @@
                     </div>
                 </div>
 
-                <div class="row mb-2 text-start" t-if="this.action_type == 'dd'">
+                <!-- not when the deposit pays a Donation Home Service: it would make a second one -->
+                <div class="row mb-2 text-start" t-if="this.action_type == 'dd' and state.source_request_type != 'Donation Home Service'">
                     <div class="col-4 fw-semibold">Donation Home Service</div>
                     <div class="col-8">
                         <input type="checkbox"
