@@ -207,6 +207,9 @@ May Allah bless you!
             ], limit=1)
             if not dhs:
                 raise UserError(_('Donation Home Service record %s was not found for this donor.') % source_request_no)
+            if dhs.state in ('paid', 'cancel'):
+                raise UserError(_('Donation Home Service %(name)s is already %(state)s: it cannot be paid again.') % {
+                    'name': dhs.name, 'state': dict(dhs._fields['state']._description_selection(self.env))[dhs.state]})
             return {'source_model': 'donation_home_service', 'source_record_id': dhs.id}
 
         mf = self._find_microfinance_from_source(source_request_type, source_request_no)
@@ -374,6 +377,14 @@ May Allah bless you!
         product_lines = self._get_non_donor_lines().filtered(
             lambda l: l.product_id and l.product_id.detailed_type == 'product'
         )
+        # the products of the Donation Home Service the deposit pays went out through its
+        # Gate Out / Gate In: they leave from the Gate In location (DHS POS), as when the
+        # service is paid at the POS - not a second time from the branch stock
+        service_products = self._paid_services().donation_home_service_line_ids.product_id
+        service_lines = product_lines.filtered(lambda l: l.product_id in service_products)
+        if service_lines:
+            self._create_service_delivery(service_lines)
+        product_lines -= service_lines
 
         if not product_lines:
             return False
@@ -403,6 +414,44 @@ May Allah bless you!
         picking.button_validate()
 
         self.picking_id = picking.id
+
+    def _paid_services(self):
+        """The Donation Home Services this deposit pays: the one the POS loaded
+        (source), and those linked to the deposit."""
+        self.ensure_one()
+        services = self.sudo().dhs_ids
+        if self.source_model == 'donation_home_service' and self.source_record_id:
+            services |= services.browse(self.source_record_id).exists()
+        return services
+
+    def _create_service_delivery(self, lines):
+        """Deliver the Donation Home Service products of the deposit with the DHS POS
+        operation type (Gate In location to the customer)."""
+        self.ensure_one()
+        picking_type = self.env['stock.warehouse']._get_program_type(
+            'dhs_pos', user=self.user_id, branch=self.analytic_account_id)
+        picking = self.env['stock.picking'].create({
+            'picking_type_id': picking_type.id,
+            'location_id': picking_type.default_location_src_id.id,
+            'location_dest_id': picking_type.default_location_dest_id.id,
+            'origin': self.name,
+            'source_record_ref': '%s,%s' % (self._name, self.id),
+        })
+        for line in lines:
+            self.env['stock.move'].create({
+                'name': line.product_id.display_name,
+                'product_id': line.product_id.id,
+                'product_uom_qty': line.quantity,
+                'quantity': line.quantity,
+                'product_uom': line.product_id.uom_id.id,
+                'picking_id': picking.id,
+                'location_id': picking.location_id.id,
+                'location_dest_id': picking.location_dest_id.id,
+            })
+        picking.action_confirm()
+        picking.action_assign()
+        picking.button_validate()
+        return picking
 
     def _apply_microfinance_payment(self):
         """Apply the deposit to the installments of the microfinance request
@@ -481,16 +530,18 @@ May Allah bless you!
         for rec in self:
             rec._create_advance_donation_receipts()
 
+            services = rec._paid_services()
             if not rec._clear_source():
-                if rec.transfer_to_dhs:
+                # a deposit paying a Donation Home Service makes no second one
+                if rec.transfer_to_dhs and not services:
                     rec._transfer_to_dhs()
                 else:
                     rec._create_invoice()
                     rec._create_stock_picking()
 
-            rec.dhs_ids.sudo().write({'state': 'paid'})
-            if rec.source_model == 'donation_home_service':
-                rec.env['donation.home.service'].sudo().browse(rec.source_record_id).exists().write({'state': 'paid'})
+            # the services it pays (and those Transfer to DHS just made) are Paid
+            services = rec._paid_services()
+            services.filtered(lambda s: s.state != 'cancel').write({'state': 'paid'})
             rec.state = 'clear'
 
             try:
