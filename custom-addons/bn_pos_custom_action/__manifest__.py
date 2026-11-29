@@ -1,6 +1,6 @@
 {
     'name': 'POS Custom Button',
-    'version': '17.0.1.6.2',
+    'version': '17.0.1.6.3',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
