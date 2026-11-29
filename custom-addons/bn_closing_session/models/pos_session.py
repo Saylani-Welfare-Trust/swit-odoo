@@ -27,30 +27,31 @@ class PosSession(models.Model):
     # DATA COMPUTATION FOR THE CLOSING POPUP
     # ------------------------------------------------------------
     def _compute_closing_details(self):
+        """{payment method id: {restricted, unrestricted, neutral}}: what each
+        method took, split by the categories of the orders' products. The
+        three parts of a method add up to exactly what it took."""
         self.ensure_one()
-        orders = self._get_closed_orders()
+        currency = self.currency_id
         breakdown = {}
-        for order in orders:
-            order_rest = order_unrest = order_neutral = 0.0
+        for order in self._get_closed_orders():
+            parts = {'restricted': 0.0, 'unrestricted': 0.0, 'neutral': 0.0}
             for line in order.lines:
-                restriction = self._is_restricted_product(line.product_id)
-                if restriction == 1:
-                    order_rest += line.price_subtotal_incl
-                elif restriction == 2:
-                    order_unrest += line.price_subtotal_incl
-                else:
-                    order_neutral += line.price_subtotal_incl
-            total = order_rest + order_unrest + order_neutral
-            if float_is_zero(total, precision_rounding=self.currency_id.rounding):
-                continue
-            ratios = (order_rest / total, order_unrest / total, order_neutral / total)
+                slip_type = {1: 'restricted', 2: 'unrestricted'}.get(self._is_restricted_product(line.product_id), 'neutral')
+                parts[slip_type] += line.price_subtotal_incl
+            total = sum(parts.values())
             for payment in order.payment_ids:
-                pm_id = payment.payment_method_id.id
-                if pm_id not in breakdown:
-                    breakdown[pm_id] = {'restricted': 0.0, 'unrestricted': 0.0, 'neutral': 0.0}
-                breakdown[pm_id]['restricted'] += payment.amount * ratios[0]
-                breakdown[pm_id]['unrestricted'] += payment.amount * ratios[1]
-                breakdown[pm_id]['neutral'] += payment.amount * ratios[2]
+                amounts = breakdown.setdefault(payment.payment_method_id.id, {'restricted': 0.0, 'unrestricted': 0.0, 'neutral': 0.0, 'total': 0.0})
+                amounts['total'] += payment.amount
+                if currency.is_zero(total):
+                    # nothing to split by (e.g. paid in and given back): non-donation
+                    continue
+                amounts['restricted'] += payment.amount * parts['restricted'] / total
+                amounts['unrestricted'] += payment.amount * parts['unrestricted'] / total
+        for amounts in breakdown.values():
+            amounts['restricted'] = currency.round(amounts['restricted'])
+            amounts['unrestricted'] = currency.round(amounts['unrestricted'])
+            # the rest, so the slips of a method add up to what it took
+            amounts['neutral'] = currency.round(amounts.pop('total') - amounts['restricted'] - amounts['unrestricted'])
         return breakdown
 
     def _is_restricted_product(self, product):
@@ -77,7 +78,7 @@ class PosSession(models.Model):
         default_cash = cash_methods[0] if cash_methods else None
         total_cash = sum(payments.filtered(lambda p: p.payment_method_id == default_cash).mapped('amount')) if default_cash else 0
 
-        last_session = self.search([('config_id', '=', self.config_id.id), ('id', '!=', self.id)], limit=1)
+        last_session = self.search([('config_id', '=', self.config_id.id), ('id', '<', self.id)], limit=1)
         cash_moves = self.sudo().statement_line_ids.sorted('create_date')
         cash_in_out = [{'name': f'Cash in {i+1}' if move.amount > 0 else f'Cash out {i+1}',
                         'amount': move.amount} for i, move in enumerate(cash_moves)]

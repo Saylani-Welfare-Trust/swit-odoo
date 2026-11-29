@@ -2,6 +2,11 @@ from odoo import models, fields, api, _
 from odoo.exceptions import AccessError, UserError
 from odoo.tools.sql import column_exists, create_column
 
+# Statuses of an order whose money was taken: Odoo's, plus "Refunded" (the
+# original of a refund keeps its payments, the refund order carries its own)
+PAID_STATES = ('paid', 'done', 'invoiced', 'refund')
+_ODOO_PAID_STATES = {'paid', 'done', 'invoiced'}
+
 
 class POSOrder(models.Model):
     _inherit = 'pos.order'
@@ -46,6 +51,17 @@ class POSOrder(models.Model):
                        ('refund', 'Refunded'), ('reject', 'Reject')],
         ondelete={'cfo_approval': 'set default', 'refund': 'set default', 'reject': 'set default'})
     
+    @api.model
+    def _search(self, domain, *args, **kwargs):
+        # Odoo's own lists of paid orders (Daily Sale report) know only its
+        # statuses: a refunded order is still paid
+        if self.env.context.get('bn_paid_with_refunded'):
+            domain = [('state', 'in', list(PAID_STATES))
+                      if isinstance(leaf, (list, tuple)) and len(leaf) == 3 and leaf[0] == 'state'
+                      and leaf[1] == 'in' and set(leaf[2]) == _ODOO_PAID_STATES else leaf
+                      for leaf in domain]
+        return super()._search(domain, *args, **kwargs)
+
     analytic_account_id = fields.Many2one('account.analytic.account', string="Branch", compute="_set_employee_branch", store=True, index='btree_not_null')
     
 
