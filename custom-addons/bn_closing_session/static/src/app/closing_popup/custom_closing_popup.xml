@@ -31,6 +31,13 @@
                             </thead>
 
                             <!-- Default Cash Payment -->
+                            <!-- without cash control: what the orders took in cash, nothing to count -->
+                            <tbody t-if="!pos.config.cash_control and props.default_cash_details">
+                                <tr>
+                                    <td t-esc="props.default_cash_details.name"/>
+                                    <td t-esc="env.utils.formatCurrency(props.default_cash_details.payment_amount)"/>
+                                </tr>
+                            </tbody>
                             <t t-if="pos.config.cash_control">
                                 <tbody>
                                     <tr t-key="'default_cash'">
@@ -42,6 +49,22 @@
                                         </td>
                                         <td t-esc="env.utils.formatCurrency(getDifference(props.default_cash_details.id))"
                                             t-att-class="{'text-danger fw-bold': !env.utils.floatIsZero(getDifference(props.default_cash_details.id))}"/>
+                                    </tr>
+                                </tbody>
+
+                                <!-- what the expected cash is made of: the drawer also holds the opening cash and the cash in / out -->
+                                <tbody class="cash-overview small text-muted">
+                                    <tr>
+                                        <td class="ps-4">Opening</td>
+                                        <td t-esc="env.utils.formatCurrency(props.default_cash_details.opening)"/>
+                                    </tr>
+                                    <tr t-foreach="props.default_cash_details.moves" t-as="move" t-key="move_index">
+                                        <td class="ps-4" t-esc="move.name"/>
+                                        <td t-esc="env.utils.formatCurrency(move.amount)"/>
+                                    </tr>
+                                    <tr>
+                                        <td class="ps-4">Payments in <t t-esc="props.default_cash_details.name"/></td>
+                                        <td t-esc="env.utils.formatCurrency(props.default_cash_details.payment_amount)"/>
                                     </tr>
                                 </tbody>
 
@@ -227,6 +250,17 @@
                                     </t>
                                 </tbody>
                             </t>
+                            <!-- the payments of the orders (opening cash and cash in / out left out): they add up to the orders' total -->
+                            <tfoot>
+                                <tr class="fw-bolder">
+                                    <td>Total Payments</td>
+                                    <td t-esc="env.utils.formatCurrency(paymentsTotal)"/>
+                                </tr>
+                                <tr t-if="!env.utils.floatIsZero(paymentsTotal - props.orders_details.amount)" class="text-danger fw-bold">
+                                    <td>Orders minus Payments</td>
+                                    <td t-esc="env.utils.formatCurrency(props.orders_details.amount - paymentsTotal)"/>
+                                </tr>
+                            </tfoot>
                         </table>
                     </div>
 

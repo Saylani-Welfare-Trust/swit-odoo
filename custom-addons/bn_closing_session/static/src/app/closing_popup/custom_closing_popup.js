@@ -97,6 +97,13 @@ export class CustomClosingPopup extends AbstractAwaitablePopup {
         return counted + linesTotal - expected;
     }
 
+    /** What the orders were paid with: the cash taken (not the opening cash
+     * nor the cash in / out) and every other method. */
+    get paymentsTotal() {
+        const cash = this.props.default_cash_details?.payment_amount || 0;
+        return (this.props.other_payment_methods || []).reduce((total, pm) => total + (pm.amount || 0), cash);
+    }
+
     getRestrictedDifference(paymentId) {
         const pm = this._getPaymentMethod(paymentId);
         const expected = pm?.breakdown?.restricted || 0;
