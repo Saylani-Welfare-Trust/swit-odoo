@@ -17,6 +17,7 @@ removed when it is deleted from the screens:
   cannot be deleted still cannot be).
 * "Restore Deleted Records" users (Settings administrators) restore it.
 
+
 Deleting such a document straight from the screens' RPC (without remarks) is
 refused. What the programs themselves delete (e.g. clean-ups) is not
 affected.
