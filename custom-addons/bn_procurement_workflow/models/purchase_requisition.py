@@ -322,11 +322,17 @@ class PurchaseRequisition(models.Model):
         """Whether a winning quote can be selected for this requisition. Each
         product gets its own winner: the first is selected in RFQ Sent - or
         still in Procurement Manager Approval, while some products are not on
-        an RFQ yet - and the others any time after that until the requisition
-        is closed."""
+        an RFQ yet - and the others any time after that.
+
+        A closed requisition can still have open RFQs - for its remaining
+        products (_can_create_rfqs()), set back to draft, or closed by another
+        request's consolidated RFQ: their quotes are selected too, and it stays
+        closed. Not those of a blanket order, which don't compete."""
         self.ensure_one()
+        if self.state == 'done':
+            return not (self.type_id.quantity_copy == 'none' and self.vendor_id)
         return self.state in ('procurement_approval', 'rfq_sent') or bool(
-            self.selected_rfq_id and self.state not in ('done', 'cancel'))
+            self.selected_rfq_id and self.state != 'cancel')
 
     def action_select_winning_rfq(self, winning_pos):
         """Called by the RFQ price wizard once winning quotes have been selected:
@@ -347,7 +353,9 @@ class PurchaseRequisition(models.Model):
             # Held back until now: the approver can only act once it is selected.
             if winning_po.designated_cxo_approver_id:
                 winning_po._send_cxo_approval_email()
-        if not self.selected_rfq_id:
+        # A closed requisition stays closed: it follows no RFQ, each winner is
+        # confirmed on its own once approved (purchase.order._release_to_po()).
+        if not self.selected_rfq_id and self.state != 'done':
             self.write({
                 'selected_rfq_id': winning_pos[0].id,
                 'state': 'vendor_selected',
