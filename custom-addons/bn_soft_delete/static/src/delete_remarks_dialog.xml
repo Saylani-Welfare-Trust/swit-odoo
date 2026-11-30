@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="bn_soft_delete.DeleteRemarksDialog">
+        <Dialog title="title" size="'md'" onClose.bind="onCancel">
+            <p>
+                <t t-if="props.count > 1"><t t-esc="props.count"/> records will be deleted.</t>
+                <t t-else="">This record will be deleted.</t>
+                Why? The remarks are recorded on the record.
+            </p>
+            <textarea class="o_input form-control o_bn_delete_remarks" rows="4" t-model="state.remarks"
+                      placeholder="Remarks (required)" t-ref="autofocus"/>
+            <t t-set-slot="footer">
+                <button class="btn btn-danger o_bn_delete_confirm" t-att-disabled="!canConfirm" t-on-click="onConfirm">Delete</button>
+                <button class="btn btn-secondary" t-on-click="onCancel">Cancel</button>
+            </t>
+        </Dialog>
+    </t>
+</templates>

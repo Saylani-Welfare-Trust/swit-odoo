@@ -12,7 +12,7 @@ class POSOrder(models.Model):
         order_id = super()._process_order(order_data, draft=draft, existing_order=existing_order)
         order = self.browse(order_id)
         if order and not order.dn_number:
-            dn_number = order._compute_dn_number()
+            dn_number = order._dn_number()
             vals = {'dn_number': dn_number}
             # keep the request a program order was made for (welfare,
             # medical equipment, qurbani ...)
@@ -20,25 +20,6 @@ class POSOrder(models.Model):
                 vals['source_document'] = dn_number
             order.write(vals)
         return order_id
-
-    def _get_branch_code(self):
-        """Branch code is stored on res.users (the cashier)."""
-        self.ensure_one()
-        return self._branch_code()
-
-    def _compute_dn_number(self):
-        """DN # = {branch_code}-C{counter}-{year}-{pos_order_seq}
-
-        - branch_code:   the shop's Branch (pos.config / session)
-        - counter:       stored on pos.config (via the session) - existing field, not redefined here
-        - pos_order_seq: stored on this pos.order record
-        """
-        self.ensure_one()
-        city_code = self._get_branch_code()
-        counter = self.session_id.config_id.counter or 0
-        current_year = fields.Date.context_today(self).year
-        pos_order_seq = self.pos_order_seq or '0000'
-        return f"{city_code}-C{counter}-{current_year}-{pos_order_seq}"
 
     def _get_livestock_department_vals(self, product):
         product_markers = ' '.join(filter(None, [
@@ -93,7 +74,7 @@ class POSOrder(models.Model):
                 continue
 
             if not order.dn_number:
-                dn_number = order._compute_dn_number()
+                dn_number = order._dn_number()
                 vals = {'dn_number': dn_number}
                 # an order paying a Donation Home Service keeps its number as Source Document
                 if not services:

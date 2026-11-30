@@ -89,3 +89,20 @@ access_qurbani_city_audit,access.qurbani.city audit,model_qurbani_city,qurbani_a
 access_qurbani_city_admin,access.qurbani.city admin,model_qurbani_city,qurbani_admin_group,1,1,1,1
 access_qurbani_city,access.qurbani.city,model_qurbani_city,base.group_user,1,1,1,0
 access_update_qurbani_demand,access.update.qurbani.demand,model_update_qurbani_demand,base.group_user,1,1,1,1
+access_chand_raat_manager_delete,chand.raat manager delete (with remarks),model_chand_raat,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_city_schedule_manager_delete,city.schedule manager delete (with remarks),model_city_schedule,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_distribution_schedule_manager_delete,distribution.schedule manager delete (with remarks),model_distribution_schedule,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_hijri_manager_delete,hijri manager delete (with remarks),model_hijri,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_qurbani_city_manager_delete,qurbani.city manager delete (with remarks),model_qurbani_city,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_qurbani_city_demand_manager_delete,qurbani.city.demand manager delete (with remarks),model_qurbani_city_demand,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_qurbani_cow_distribution_manager_delete,qurbani.cow.distribution manager delete (with remarks),model_qurbani_cow_distribution,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_qurbani_cow_slaughter_manager_delete,qurbani.cow.slaughter manager delete (with remarks),model_qurbani_cow_slaughter,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_qurbani_day_manager_delete,qurbani.day manager delete (with remarks),model_qurbani_day,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_qurbani_goat_distribution_manager_delete,qurbani.goat.distribution manager delete (with remarks),model_qurbani_goat_distribution,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_qurbani_goat_slaughter_manager_delete,qurbani.goat.slaughter manager delete (with remarks),model_qurbani_goat_slaughter,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_qurbani_order_manager_delete,qurbani.order manager delete (with remarks),model_qurbani_order,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_qurbani_slaughter_demand_manager_delete,qurbani.slaughter.demand manager delete (with remarks),model_qurbani_slaughter_demand,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_qurbani_slaughter_slot_demand_manager_delete,qurbani.slaughter.slot.demand manager delete (with remarks),model_qurbani_slaughter_slot_demand,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_slaughter_schedule_manager_delete,slaughter.schedule manager delete (with remarks),model_slaughter_schedule,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_web_qurbani_distribution_center_manager_delete,web.qurbani.distribution.center manager delete (with remarks),model_web_qurbani_distribution_center,bn_qurbani.qurbani_manager_group,0,0,0,1
+access_web_qurbani_slaughter_center_manager_delete,web.qurbani.slaughter.center manager delete (with remarks),model_web_qurbani_slaughter_center,bn_qurbani.qurbani_manager_group,0,0,0,1
