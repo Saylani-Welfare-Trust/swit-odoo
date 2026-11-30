@@ -932,6 +932,16 @@ class Welfare(models.Model):
             } for line in lines],
         }
 
+    def _lines_without_product(self):
+        """Disbursement Items sent to the portal that have no product, as the user sees them: 'line 2 (Ration)'"""
+        self.ensure_one()
+        return [
+            f"line {number}" + (f" ({line.disbursement_application_type_id.name})"
+                                if line.disbursement_application_type_id else '')
+            for number, line in enumerate(self.welfare_line_ids, start=1)
+            if line.state != 'cancel' and not line.product_id
+        ]
+
     def create_portal_application(self):
         """Create application in Sadqa Jaria portal"""
         data = {
@@ -1138,6 +1148,11 @@ class Welfare(models.Model):
                 continue
             if not rec.cnic_no and not rec.donee_id.mobile:
                 error_msgs.append(f"[{rec.display_name}] CNIC or WhatsApp/Mobile is required.")
+                continue
+            # before any portal call: an empty product goes out as false, and the donee would be created already
+            no_product = rec._lines_without_product()
+            if no_product:
+                error_msgs.append(f"[{rec.display_name}] Select a Product in Disbursement Items: {', '.join(no_product)}.")
                 continue
             try:
                 rec.write({
