@@ -352,7 +352,8 @@ class ShariahLaw(models.Model):
                                 pos_donation=line.price_subtotal_incl  # POSITIVE
                             )
 
-                    order.is_sync_shariah_law = True
+                # one write for all of them (not one per order)
+                pos_orders.write({'is_sync_shariah_law': True})
 
                 self._update_cumulative_totals(shariah_record)
                 self._update_daily_balances(daily_changes)
