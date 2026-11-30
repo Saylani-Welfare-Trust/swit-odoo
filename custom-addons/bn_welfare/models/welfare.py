@@ -28,7 +28,7 @@ WELFARE_OFFICER_ROUTES = {
 # the Approval Certificate can be printed again from these statuses (HOD lines only in mem_approve)
 APPROVAL_CERTIFICATE_STATES = ('mem_approve', 'approve', 'recurring', 'disbursed')
 # a completed inquiry is reopened before the Final Approval
-WELFARE_REOPEN_STATES = ('inquiry', 'committee_approval', 'hod_approve')
+WELFARE_REOPEN_STATES = ('inquiry', 'committee_approval', 'hod_approve','send_for_inquiry')
 # the portal's changeInquiryOfficer moves an open inquiry only: once completed, Reopen Inquiry
 WELFARE_CHANGE_OFFICER_STATES = ('send_for_inquiry',)
 # Revert goes one status back along this flow
