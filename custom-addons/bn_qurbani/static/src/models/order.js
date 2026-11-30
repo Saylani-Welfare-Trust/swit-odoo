@@ -19,12 +19,12 @@ patch(Order.prototype, {
             second_para_halfnama: this.pos.company.second_para_halfnama,
             third_para_halfnama: this.pos.company.third_para_halfnama,
 
-            // ✅ ADD THIS: enrich order lines
-            orderlines: this.orderlines.map((line) => {
-                const base = result.orderlines.find(
-                    (l) => l.id === line.id || l.productName === line.product.display_name
-                );
-
+            // the receipt lines with their Qurbani schedule: Odoo prints the
+            // order lines in their order, so each receipt line is the order
+            // line at its position (not the first line of the same product:
+            // two lines of one product at different prices would print alike)
+            orderlines: result.orderlines.map((base, index) => {
+                const line = this.orderlines[index];
                 return {
                     ...base,
                     qurbani_schedule_line: line.qurbani_schedule || null,

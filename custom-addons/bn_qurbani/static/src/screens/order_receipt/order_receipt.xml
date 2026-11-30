@@ -37,7 +37,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <t t-foreach="lines" t-as="line" t-key="line.id+line.productName+line.customerNote">
+                        <t t-foreach="lines" t-as="line" t-key="line_index">
                             <tr>
                                 <td>
                                     <t t-if="line.qurbani_schedule_line">
@@ -90,7 +90,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <t t-foreach="lines" t-as="line" t-key="line.id+line.productName+line.customerNote">
+                        <t t-foreach="lines" t-as="line" t-key="line_index">
                             <tr>
                                 <td><t t-if="line.productName"><t t-esc="line.productName"/></t><t t-else="">-</t></td>
                                 <td class="text-end"><t t-if="line.qty"><t t-esc="line.qty"/></t><t t-else="">-</t></td>
@@ -133,7 +133,7 @@
                         <div>
                             <strong>Products:</strong>
                             <t t-set="count" t-value="1"/>
-                            <t t-foreach="lines" t-as="line" t-key="line.id+line.productName+line.customerNote">
+                            <t t-foreach="lines" t-as="line" t-key="line_index">
                                 <t t-esc="count"/>. <t t-esc="line.productName"/> - <t t-esc="line.qty"/>
                                 <br/>
                                 <t t-set="count" t-value="count + 1"/>
@@ -167,7 +167,7 @@
                 <div name="custom-remarks" style="font-size: 12px;">
                     <strong>Remarks:</strong>
                     <t t-set="count" t-value="1"/>
-                    <t t-foreach="lines" t-as="line" t-key="line.id+line.productName+line.customerNote">
+                    <t t-foreach="lines" t-as="line" t-key="line_index">
                         <t t-esc="count"/>. <t t-esc="line.productName"/> - <t t-esc="line.customerNote"/>
                         <br/>
                         <t t-set="count" t-value="count + 1"/>
