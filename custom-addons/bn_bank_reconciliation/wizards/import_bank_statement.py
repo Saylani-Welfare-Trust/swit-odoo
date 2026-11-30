@@ -5,7 +5,10 @@ import csv
 import io
 import logging
 import re
+from collections import Counter
 from datetime import datetime
+
+from markupsafe import Markup
 
 _logger = logging.getLogger(__name__)
 
@@ -15,14 +18,38 @@ except ImportError:
     xlrd = None
 
 
+DATE_FORMATS = ('%Y-%m-%d', '%d/%m/%Y', '%m/%d/%Y', '%d-%m-%Y', '%d-%b-%Y')
+
+# A cheque or slip number is on the few rows about that cheque or slip. A value on
+# more rows than this (account number, branch...) does not tell which row is reversed
+MAX_ROWS_SHARING_IDENTIFIER = 5
+
+
 def _to_amount(value):
-    """Amount of a statement cell: 1,000.00, 1 000.00 or empty. Some banks show amounts as negative
-    (-1,000.00, 1,000.00- or (1,000.00)): the sign is dropped, the Debit / Credit column already tells which it is"""
-    text = re.sub(r'[,\s]', '', str(value or 0)).strip('()').strip('+-')
+    """Amount of a statement cell: 1,000.00, 1 000.00 or empty. The sign is kept
+    (-1,000.00, 1,000.00- or (1,000.00)): see _apply_reversals for what it means"""
+    text = re.sub(r'[,\s]', '', str(value or 0))
+    negative = text.startswith(('-', '(')) or text.endswith('-')
     try:
-        return abs(float(text or 0))
+        amount = float(text.strip('()').strip('+-') or 0)
     except ValueError:
         return 0.0
+    return -amount if negative and amount else amount
+
+
+def _to_date(text):
+    """Date of a statement cell holding text, False when it is not a date"""
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(text.strip(), fmt).date()
+        except ValueError:
+            pass
+    return False
+
+
+def _is_identifier(text):
+    """Cheque, slip or transaction numbers, not dates, branch codes or plain words"""
+    return len(re.findall(r'\d', text)) >= 4 and not _to_date(text)
 
 
 def _column_label(position):
@@ -92,6 +119,7 @@ class BankStatementImportWizard(models.TransientModel):
         if not data:
             raise UserError(_('No data found in the file.'))
         self._check_amount_rows(data)
+        data, reversal_notes = self._apply_reversals(data)
 
         master = self._get_or_create_master()
         self._check_duplicate_rows(data, master)
@@ -127,6 +155,69 @@ class BankStatementImportWizard(models.TransientModel):
             'file_name': self.file_name,
             'state': 'uploaded',
         })
+        if reversal_notes:
+            master.message_post(body=Markup('%s<br/>%s') % (
+                _('Reversed amounts in %s:', self.file_name),
+                Markup('<br/>').join(reversal_notes),
+            ))
+
+    def _apply_reversals(self, data):
+        """Negative amounts of the statement. A negative amount among positive ones
+        in the same column is a reversal, e.g. a bounced cheque: it and the row it
+        reverses are both left out, as the bank does in its totals. When the row it
+        reverses is not in the file, it is imported in the other column. When all the
+        amounts of a column are negative it is only how the bank writes them, the
+        column already tells which it is, and the sign is dropped.
+
+        Returns the rows to import and the notes to keep on the reconciliation."""
+        if not data:
+            return data, []
+        # Oldest first: a row is reversed after it was made
+        rows = data if data[0]['Date'] <= data[-1]['Date'] else data[::-1]
+        identifiers = {
+            row['Row']: {(i, text) for i, text in enumerate(row['Cells']) if _is_identifier(text)}
+            for row in rows
+        }
+        usage = Counter(key for keys in identifiers.values() for key in keys)
+
+        left_out, moved, notes = set(), [], []
+        for column, other in (('Debit', 'Credit'), ('Credit', 'Debit')):
+            if not any(row[column] > 0 for row in rows):
+                for row in rows:
+                    row[column] = abs(row[column])
+                continue
+            for index, row in enumerate(rows):
+                if row[column] >= 0:
+                    continue
+                # The row it reverses has the same amount and shares a number with it:
+                # the rarest number first, then the closest row
+                original, best = None, None
+                for position, candidate in enumerate(rows[:index]):
+                    if candidate['Row'] in left_out or round(candidate[column] + row[column], 2):
+                        continue
+                    shared = [
+                        usage[key] for key in identifiers[row['Row']] & identifiers[candidate['Row']]
+                        if usage[key] <= MAX_ROWS_SHARING_IDENTIFIER
+                    ]
+                    if shared and (best is None or (min(shared), index - position) < best):
+                        original, best = candidate, (min(shared), index - position)
+                amount = '{:,.2f}'.format(row[column])
+                if original:
+                    left_out |= {row['Row'], original['Row']}
+                    notes.append(_(
+                        'Row %s (%s): %s %s reverses row %s (%s), both rows were not imported',
+                        row['Row'], row['Date'], column, amount, original['Row'], original['Date'],
+                    ))
+                else:
+                    moved.append((row, column, other))
+                    notes.append(_(
+                        'Row %s (%s): %s %s reverses a row that is not in the file, imported as %s',
+                        row['Row'], row['Date'], column, amount, other,
+                    ))
+        for row, column, other in moved:
+            row[other] += -row[column]
+            row[column] = 0.0
+        return [row for row in data if row['Row'] not in left_out], notes
 
     def _check_amount_rows(self, data):
         """Every statement line needs a Debit or a Credit amount. Name the rows
@@ -232,6 +323,8 @@ class BankStatementImportWizard(models.TransientModel):
                     return ""
                 return row[index]
 
+            not_identifiers = {header_map.get(key) for key in ("Date", "Description", "Debit", "Credit")}
+
             for row_number, row in enumerate(rows[1:], start=2):
 
                 date_str = str(get(row, "Date")).strip()
@@ -239,20 +332,7 @@ class BankStatementImportWizard(models.TransientModel):
                 if not date_str:
                     continue
 
-                date_obj = False
-
-                for fmt in (
-                    "%Y-%m-%d",
-                    "%d/%m/%Y",
-                    "%m/%d/%Y",
-                    "%d-%m-%Y",
-                    "%d-%b-%Y",
-                ):
-                    try:
-                        date_obj = datetime.strptime(date_str, fmt).date()
-                        break
-                    except Exception:
-                        pass
+                date_obj = _to_date(date_str)
 
                 if not date_obj:
                     continue
@@ -272,6 +352,7 @@ class BankStatementImportWizard(models.TransientModel):
                     "Payment Reference": str(get(row, "Payment Reference") or "").strip(),
                     "Partner": str(get(row, "Partner") or "").strip(),
                     "Invoice Number": str(get(row, "Invoice Number") or "").strip(),
+                    "Cells": ["" if i in not_identifiers else cell.strip() for i, cell in enumerate(row)],
                 })
 
         except Exception as e:
@@ -306,12 +387,16 @@ class BankStatementImportWizard(models.TransientModel):
                     return ""
                 return row[index].value
 
-            def text(row, key):
-                value = get(row, key)
+            def to_text(value):
                 # An ID typed as a number comes back as 12338204.0
                 if isinstance(value, float) and value.is_integer():
                     value = int(value)
                 return str(value or "").strip()
+
+            def text(row, key):
+                return to_text(get(row, key))
+
+            not_identifiers = {header_map.get(key) for key in ("Date", "Description", "Debit", "Credit")}
 
             for row_no in range(1, sheet.nrows):
                 row = sheet.row(row_no)
@@ -330,22 +415,7 @@ class BankStatementImportWizard(models.TransientModel):
                     except Exception:
                         continue
                 else:
-                    date_obj = False
-                    for fmt in (
-                        "%Y-%m-%d",
-                        "%d/%m/%Y",
-                        "%m/%d/%Y",
-                        "%d-%m-%Y",
-                        "%d-%b-%Y",
-                    ):
-                        try:
-                            date_obj = datetime.strptime(
-                                str(date_val).strip(),
-                                fmt,
-                            ).date()
-                            break
-                        except Exception:
-                            pass
+                    date_obj = _to_date(str(date_val))
 
                     if not date_obj:
                         continue
@@ -365,6 +435,10 @@ class BankStatementImportWizard(models.TransientModel):
                     "Payment Reference": text(row, "Payment Reference"),
                     "Partner": text(row, "Partner"),
                     "Invoice Number": text(row, "Invoice Number"),
+                    "Cells": [
+                        "" if i in not_identifiers or cell.ctype == xlrd.XL_CELL_DATE else to_text(cell.value)
+                        for i, cell in enumerate(row)
+                    ],
                 })
 
         except Exception as e:
