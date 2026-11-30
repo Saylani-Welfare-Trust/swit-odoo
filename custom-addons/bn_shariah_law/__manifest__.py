@@ -1,6 +1,6 @@
 {
     'name': 'Shariah Law',
-    'version': '17.0.1.1.6',
+    'version': '17.0.1.1.7',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',

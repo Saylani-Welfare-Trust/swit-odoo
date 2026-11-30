@@ -1,4 +1,5 @@
 from odoo import models, fields, api, _
+from odoo.addons.bn_soft_delete.models.base import not_deleted_sql
 from odoo.exceptions import ValidationError
 import logging
 
@@ -209,5 +210,6 @@ class ReportMonthlyPlanningLine(models.Model):
             JOIN monthly_planning mp ON mp.id = sub.monthly_planning_id
             WHERE sub.product_id IS NOT NULL
               AND sub.monthly_planning_id IS NOT NULL
-              AND mp.state = 'active';
-        """)
+              AND mp.state = 'active'
+              AND %s;
+        """ % not_deleted_sql('monthly.planning', 'mp'))

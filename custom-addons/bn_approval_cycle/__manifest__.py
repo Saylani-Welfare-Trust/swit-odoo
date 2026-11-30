@@ -1,7 +1,7 @@
 {
     "name": "Approval Cycle",
     "summary": "Configurable sequential approval workflows for Odoo",
-    "version": "17.0.2.9.1",
+    "version": "17.0.2.9.2",
     "category": "BytesNode",
     "author": "Syed Owais Noor",
     "website": "https://bytesnode.com/",

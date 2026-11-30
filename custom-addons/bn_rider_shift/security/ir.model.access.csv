@@ -27,3 +27,7 @@ access_key_issuance_rider_user,key_issuance rider user,bn_key_management.model_k
 access_key_issuance_rider_audit,key_issuance rider audit,bn_key_management.model_key_issuance,rider_shift_audit_group,1,0,0,0
 access_key_bunch_rider_user,key_bunch rider user,bn_key_management.model_key_bunch,rider_shift_user_group,1,0,0,0
 access_key_bunch_rider_audit,key_bunch rider audit,bn_key_management.model_key_bunch,rider_shift_audit_group,1,0,0,0
+access_counterfeit_notes_manager_delete,counterfeit.notes manager delete (with remarks),model_counterfeit_notes,bn_rider_shift.rider_shift_manager_group,0,0,0,1
+access_foreign_currency_manager_delete,foreign.currency manager delete (with remarks),model_foreign_currency,bn_rider_shift.rider_shift_manager_group,0,0,0,1
+access_rider_collection_manager_delete,rider.collection manager delete (with remarks),model_rider_collection,bn_rider_shift.rider_shift_manager_group,0,0,0,1
+access_rider_shift_manager_delete,rider.shift manager delete (with remarks),model_rider_shift,bn_rider_shift.rider_shift_manager_group,0,0,0,1

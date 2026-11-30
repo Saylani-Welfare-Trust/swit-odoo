@@ -43,3 +43,7 @@ access_welfare_mf_family_admin,microfinance.family welfare admin,bn_microfinance
 access_welfare_mf_guarantor_user,microfinance.guarantor welfare user,bn_microfinance.model_microfinance_guarantor,base.group_user,1,1,1,0
 access_welfare_mf_guarantor_audit,microfinance.guarantor welfare audit,bn_microfinance.model_microfinance_guarantor,bn_welfare.group_welfare_audit,1,0,0,0
 access_welfare_mf_guarantor_admin,microfinance.guarantor welfare admin,bn_microfinance.model_microfinance_guarantor,bn_welfare.group_welfare_admin,1,1,1,1
+access_disbursement_application_type_manager_delete,disbursement.application.type manager delete (with remarks),model_disbursement_application_type,bn_welfare.group_bn_welfare_manager,0,0,0,1
+access_disbursement_category_manager_delete,disbursement.category manager delete (with remarks),model_disbursement_category,bn_welfare.group_bn_welfare_manager,0,0,0,1
+access_welfare_manager_delete,welfare manager delete (with remarks),model_welfare,bn_welfare.group_bn_welfare_manager,0,0,0,1
+access_welfare_approval_limit_manager_delete,welfare.approval.limit manager delete (with remarks),model_welfare_approval_limit,bn_welfare.group_bn_welfare_manager,0,0,0,1

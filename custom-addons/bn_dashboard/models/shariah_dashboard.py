@@ -3,6 +3,7 @@
 from dateutil.relativedelta import relativedelta
 
 from odoo import _, api, fields, models
+from odoo.addons.bn_soft_delete.models.base import not_deleted_sql
 from odoo.exceptions import AccessError
 
 SHARIAH_GROUP = 'bn_dashboard.group_shariah_dashboard_user'
@@ -101,7 +102,7 @@ class ShariahDashboard(models.AbstractModel):
         # ---- closing balance: the last figure of each segment up to the end of the period ----
         # (one row per segment, in the database: the daily figures can be many)
         Law.flush_model(['analytic_account_id', 'date', 'closing_balance'])
-        where, params = ['analytic_account_id IS NOT NULL'], []
+        where, params = ['analytic_account_id IS NOT NULL', not_deleted_sql('shariah.law', 'shariah_law')], []
         if segments is not False:
             where.append('analytic_account_id = ANY(%s)')
             params.append(segments.ids or [0])
