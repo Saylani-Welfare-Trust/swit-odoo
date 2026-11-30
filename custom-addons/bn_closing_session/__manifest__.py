@@ -1,12 +1,14 @@
 {
     'name': 'POS Closing Session',
-    'version': '17.0.1.3.3',
+    'version': '17.0.1.3.4',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
     'category': 'BytesNode/POS Closing Session',
-    'depends': ['bn_pos_custom_action', 
-        'point_of_sale'
+    'depends': ['bn_pos_custom_action',
+        'point_of_sale',
+        # Branch / Site of the users (deposit slips follow their session)
+        'bn_stock_location',
     ],
     'data': [
         'security/ir.model.access.csv', 'security/record_rule.xml',

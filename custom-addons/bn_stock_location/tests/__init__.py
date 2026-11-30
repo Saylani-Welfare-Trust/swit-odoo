@@ -3,3 +3,4 @@ from . import test_nodes
 from . import test_node_access
 from . import test_receipts_powered_by
 from . import test_menu_access
+from . import test_line_scope

@@ -1,6 +1,6 @@
 {
     'name': 'Advance Donation',
-    'version': '17.0.1.4.17',
+    'version': '17.0.1.4.18',
     'description': "",
     'author': 'Muhammad Abdullah',
     'website': 'http://bytesnode.com',

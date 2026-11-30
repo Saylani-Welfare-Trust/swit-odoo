@@ -83,4 +83,19 @@
         <field name="groups" eval="[(5, 0, 0)]"/>
     </record>
 
+    <!-- the lines follow the Branch / Site of their document -->
+    <record id="node_rule_qurbani_order_line" model="ir.rule">
+        <field name="name">Qurbani Order Lines: Branch / Site of their document</field>
+        <field name="model_id" ref="bn_qurbani.model_qurbani_order_line"/>
+        <field name="domain_force">[(1, '=', 1)] if (user.share or user.all_nodes) else ['|', ('qurbani_order_id', '=', False), '|', ('qurbani_order_id.node_id', 'in', user.node_scope_ids.ids), ('qurbani_order_id.node_id', 'parent_of', user.allowed_node_ids.ids)]</field>
+        <field name="groups" eval="[(5, 0, 0)]"/>
+    </record>
+    <!-- the lines follow the Branch / Site of their document -->
+    <record id="node_rule_qurbani_cow_slaughter_line" model="ir.rule">
+        <field name="name">Qurbani Cow Slaughter Lines: Branch / Site of their document</field>
+        <field name="model_id" ref="bn_qurbani.model_qurbani_cow_slaughter_line"/>
+        <field name="domain_force">[(1, '=', 1)] if (user.share or user.all_nodes) else ['|', ('qurbani_cow_slaughter_id', '=', False), '|', ('qurbani_cow_slaughter_id.node_id', 'in', user.node_scope_ids.ids), ('qurbani_cow_slaughter_id.node_id', 'parent_of', user.allowed_node_ids.ids)]</field>
+        <field name="groups" eval="[(5, 0, 0)]"/>
+    </record>
+
 </odoo>

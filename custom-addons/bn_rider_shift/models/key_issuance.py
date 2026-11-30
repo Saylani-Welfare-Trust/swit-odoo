@@ -15,10 +15,16 @@ class KeyIssuance(models.Model):
     def _money_to_settle(self):
         """A rider collection with cash collected, submitted or pending, not yet
         paid at the POS: the issuance stays open so the POS can still settle it."""
-        settled_or_none = ('donation_not_collected', 'paid')
+        settled_or_none = ('donation_not_collected', 'key_returned', 'paid')
         return super()._money_to_settle() | self.filtered(
             lambda i: i.state != 'donation_receive' and i.rider_collection_id
             and i.rider_collection_id.state not in settled_or_none)
+
+    def _do_return(self):
+        pending = self.rider_collection_id.filtered(lambda c: c.state == 'pending') if self.state == 'pending' else False
+        super()._do_return()
+        if pending:
+            pending.sudo().write({'state': 'key_returned'})
 
     def _do_issue(self):
         super()._do_issue()

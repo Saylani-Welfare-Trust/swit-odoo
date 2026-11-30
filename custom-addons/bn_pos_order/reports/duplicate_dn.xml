@@ -38,11 +38,17 @@
                                 }
 
                                 /* ✅ FIXED WATERMARK */
+                                /* in the middle of the A5 page, behind the receipt:
+                                   the printable height is 200 mm (A5 210 mm, bottom
+                                   margin 10 mm), its centre 100 mm down; the PDF
+                                   engine shrinks this report to about 0.81, so 123 mm
+                                   of the page's CSS. -webkit-: the engine needs it. */
                                 .watermark {
-                                    position: absolute; /* was fixed */
-                                    top: 420px;         /* adjust if needed */
+                                    position: absolute;
+                                    top: 123mm;
                                     left: 50%;
-                                    transform: translateX(-50%) rotate(-30deg);
+                                    -webkit-transform: translate(-50%, -50%) rotate(-30deg);
+                                    transform: translate(-50%, -50%) rotate(-30deg);
                                     font-size: 80px;
                                     color: rgba(200, 200, 200, 0.15);
                                     font-weight: bold;
