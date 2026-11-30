@@ -136,13 +136,26 @@
                                             <t t-else="">
                                                 <td colspan="3">----</td>
                                             </t>
-                                            <td t-esc="getBankName(line?.bank)"/>
-                                            <td t-esc="line?.ref||''"/>
+                                            <!-- a cheque line: its number and amount are the cheque's, only the bank is chosen -->
+                                            <td t-if="line.auto">
+                                                <select class="form-select form-select-sm o_auto_slip_bank"
+                                                    t-on-change="(ev) => this.setAutoLineBank(line, ev.target.value)">
+                                                    <option value="0" t-att-selected="!line.bank or line.bank === '0'">Select Bank</option>
+                                                    <t t-foreach="props.bank_list" t-as="bank" t-key="bank.id">
+                                                        <option t-att-value="bank.id" t-att-selected="bank.id == line.bank"><t t-esc="bank.name"/></option>
+                                                    </t>
+                                                </select>
+                                            </td>
+                                            <td t-else="" t-esc="getBankName(line?.bank)"/>
+                                            <td>
+                                                <t t-if="line.auto">Cheque </t><t t-esc="line?.ref||''"/>
+                                                <small t-if="line.cheque_bank" class="text-muted"> (<t t-esc="line.cheque_bank"/>)</small>
+                                            </td>
                                             <t t-if="shouldShowSlipHeaders()">
                                                 <td t-if="shouldShowSlipInput(props.default_cash_details)" t-esc="formatCurrencyNeutral(line?.amount)"/>
                                             </t>
                                             <td class="text-center">
-                                                <button class="btn btn-danger btn-sm"
+                                                <button t-if="!line.auto" class="btn btn-danger btn-sm"
                                                     t-on-click="() => handleRemoveLine(props.default_cash_details.id,line.id,line.record_id,type)">❌</button>
                                             </td>
                                         </tr>
@@ -237,13 +250,26 @@
                                             <t t-else="">
                                                 <td colspan="3">----</td>
                                             </t>
-                                            <td t-esc="getBankName(line?.bank)"/>
-                                            <td t-esc="line?.ref||''"/>
+                                            <!-- a cheque line: its number and amount are the cheque's, only the bank is chosen -->
+                                            <td t-if="line.auto">
+                                                <select class="form-select form-select-sm o_auto_slip_bank"
+                                                    t-on-change="(ev) => this.setAutoLineBank(line, ev.target.value)">
+                                                    <option value="0" t-att-selected="!line.bank or line.bank === '0'">Select Bank</option>
+                                                    <t t-foreach="props.bank_list" t-as="bank" t-key="bank.id">
+                                                        <option t-att-value="bank.id" t-att-selected="bank.id == line.bank"><t t-esc="bank.name"/></option>
+                                                    </t>
+                                                </select>
+                                            </td>
+                                            <td t-else="" t-esc="getBankName(line?.bank)"/>
+                                            <td>
+                                                <t t-if="line.auto">Cheque </t><t t-esc="line?.ref||''"/>
+                                                <small t-if="line.cheque_bank" class="text-muted"> (<t t-esc="line.cheque_bank"/>)</small>
+                                            </td>
                                             <t t-if="shouldShowSlipHeaders()">
                                                 <td t-if="shouldShowSlipInput(pm)" t-esc="formatCurrencyNeutral(line?.amount)"/>
                                             </t>
                                             <td class="text-center">
-                                                <button class="btn btn-danger btn-sm"
+                                                <button t-if="!line.auto" class="btn btn-danger btn-sm"
                                                     t-on-click="() => handleRemoveLine(pm.id,line.id,line.record_id,type)">❌</button>
                                             </td>
                                         </tr>

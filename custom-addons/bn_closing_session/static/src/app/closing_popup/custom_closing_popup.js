@@ -71,11 +71,48 @@ export class CustomClosingPopup extends AbstractAwaitablePopup {
             } catch (e) {
                 console.warn("Slip cleanup failed", e);
             }
+            await this._loadAutoLines();
         });
 
         this.handleAddLine = this.handleAddLine.bind(this);
         this.handleRemoveLine = this.handleRemoveLine.bind(this);
         this.confirm = useAsyncLockedMethod(this.confirm.bind(this));
+    }
+
+    /**
+     * The deposit lines made by the server (one per cheque: its number and
+     * amount). Only their bank is chosen here; they cannot be removed.
+     */
+    async _loadAutoLines() {
+        const autoLines = await this.orm.call("pos.session", "get_auto_slip_lines", [[this.pos.pos_session.id]]);
+        for (const line of autoLines || []) {
+            const lines = this.state.lines[line.payment_method_id];
+            if (!lines || !lines[line.type]) {
+                continue;
+            }
+            lines[line.type].push({
+                id: `auto-${line.record_id}`,
+                amount: line.amount,
+                ref: line.ref,
+                bank: "0",
+                record_id: line.record_id,
+                auto: true,
+                pos_cheque_id: line.pos_cheque_id,
+                cheque_bank: line.cheque_bank,
+            });
+            this.state.newLines[line.payment_method_id][line.type].amount = this._formatAmountInput(
+                this.getRemainingAmount(line.payment_method_id, line.type)
+            );
+        }
+    }
+
+    async setAutoLineBank(line, bankId) {
+        const res = await this.orm.call("pos.session.slip", "set_slip_bank", [line.record_id, bankId]);
+        if (res?.status === "error") {
+            this.popup.add(ErrorPopup, { title: _t("Error"), body: res.message });
+            return;
+        }
+        line.bank = bankId;
     }
 
     _getInitialState() {

@@ -18,15 +18,61 @@ class POSSession(models.Model):
 
         return res
 
+    def get_auto_slip_lines(self):
+        """One deposit slip line per cheque taken in the session, with its
+        number and amount (split by category as the totals are): the cashier
+        only chooses the bank each cheque is deposited to."""
+        lines = super().get_auto_slip_lines()
+        currency = self.currency_id
+        company = self.company_id
+        labels = {'restricted': company.restricted_category, 'unrestricted': company.unrestricted_category,
+                  'neutral': 'Non-Donation'}
+        Slip = self.env['pos.session.slip']
+        slip_methods = self._slip_methods()
+        payments = self._get_closed_orders().payment_ids.filtered(
+            lambda p: p.payment_method_id in slip_methods and p.pos_order_id.sudo().pos_cheque_id)
+        for payment in payments:
+            # read as superuser: POS users have no rights on pos.cheque
+            cheque = payment.pos_order_id.sudo().pos_cheque_id
+            for slip_type, amount in self._payment_split(payment).items():
+                if currency.is_zero(amount):
+                    continue
+                slip = Slip.create({
+                    'session_id': self.id,
+                    'pos_payment_method_id': payment.payment_method_id.id,
+                    'type': labels[slip_type],
+                    'slip_no': cheque.name,
+                    'amount': amount,
+                    'pos_cheque_id': cheque.id,
+                })
+                lines.append({
+                    'payment_method_id': payment.payment_method_id.id,
+                    'type': slip_type,
+                    'amount': amount,
+                    'ref': cheque.name,
+                    'record_id': slip.id,
+                    'pos_cheque_id': cheque.id,
+                    'cheque_bank': cheque.bank_name or '',
+                })
+        return lines
+
     def _set_cheque_deposit_bank(self, lines):
         """Copy the bank selected on the closing screen to the cheques of this
         session (Treasury > POS Cheque > Deposit to Bank). A cleared cheque
         keeps its bank, same as on the list where it is readonly by then."""
         self.ensure_one()
         slips = {int(pm_id): vals or {} for pm_id, vals in lines.items()}
+        # the bank chosen on each cheque's own line(s)
+        cheque_banks = {}
+        for vals in slips.values():
+            for entries in vals.values():
+                for entry in entries or []:
+                    bank = entry.get('bank')
+                    if entry.get('pos_cheque_id') and bank and str(bank) != '0':
+                        cheque_banks.setdefault(int(entry['pos_cheque_id']), int(bank))
 
         for order in self.order_ids.filtered(lambda o: o.pos_cheque_id.state in ('draft', 'bounce')):
-            bank_id = self._get_cheque_deposit_bank(order, slips)
+            bank_id = cheque_banks.get(order.pos_cheque_id.id) or self._get_cheque_deposit_bank(order, slips)
             if bank_id:
                 order.pos_cheque_id.bank_id = bank_id
 
