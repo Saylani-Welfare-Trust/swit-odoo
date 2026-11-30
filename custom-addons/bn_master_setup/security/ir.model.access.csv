@@ -8,6 +8,3 @@ access_bank_admin,bank.admin,bn_master_setup.model_bank,master_setup_admin_group
 access_area_internal,area.internal,bn_master_setup.model_area,base.group_user,1,0,0,0
 access_area_manager,area.manager,bn_master_setup.model_area,master_setup_manager_group,1,1,1,0
 access_area_admin,area.admin,bn_master_setup.model_area,master_setup_admin_group,1,1,1,1
-access_area_manager_delete,area manager delete (with remarks),model_area,bn_master_setup.master_setup_manager_group,0,0,0,1
-access_bank_manager_delete,bank manager delete (with remarks),model_bank,bn_master_setup.master_setup_manager_group,0,0,0,1
-access_city_manager_delete,city manager delete (with remarks),model_city,bn_master_setup.master_setup_manager_group,0,0,0,1

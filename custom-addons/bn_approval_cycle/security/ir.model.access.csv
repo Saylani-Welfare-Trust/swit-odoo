@@ -22,6 +22,3 @@ access_approval_model_button_user,approval.model.button user,model_approval_mode
 access_approval_model_button_user_audit,approval.model.button user audit,model_approval_model_button,bn_approval_cycle.group_approval_audit,1,0,0,0
 access_approval_model_button_user_admin,approval.model.button user admin,model_approval_model_button,bn_approval_cycle.group_approval_admin,1,1,1,1
 access_approval_model_button_manager,approval.model.button manager,model_approval_model_button,bn_approval_cycle.group_approval_manager,1,1,1,0
-access_approval_request_manager_delete,approval.request manager delete (with remarks),model_approval_request,bn_approval_cycle.group_approval_manager,0,0,0,1
-access_approval_role_manager_delete,approval.role manager delete (with remarks),model_approval_role,bn_approval_cycle.group_approval_manager,0,0,0,1
-access_approval_rule_manager_delete,approval.rule manager delete (with remarks),model_approval_rule,bn_approval_cycle.group_approval_manager,0,0,0,1

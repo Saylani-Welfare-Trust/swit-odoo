@@ -26,7 +26,3 @@ access_stock_move_line_donation_box_user,stock.move.line donation box user,stock
 access_stock_move_line_donation_box_audit,stock.move.line donation box audit,stock.model_stock_move_line,donation_box_audit_group,1,0,0,0
 access_stock_scrap_donation_box_user,stock.scrap donation box user,stock.model_stock_scrap,donation_box_user_group,1,0,0,0
 access_stock_scrap_donation_box_audit,stock.scrap donation box audit,stock.model_stock_scrap,donation_box_audit_group,1,0,0,0
-access_donation_box_complain_center_manager_delete,donation.box.complain.center manager delete (with remarks),model_donation_box_complain_center,bn_donation_box.donation_box_manager_group,0,0,0,1
-access_donation_box_registration_installation_manager_delete,donation.box.registration.installation manager delete (with remarks),model_donation_box_registration_installation,bn_donation_box.donation_box_manager_group,0,0,0,1
-access_donation_box_request_manager_delete,donation.box.request manager delete (with remarks),model_donation_box_request,bn_donation_box.donation_box_manager_group,0,0,0,1
-access_installation_category_manager_delete,installation.category manager delete (with remarks),model_installation_category,bn_donation_box.donation_box_manager_group,0,0,0,1

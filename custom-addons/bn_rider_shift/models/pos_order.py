@@ -1,6 +1,6 @@
 import logging
 
-from odoo import api, models
+from odoo import api, fields, models
 
 _logger = logging.getLogger(__name__)
 
@@ -48,9 +48,15 @@ class POSOrder(models.Model):
             collection.write({'pos_order_id': self.id, 'dn_number': self._dn_number()})
 
     def _dn_number(self):
-        """DN # as printed on the POS receipt (bn_pos_custom_action)."""
+        """DN # as printed on the POS receipt: <branch code>-C<counter>-<year>-<POS order seq>."""
         self.ensure_one()
         # bn_livestock_slaugther, when installed, already stores it on every order when paid
         if 'dn_number' in self._fields and self.dn_number:
             return self.dn_number
-        return super()._dn_number()
+        year = fields.Datetime.context_timestamp(self, self.date_order).year
+        return '%s-C%s-%s-%s' % (
+            self._branch_code(),
+            ('counter' in self.config_id._fields and self.config_id.counter) or 0,
+            year,
+            ('pos_order_seq' in self._fields and self.pos_order_seq) or '0000',
+        )

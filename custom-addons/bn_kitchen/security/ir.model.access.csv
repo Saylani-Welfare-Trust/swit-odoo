@@ -19,5 +19,3 @@ access_daily_branch_kitchen_request_line_user,access.daily.branch.kitchen.reques
 access_daily_branch_kitchen_request_line_audit,access.daily.branch.kitchen.request.line audit,bn_kitchen.model_daily_branch_kitchen_request_line,kitchen_audit_group,1,0,0,0
 access_daily_branch_kitchen_request_line_admin,access.daily.branch.kitchen.request.line admin,bn_kitchen.model_daily_branch_kitchen_request_line,kitchen_admin_group,1,1,1,1
 access_daily_branch_kitchen_request_line,access.daily.branch.kitchen.request.line,bn_kitchen.model_daily_branch_kitchen_request_line,base.group_user,1,0,0,0
-access_branch_kitchen_request_manager_delete,branch.kitchen.request manager delete (with remarks),model_branch_kitchen_request,bn_kitchen.kitchen_manager_group,0,0,0,1
-access_kitchen_menu_manager_delete,kitchen.menu manager delete (with remarks),model_kitchen_menu,bn_kitchen.kitchen_manager_group,0,0,0,1

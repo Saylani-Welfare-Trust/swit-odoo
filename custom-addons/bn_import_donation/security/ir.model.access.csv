@@ -40,8 +40,3 @@ access_gateway_config_currency_read,gateway.config.currency.read,bn_import_donat
 access_gateway_config_currency_manage,gateway.config.currency.manage,bn_import_donation.model_gateway_config_currency,import_donation_admin_group,1,1,1,1
 access_api_donation_item_audit,api.donation.item.audit,bn_import_donation.model_api_donation_item,import_donation_audit_group,1,0,0,0
 access_api_qurbani_order_line_audit,api.qurbani.order.line.audit,bn_import_donation.model_api_qurbani_order_line,import_donation_audit_group,1,0,0,0
-access_api_donation_manager_delete,api.donation manager delete (with remarks),model_api_donation,bn_import_donation.import_donation_manager_group,0,0,0,1
-access_donation_manager_delete,donation manager delete (with remarks),model_donation,bn_import_donation.import_donation_manager_group,0,0,0,1
-access_gateway_config_manager_delete,gateway.config manager delete (with remarks),model_gateway_config,bn_import_donation.import_donation_manager_group,0,0,0,1
-access_header_type_manager_delete,header.type manager delete (with remarks),model_header_type,bn_import_donation.import_donation_manager_group,0,0,0,1
-access_import_donation_manager_delete,import.donation manager delete (with remarks),model_import_donation,bn_import_donation.import_donation_manager_group,0,0,0,1

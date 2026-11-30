@@ -16,5 +16,3 @@ access_key_bunch_donation_box_user,key.bunch donation box user,bn_key_management
 access_key_bunch_donation_box_audit,key.bunch donation box audit,bn_key_management.model_key_bunch,bn_donation_box.donation_box_audit_group,1,0,0,0
 access_registration_key_user,donation.box.registration.installation key user,bn_donation_box.model_donation_box_registration_installation,key_management_user_group,1,0,0,0
 access_registration_key_audit,donation.box.registration.installation key audit,bn_donation_box.model_donation_box_registration_installation,key_management_audit_group,1,0,0,0
-access_key_manager_delete,key manager delete (with remarks),model_key,bn_key_management.key_management_manager_group,0,0,0,1
-access_key_issuance_manager_delete,key.issuance manager delete (with remarks),model_key_issuance,bn_key_management.key_management_manager_group,0,0,0,1

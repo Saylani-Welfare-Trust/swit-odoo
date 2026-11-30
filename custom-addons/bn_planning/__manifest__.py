@@ -1,6 +1,6 @@
 {
     'name': 'Planning',
-    'version': '17.0.1.3.14',
+    'version': '17.0.1.3.13',
     'author': 'Syed Owais Noor',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
@@ -12,8 +12,6 @@
         'bn_kitchen',
         'hr',
         'purchase_requisition',
-        # its report leaves out the plans deleted with remarks
-        'bn_soft_delete',
     ],
     'data': [
         'security/planning_security.xml',

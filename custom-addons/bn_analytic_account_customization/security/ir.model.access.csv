@@ -9,5 +9,3 @@ access_sub_zone_admin,sub.zone.admin,model_sub_zone,analytic_account_customizati
 access_sub_zone_audit,sub.zone.audit,model_sub_zone,analytic_account_customization_audit_group,1,0,0,0
 access_location_option_employee,location.option.employee,model_location_option,base.group_user,1,0,0,0
 access_sub_zone_employee,sub.zone.employee,model_sub_zone,base.group_user,1,0,0,0
-access_location_option_manager_delete,location.option manager delete (with remarks),model_location_option,bn_analytic_account_customization.analytic_account_customization_manager_group,0,0,0,1
-access_sub_zone_manager_delete,sub.zone manager delete (with remarks),model_sub_zone,bn_analytic_account_customization.analytic_account_customization_manager_group,0,0,0,1

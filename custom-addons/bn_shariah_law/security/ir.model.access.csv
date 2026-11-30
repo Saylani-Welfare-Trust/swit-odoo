@@ -32,9 +32,3 @@ access_segment_transfer_rule_user,access.segment.transfer.rule user,model_segmen
 access_segment_transfer_rule_audit,access.segment.transfer.rule audit,model_segment_transfer_rule,shariah_law_audit_group,1,0,0,0
 access_segment_transfer_rule_admin,access.segment.transfer.rule admin,model_segment_transfer_rule,shariah_law_admin_group,1,1,1,1
 access_segment_transfer_rule,access.segment.transfer.rule,model_segment_transfer_rule,base.group_user,1,0,0,0
-access_segment_transfer_rule_manager_delete,segment.transfer.rule manager delete (with remarks),model_segment_transfer_rule,bn_shariah_law.shariah_law_manager_group,0,0,0,1
-access_shariah_law_manager_delete,shariah.law manager delete (with remarks),model_shariah_law,bn_shariah_law.shariah_law_manager_group,0,0,0,1
-access_shariah_law_blocker_manager_delete,shariah.law.blocker manager delete (with remarks),model_shariah_law_blocker,bn_shariah_law.shariah_law_manager_group,0,0,0,1
-access_shariah_law_config_manager_delete,shariah.law.config manager delete (with remarks),model_shariah_law_config,bn_shariah_law.shariah_law_manager_group,0,0,0,1
-access_shariah_law_person_manager_delete,shariah.law.person manager delete (with remarks),model_shariah_law_person,bn_shariah_law.shariah_law_manager_group,0,0,0,1
-access_shariah_transfer_manager_delete,shariah.transfer manager delete (with remarks),model_shariah_transfer,bn_shariah_law.shariah_law_manager_group,0,0,0,1

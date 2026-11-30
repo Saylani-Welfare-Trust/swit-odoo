@@ -25,6 +25,3 @@ access_advance_donation_slip_usage_admin,advance.donation.slip.usage admin,model
 access_advance_donation_disbursement_line_admin,advance.donation.disbursement.line admin,model_advance_donation_disbursement_line,group_adv_don_admin,1,1,1,1
 access_advance_donation_category_admin,advance.donation.category admin,model_advance_donation_category,group_adv_don_admin,1,1,1,1
 access_advance_donation_category_line_admin,advance.donation.category.line admin,model_advance_donation_category_line,group_adv_don_admin,1,1,1,1
-access_advance_donation_manager_delete,advance.donation manager delete (with remarks),model_advance_donation,bn_advance_donation.group_adv_don_manager,0,0,0,1
-access_advance_donation_category_manager_delete,advance.donation.category manager delete (with remarks),model_advance_donation_category,bn_advance_donation.group_adv_don_manager,0,0,0,1
-access_advance_donation_receipt_manager_delete,advance.donation.receipt manager delete (with remarks),model_advance_donation_receipt,bn_advance_donation.group_adv_don_manager,0,0,0,1

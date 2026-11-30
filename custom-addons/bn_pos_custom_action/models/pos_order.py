@@ -1,5 +1,4 @@
 from odoo import api, fields, models
-from odoo.tools import float_round
 
 
 class POSOrder(models.Model):
@@ -65,24 +64,6 @@ class POSOrder(models.Model):
         result = super()._export_for_ui(order)
         result['pos_order_seq'] = order.pos_order_seq or False
         return result
-
-    def _dn_number(self):
-        """The DN # printed on every receipt (POS, duplicate, WhatsApp):
-        <branch code>-C<counter>-<year>-<receipt number>, the year of the day
-        the number was given."""
-        self.ensure_one()
-        return '%s-C%s-%s-%s' % (self._branch_code(), self.config_id.counter or 0,
-                                 self._pos_order_seq_date().year, self.pos_order_seq or '0000')
-
-    def _dn_datetime(self):
-        """Date and time of the order, in the user's time zone (as on the POS receipt)."""
-        self.ensure_one()
-        return fields.Datetime.context_timestamp(self, self.date_order).strftime('%d-%m-%Y %H:%M') if self.date_order else '--'
-
-    @api.model
-    def _dn_amount(self, amount):
-        """Amounts of the receipts: whole rupees, rounded as on the POS receipt."""
-        return '{:,}'.format(int(float_round(amount or 0.0, precision_digits=0)))
 
     def _pos_order_seq_date(self):
         """The day of the order in the user's timezone: its year is the DN # year."""

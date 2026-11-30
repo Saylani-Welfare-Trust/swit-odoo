@@ -82,7 +82,10 @@
                                 <div class="col-6">
                                     <div>
                                         <strong>DN #:</strong>
-                                        <t t-esc="order._dn_number()"/>
+                                        <t t-set="city_code" t-value="order._branch_code()"/>
+                                        <t t-set="current_year" t-value="order.date_order and order.date_order.year or ''"/>
+                                        <t t-set="pos_order_seq" t-value="order.pos_order_seq or '0000'"/>
+                                        <t t-esc="city_code"/>-<t t-esc="current_year"/>-<t t-esc="pos_order_seq"/>
                                     </div>
                                     <div name="custom-donor"><strong>Donor Name:</strong> <t t-esc="order.partner_id.name or '-'"/></div>
                                     <div><strong>CNIC No.:</strong> <t t-esc="order.partner_id.cnic_no or '-'"/></div>
@@ -95,7 +98,7 @@
                                 <div class="col-6">
                                     <div name="dn-date-time">
                                         <strong>Date &amp; Time:</strong>
-                                         <t t-esc="order._dn_datetime()"/>
+                                         <t t-esc="(order.create_date + datetime.timedelta(hours=5)).strftime('%d-%m-%Y %H:%M') if order.create_date and not isinstance(order.create_date, str) else (order.create_date or '--')"/>
                                     </div>
                                     <div>
                                         <strong>Contact No.:</strong>
@@ -103,7 +106,7 @@
                                     </div>
                                     <div>
                                         <strong>Total Amount:</strong>
-                                        <t t-esc="order._dn_amount(order.amount_total)"/>
+                                        <t t-esc="'{:,}'.format(int(order.amount_total) or 0)"/>
                                     </div>
                                 </div>
                             </div>
@@ -125,8 +128,8 @@
                                             <td><t t-esc="line.full_product_name"/></td>
                                             <td class="text-end"><t t-esc="int(line.qty)"/></td>
                                             <t t-if="payment_method != 'Donation In Kind'">
-                                                <td class="text-end">Rs <t t-esc="order._dn_amount(line.price_unit)"/></td>
-                                                <td class="text-end">Rs <t t-esc="order._dn_amount(line.price_subtotal_incl)"/></td>
+                                                <td class="text-end">Rs <t t-esc="'{:,}'.format(int(line.price_unit) or 0)"/></td>
+                                                <td class="text-end">Rs <t t-esc="'{:,}'.format(int(line.price_subtotal) or 0)"/></td>
                                             </t>
                                         </tr>
                                     </t>
@@ -139,7 +142,7 @@
                             <table style="width:100%; margin-top:10px; font-size:10px;">
                                 <tr>
                                     <td style="text-align:left; padding:0;">Entered by: <strong><t t-esc="order.user_id.employee_id.name or order.user_id.name"/></strong></td>
-                                    <td style="text-align:right; padding:0;">Total Amount: <strong>Rs <t t-esc="order._dn_amount(order.amount_total)"/></strong></td>
+                                    <td style="text-align:right; padding:0;">Total Amount: <strong>Rs <t t-esc="'{:,}'.format(int(order.amount_total) or 0)"/></strong></td>
                                 </tr>
                             </table>
 
@@ -149,7 +152,10 @@
                                 <div class="col-6">
                                     <div>
                                         <strong>DN #:</strong>
-                                        <t t-esc="order._dn_number()"/>
+                                        <t t-set="city_code" t-value="order._branch_code()"/>
+                                        <t t-set="current_year" t-value="order.date_order and order.date_order.year or ''"/>
+                                        <t t-set="pos_order_seq" t-value="order.pos_order_seq or '0000'"/>
+                                        <t t-esc="city_code"/>-<t t-esc="current_year"/>-<t t-esc="pos_order_seq"/>
                                     </div>
                                     <div name="footer-custom-donor"><strong>Donor Name:</strong> <t t-esc="order.partner_id.name or '-'"/></div>
                                     <div>
@@ -164,7 +170,7 @@
                                 <div class="col-6">
                                     <div>
                                         <strong>Date &amp; Time:</strong>
-                                         <t t-esc="order._dn_datetime()"/>
+                                         <t t-esc="(order.create_date + datetime.timedelta(hours=5)).strftime('%d-%m-%Y %H:%M') if order.create_date and not isinstance(order.create_date, str) else (order.create_date or '--')"/>
                                     </div>
                                     <div><strong>Entered by: </strong> <t t-esc="order.user_id.employee_id.name or order.user_id.name"/></div>
                                 </div>
