@@ -43,3 +43,5 @@ access_report_monthly_planning_line_user,report.monthly.planning.line.user,model
 access_monthly_planning_pr_wizard,monthly.planning.pr.wizard,model_monthly_planning_pr_wizard,base.group_user,1,1,1,1
 access_monthly_planning_pr_wizard_line_user,monthly.planning.pr.wizard.line user,model_monthly_planning_pr_wizard_line,stock.group_stock_user,1,1,1,1
 access_planning_type_manager,planning.type manager,model_planning_type,group_planning_manager,1,1,1,0
+access_monthly_planning_manager_delete,monthly.planning manager delete (with remarks),model_monthly_planning,bn_planning.group_planning_manager,0,0,0,1
+access_planning_type_manager_delete,planning.type manager delete (with remarks),model_planning_type,bn_planning.group_planning_manager,0,0,0,1

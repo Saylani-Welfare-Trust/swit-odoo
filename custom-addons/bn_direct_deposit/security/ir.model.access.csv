@@ -11,3 +11,5 @@ access_direct_deposit_audit,direct.deposit audit,bn_direct_deposit.model_direct_
 access_direct_deposit_admin,direct.deposit treasury admin,bn_direct_deposit.model_direct_deposit,bn_pos_cheque.pos_cheque_admin_group,1,1,1,1
 access_direct_deposit_line_admin,direct.deposit.line treasury admin,bn_direct_deposit.model_direct_deposit_line,bn_pos_cheque.pos_cheque_admin_group,1,1,1,1
 access_direct_deposit_account_setup_admin,direct.deposit.account.setup treasury admin,bn_direct_deposit.model_direct_deposit_account_setup,bn_pos_cheque.pos_cheque_admin_group,1,1,1,1
+access_direct_deposit_manager_delete,direct.deposit manager delete (with remarks),model_direct_deposit,bn_pos_cheque.pos_cheque_manager_group,0,0,0,1
+access_direct_deposit_account_setup_manager_delete,direct.deposit.account.setup manager delete (with remarks),model_direct_deposit_account_setup,bn_pos_cheque.pos_cheque_manager_group,0,0,0,1

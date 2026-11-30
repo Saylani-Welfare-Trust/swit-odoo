@@ -27,3 +27,6 @@ access_bank_statement_header_type_audit,access.bank.statement.header.type audit,
 access_bank_statement_header_type_admin,access.bank.statement.header.type admin,model_bank_statement_header_type,bank_reconciliation_admin_group,1,1,1,1
 access_bank_statement_header_type,access.bank.statement.header.type,model_bank_statement_header_type,base.group_user,1,0,0,0
 access_reconcile_multi_match_wizard,access.reconcile.multi.match.wizard,model_reconcile_multi_match_wizard,base.group_user,1,1,1,1
+access_bank_reconciliation_master_manager_delete,bank.reconciliation.master manager delete (with remarks),model_bank_reconciliation_master,bn_bank_reconciliation.bank_reconciliation_manager_group,0,0,0,1
+access_bank_statement_config_manager_delete,bank.statement.config manager delete (with remarks),model_bank_statement_config,bn_bank_reconciliation.bank_reconciliation_manager_group,0,0,0,1
+access_bank_statement_header_type_manager_delete,bank.statement.header.type manager delete (with remarks),model_bank_statement_header_type,bn_bank_reconciliation.bank_reconciliation_manager_group,0,0,0,1
