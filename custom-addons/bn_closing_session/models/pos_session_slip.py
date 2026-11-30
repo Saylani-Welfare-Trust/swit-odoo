@@ -81,6 +81,19 @@ class POSSessionSlip(models.Model):
         }
     
     @api.model
+    def set_slip_bank(self, record_id, bank_id):
+        """Closing popup: the bank chosen on an automatic slip line."""
+        slip = self.browse(record_id).exists()
+        if not slip:
+            return {"status": "error", "message": _("This deposit slip no longer exists.")}
+        try:
+            with self.env.cr.savepoint():
+                slip.bank_id = int(bank_id) if bank_id and str(bank_id) != '0' else False
+        except (UserError, ValidationError) as e:
+            return {"status": "error", "message": str(e.args[0] if e.args else e)}
+        return {"status": "success"}
+
+    @api.model
     def delete_session_slip(self, record_id):
         if not record_id:
             return {

@@ -28,31 +28,45 @@ class PosSession(models.Model):
     # ------------------------------------------------------------
     def _compute_closing_details(self):
         """{payment method id: {restricted, unrestricted, neutral}}: what each
-        method took, split by the categories of the orders' products. The
-        three parts of a method add up to exactly what it took."""
+        method took, split by the categories of the orders' products. Each
+        payment is split and rounded on its own (_payment_split): the parts of
+        a method add up to exactly what it took, and to the automatic slip
+        lines made from single payments (e.g. one per cheque)."""
         self.ensure_one()
-        currency = self.currency_id
         breakdown = {}
-        for order in self._get_closed_orders():
-            parts = {'restricted': 0.0, 'unrestricted': 0.0, 'neutral': 0.0}
-            for line in order.lines:
-                slip_type = {1: 'restricted', 2: 'unrestricted'}.get(self._is_restricted_product(line.product_id), 'neutral')
-                parts[slip_type] += line.price_subtotal_incl
-            total = sum(parts.values())
-            for payment in order.payment_ids:
-                amounts = breakdown.setdefault(payment.payment_method_id.id, {'restricted': 0.0, 'unrestricted': 0.0, 'neutral': 0.0, 'total': 0.0})
-                amounts['total'] += payment.amount
-                if currency.is_zero(total):
-                    # nothing to split by (e.g. paid in and given back): non-donation
-                    continue
-                amounts['restricted'] += payment.amount * parts['restricted'] / total
-                amounts['unrestricted'] += payment.amount * parts['unrestricted'] / total
-        for amounts in breakdown.values():
-            amounts['restricted'] = currency.round(amounts['restricted'])
-            amounts['unrestricted'] = currency.round(amounts['unrestricted'])
-            # the rest, so the slips of a method add up to what it took
-            amounts['neutral'] = currency.round(amounts.pop('total') - amounts['restricted'] - amounts['unrestricted'])
+        for payment in self._get_closed_orders().payment_ids:
+            amounts = breakdown.setdefault(payment.payment_method_id.id, {'restricted': 0.0, 'unrestricted': 0.0, 'neutral': 0.0})
+            for slip_type, amount in self._payment_split(payment).items():
+                amounts[slip_type] = self.currency_id.round(amounts[slip_type] + amount)
         return breakdown
+
+    def _order_category_parts(self, order):
+        """{restricted, unrestricted, neutral}: the order's amount by category."""
+        parts = {'restricted': 0.0, 'unrestricted': 0.0, 'neutral': 0.0}
+        for line in order.lines:
+            slip_type = {1: 'restricted', 2: 'unrestricted'}.get(self._is_restricted_product(line.product_id), 'neutral')
+            parts[slip_type] += line.price_subtotal_incl
+        return parts
+
+    def _payment_split(self, payment):
+        """{restricted, unrestricted, neutral}: the payment split as its order's
+        products, rounded; the rest goes to non-donation so the parts add up to
+        the payment (an order totalling 0 has nothing to split by)."""
+        currency = self.currency_id
+        parts = self._order_category_parts(payment.pos_order_id)
+        total = sum(parts.values())
+        split = {'restricted': 0.0, 'unrestricted': 0.0}
+        if not currency.is_zero(total):
+            split = {slip_type: currency.round(payment.amount * parts[slip_type] / total) for slip_type in split}
+        split['neutral'] = currency.round(payment.amount - split['restricted'] - split['unrestricted'])
+        return split
+
+    def get_auto_slip_lines(self):
+        """Closing popup: the deposit slip lines made automatically (none here;
+        bn_pos_cheque makes one per cheque). Each: {payment_method_id, type,
+        amount, ref, record_id, ...}; their slips are created for the session."""
+        self.ensure_one()
+        return []
 
     def _is_restricted_product(self, product):
         if not product.categ_id:
