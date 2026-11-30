@@ -110,3 +110,25 @@ class TestDonationHomeServiceLivestock(TransactionCase):
         own._create_livestock_slaughter_records()
         self.assertEqual(len(env['livestock.slaugther'].search(
             [('direct_deposit_line_id', 'in', own.direct_deposit_line_ids.ids)])), 1)
+
+    def test_other_writes_leave_livestock_alone(self):
+        """Only paying an order (or changing its lines) brings it into livestock:
+        a flag written on it later (Shariah sync, DN #...) re-makes nothing."""
+        order = self.env['pos.order'].create({
+            'session_id': self.session.id, 'partner_id': self.donor.id,
+            'amount_tax': 0, 'amount_total': 30000, 'amount_paid': 30000, 'amount_return': 0,
+            'lines': [(0, 0, {'product_id': self.cow.id, 'qty': 1, 'price_unit': 30000,
+                              'price_subtotal': 30000, 'price_subtotal_incl': 30000})]})
+        Slaughter = self.env['livestock.slaugther']
+        order.write({'state': 'paid'})
+        records = Slaughter.search([('pos_order_line_id', 'in', order.lines.ids)])
+        self.assertEqual(len(records), 1)
+        records.unlink()  # removed on purpose
+        order.write({'dn_number': 'X-1'})
+        if 'is_sync_shariah_law' in order._fields:
+            order.write({'is_sync_shariah_law': True})
+        self.assertFalse(Slaughter.search([('pos_order_line_id', 'in', order.lines.ids)]),
+                         'a later write does not bring back what was removed')
+        order.write({'state': 'done'})
+        self.assertEqual(len(Slaughter.search([('pos_order_line_id', 'in', order.lines.ids)])), 1,
+                         'a change of status still does')
