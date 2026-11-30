@@ -14,3 +14,5 @@ access_valuation_committee_line_admin,valuation.committee.line.admin,bn_donation
 access_donation_in_kind_config,access.donation.in.kind.config,bn_donation_in_kind.model_donation_in_kind_config,base.group_user,1,0,0,0
 access_donation_in_kind_config_admin,donation.in.kind.config.admin,bn_donation_in_kind.model_donation_in_kind_config,donation_in_kind_admin_group,1,1,1,1
 access_din_transfer_wizard,donation.in.kind.transfer.wizard,bn_donation_in_kind.model_donation_in_kind_transfer_wizard,donation_in_kind_user_group,1,1,1,1
+access_donation_in_kind_manager_delete,donation.in.kind manager delete (with remarks),model_donation_in_kind,bn_donation_in_kind.donation_in_kind_manager_group,0,0,0,1
+access_donation_in_kind_config_manager_delete,donation.in.kind.config manager delete (with remarks),model_donation_in_kind_config,bn_donation_in_kind.donation_in_kind_manager_group,0,0,0,1

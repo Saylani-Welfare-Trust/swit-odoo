@@ -27,6 +27,9 @@ patch(Order.prototype, {
             branch_name: this.pos.config.branch_name || this.cashier.branch_name,
             
             receive_voucher: this.receive_voucher || false,
+            // the DN #: <branch>-C<counter>-<year>-<receipt number>
+            counter: this.pos.config.counter,
+            pos_order_seq: this.pos_order_seq,
             extra_data: this.extra_data || {},
         };
     },
