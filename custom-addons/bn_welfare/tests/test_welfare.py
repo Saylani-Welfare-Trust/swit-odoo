@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from unittest.mock import patch
+
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
 
@@ -113,6 +115,22 @@ class TestWelfare(TransactionCase):
         self.product.categ_id = rice  # sub-category of the type's category
         Line.create({'welfare_id': welfare.id, 'product_id': self.product.id, 'quantity': 1, 'amount': 1,
                      'disbursement_application_type_id': app_type.id})
+
+    def test_send_for_inquiry_needs_products(self):
+        """A line without product stops the send before any portal call; a cancelled one does not count."""
+        self.donee.mobile = '3000000917'
+        welfare = self._welfare()
+        welfare.with_user(self.user).action_complete()
+        line = self.env['welfare.line'].create({'welfare_id': welfare.id, 'quantity': 1, 'amount': 1})
+        with patch.object(type(welfare), '_make_sadqa_api_call') as call:
+            action = welfare.with_user(self.user).action_send_for_inquiry()
+        call.assert_not_called()
+        self.assertIn('line 2', action['params']['message'])
+        self.assertEqual(welfare.state, 'completed')
+        line.state = 'cancel'
+        self.assertFalse(welfare._lines_without_product())
+        products = welfare._portal_disbursement_info()['products']
+        self.assertEqual([p['productId'] for p in products], [self.product.id])
 
     def test_approval_certificate(self):
         """Move to Member prints the Approval Certificate; it renders, can be printed
