@@ -12,7 +12,6 @@ LINE_LIVESTOCK_FIELDS = {'product_id', 'qty', 'price_unit', 'price_subtotal', 'p
 class POSOrder(models.Model):
     _inherit = 'pos.order'
 
-    pos_order_seq = fields.Char(string='POS Order Sequence', help="Sequential number from POS")
     dn_number = fields.Char(string='DN Number', copy=False)
 
     @api.model

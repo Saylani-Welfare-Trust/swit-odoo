@@ -15,4 +15,12 @@
         <field name="domain_force">[(1, '=', 1)] if (user.all_nodes or user.has_group('base.group_system') or user.has_group('bn_stock_location.stock_scope_unrestricted_group')) else ['|', ('analytic_branch_id', '=', False), ('analytic_branch_id', 'in', user.scope_analytic_account_ids.ids)]</field>
     </record>
 
+    <!-- an expense report follows the branch of its expenses -->
+    <record id="scope_hr_expense_sheet_rule" model="ir.rule">
+        <field name="name">Expense Report: Branch / Site of its expenses</field>
+        <field name="model_id" ref="hr_expense.model_hr_expense_sheet"/>
+        <field name="global" eval="True"/>
+        <field name="domain_force">[(1, '=', 1)] if (user.all_nodes or user.has_group('base.group_system') or user.has_group('bn_stock_location.stock_scope_unrestricted_group')) else ['|', '|', ('expense_line_ids', '=', False), ('expense_line_ids.analytic_branch_id', '=', False), ('expense_line_ids.analytic_branch_id', 'in', user.scope_analytic_account_ids.ids)]</field>
+    </record>
+
 </odoo>

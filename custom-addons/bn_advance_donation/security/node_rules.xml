@@ -20,4 +20,26 @@
         <field name="groups" eval="[(5, 0, 0)]"/>
     </record>
 
+    <!-- the lines follow the Branch / Site of their document -->
+    <record id="node_rule_advance_donation_lines" model="ir.rule">
+        <field name="name">Advance Donation Lines: Branch / Site of their document</field>
+        <field name="model_id" ref="bn_advance_donation.model_advance_donation_lines"/>
+        <field name="domain_force">[(1, '=', 1)] if (user.share or user.all_nodes) else ['|', ('advance_donation_id', '=', False), '|', ('advance_donation_id.node_id', 'in', user.node_scope_ids.ids), ('advance_donation_id.node_id', 'parent_of', user.allowed_node_ids.ids)]</field>
+        <field name="groups" eval="[(5, 0, 0)]"/>
+    </record>
+    <!-- the lines follow the Branch / Site of their document -->
+    <record id="node_rule_advance_donation_disbursement_line" model="ir.rule">
+        <field name="name">Advance Donation Disbursements: Branch / Site of their document</field>
+        <field name="model_id" ref="bn_advance_donation.model_advance_donation_disbursement_line"/>
+        <field name="domain_force">[(1, '=', 1)] if (user.share or user.all_nodes) else ['|', ('advance_donation_id', '=', False), '|', ('advance_donation_id.node_id', 'in', user.node_scope_ids.ids), ('advance_donation_id.node_id', 'parent_of', user.allowed_node_ids.ids)]</field>
+        <field name="groups" eval="[(5, 0, 0)]"/>
+    </record>
+    <!-- the lines follow the Branch / Site of their document -->
+    <record id="node_rule_advance_donation_slip_usage" model="ir.rule">
+        <field name="name">Advance Donation Slip Usage: Branch / Site of their document</field>
+        <field name="model_id" ref="bn_advance_donation.model_advance_donation_slip_usage"/>
+        <field name="domain_force">[(1, '=', 1)] if (user.share or user.all_nodes) else ['|', ('advance_donation_id', '=', False), '|', ('advance_donation_id.node_id', 'in', user.node_scope_ids.ids), ('advance_donation_id.node_id', 'parent_of', user.allowed_node_ids.ids)]</field>
+        <field name="groups" eval="[(5, 0, 0)]"/>
+    </record>
+
 </odoo>

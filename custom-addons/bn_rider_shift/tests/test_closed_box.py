@@ -162,6 +162,16 @@ class TestClosedBox(BoxFlowCase):
             'remarks': 'shop shut'})
         line.mark_as_pending()
         self.assertEqual(issuance.state, 'pending')
+        collection = issuance.rider_collection_id
+        self.assertEqual(collection.state, 'pending')
+        # the key comes back: the collection is no longer pending
+        issuance.action_return()
+        self.assertEqual(issuance.state, 'returned')
+        self.assertEqual(collection.state, 'key_returned')
+        Collection = self.env['rider.collection']
+        self.assertFalse(Collection.search([('id', '=', collection.id), ('state', '=', 'pending')]),
+                         'not counted as pending any more')
+        self.assertNotIn(issuance, issuance._money_to_settle(), 'nothing left to settle at the POS')
 
 
 @tagged('post_install', '-at_install')

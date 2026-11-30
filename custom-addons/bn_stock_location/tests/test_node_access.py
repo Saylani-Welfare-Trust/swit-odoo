@@ -1,10 +1,9 @@
 from odoo.tests import TransactionCase, tagged
 
 
-@tagged('post_install', '-at_install')
-class TestNodeAccess(TransactionCase):
-    """Every user's access comes from their Branches / Sites (or All Branches /
-    Sites): warehouses, locations, branches and program documents."""
+class NodeFixture(TransactionCase):
+    """Branches (Karachi > Gulshan, Johar; Lahore), their warehouses, and a
+    branch, a city and a national user."""
 
     @classmethod
     def setUpClass(cls):
@@ -33,6 +32,12 @@ class TestNodeAccess(TransactionCase):
         cls.city_user = user('na_city', allowed_node_ids=[(6, 0, cls.karachi.ids)])
         cls.national = user('na_national', all_nodes=True)
         cls.ours = cls.wh_gulshan | cls.wh_johar | cls.wh_lahore
+
+
+@tagged('post_install', '-at_install')
+class TestNodeAccess(NodeFixture):
+    """Every user's access comes from their Branches / Sites (or All Branches /
+    Sites): warehouses, locations, branches and program documents."""
 
     def _warehouses(self, user):
         return self.env['stock.warehouse'].with_user(user).search([('id', 'in', self.ours.ids)])

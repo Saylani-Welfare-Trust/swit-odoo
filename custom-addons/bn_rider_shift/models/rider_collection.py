@@ -27,6 +27,9 @@ state_selection = [
     ('donation_collected', 'Donation collected'),
     ('donation_submit', 'Donation submit'),
     ('pending', 'Pending'),
+    # marked Pending (nothing collected), then its key came back: closed,
+    # no longer counted as pending
+    ('key_returned', 'Key Returned'),
     ('paid', 'Paid')
 ]
 
