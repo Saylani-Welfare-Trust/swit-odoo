@@ -1,6 +1,14 @@
 from odoo import api, models, fields
 
 
+# What makes an order come into livestock: it gets paid (status), its lines
+# change, or its cheque changes (a cleared cheque is handled by pos.cheque).
+# Any other write (Shariah sync flag, DN #, notes ...) leaves livestock alone:
+# else every write re-made the records of old orders, one search per order.
+ORDER_LIVESTOCK_FIELDS = {'state', 'lines', 'pos_cheque_id'}
+LINE_LIVESTOCK_FIELDS = {'product_id', 'qty', 'price_unit', 'price_subtotal', 'price_subtotal_incl'}
+
+
 class POSOrder(models.Model):
     _inherit = 'pos.order'
 
@@ -102,7 +110,8 @@ class POSOrder(models.Model):
 
     def write(self, vals):
         result = super().write(vals)
-        self._create_livestock_slaughter_records()
+        if ORDER_LIVESTOCK_FIELDS & set(vals):
+            self._create_livestock_slaughter_records()
         return result
 
 
@@ -117,5 +126,6 @@ class POSOrderLine(models.Model):
 
     def write(self, vals):
         result = super().write(vals)
-        self.mapped('order_id')._create_livestock_slaughter_records()
+        if LINE_LIVESTOCK_FIELDS & set(vals):
+            self.mapped('order_id')._create_livestock_slaughter_records()
         return result
