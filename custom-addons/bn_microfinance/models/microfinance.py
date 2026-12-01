@@ -463,10 +463,10 @@ class Microfinance(models.Model):
     def _mf_set_state(self, state):
         self.with_context(mf_state_change=True).write({'state': state})
 
-    # def write(self, vals):
-    #     if 'state' in vals and not self.env.su and not self.env.context.get('mf_state_change'):
-    #         raise UserError(_('The status of a loan can only be changed with its buttons.'))
-    #     return super().write(vals)
+    def write(self, vals):
+        if 'state' in vals and not self.env.su and not self.env.context.get('mf_state_change'):
+            raise UserError(_('The status of a loan can only be changed with its buttons.'))
+        return super().write(vals)
 
     def _mf_security_deposit_paid(self):
         """Raise unless the security deposit (if any) was received."""
