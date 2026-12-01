@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-inherit="bn_pos_custom_action.ProvisionalPopup" t-inherit-mode="extension">
+        <xpath expr="//div[@name='amount']" position="before">
+            <div name="transaction_ref" class="row mb-2 text-start" t-if="this.action_type == 'dd'">
+                <div class="col-4 fw-semibold">Transaction Ref</div>
+                <div class="col-8">
+                    <input type="text"
+                        class="form-control form-control-sm"
+                        t-att-value="this.state.transaction_ref"
+                        t-on-change="updateTransactionRef"
+                        placeholder="Enter transaction reference"/>
+                </div>
+            </div>
+            <!-- the request no. of the program the order was loaded from -->
+            <div name="source_request" t-if="this.action_type == 'dd' and state.source_request_no" class="row mb-2 text-start">
+                <div class="col-4 fw-semibold" t-esc="state.source_request_type + ' Request No.'"/>
+                <div class="col-8">
+                    <input type="text"
+                        class="form-control form-control-sm"
+                        t-att-value="state.source_request_no"
+                        readonly="readonly"/>
+                </div>
+            </div>
+        </xpath>
+        <xpath expr="//div[@name='address']" position="before">
+            <div name="deposit_bank" class="row mb-2 text-start" t-if="this.action_type == 'dd'">
+                <div class="col-4 fw-semibold">Deposit to Bank</div>
+                <div class="col-8">
+                    <select class="form-select form-select-sm" t-on-change="onBankChange">
+                        <option value="">Select Bank</option>
+                        <t t-foreach="this.props.bank_id" t-as="bank" t-key="bank.id">
+                            <option t-att-value="bank.id"
+                                    t-att-selected="bank.id === this.state.selected_bank_id">
+                                <t t-esc="bank.name"/>
+                            </option>
+                        </t>
+                    </select>
+                </div>
+            </div>
+            <!-- not when the deposit pays a Donation Home Service: it would make a second one -->
+            <div name="transfer_to_dhs" class="row mb-2 text-start" t-if="this.action_type == 'dd' and state.source_request_type != 'Donation Home Service'">
+                <div class="col-4 fw-semibold">Donation Home Service</div>
+                <div class="col-8">
+                    <input type="checkbox"
+                        class="form-check-input"
+                        t-att-checked="this.state.transfer_to_dhs"
+                        t-on-change="updateTransferToDHS"/>
+                </div>
+            </div>
+        </xpath>
+    </t>
+
+</templates>

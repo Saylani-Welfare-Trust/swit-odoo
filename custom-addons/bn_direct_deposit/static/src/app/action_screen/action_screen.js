@@ -12,18 +12,6 @@ patch(ActionScreen.prototype, {
         return this.pos._directDeposit || false;
     },
 
-    get checkProduct() {
-        const orderlines = this.pos.get_order().get_orderlines();
-
-        if (orderlines) {
-            if (orderlines.length >= 1) {
-                return true;
-            }
-
-        } else {
-            return false;
-        }
-    },
     
     async clickRecordDD() {
         const order = this.pos.get_order();
@@ -53,7 +41,6 @@ patch(ActionScreen.prototype, {
             donor_id: donor.id,
             bank_id: bankList,
             donor_name: donor.name,
-            donor_address: donor.address,
             favor: favor,
             orderLines: orderLines,
             amount: amount,

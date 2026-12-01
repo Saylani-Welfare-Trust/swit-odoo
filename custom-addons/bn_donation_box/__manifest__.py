@@ -1,6 +1,6 @@
 {
     'name': 'Donation Box',
-    'version': '17.0.1.6.16',
+    'version': '17.0.1.6.17',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -46,9 +46,4 @@
     'post_init_hook': 'post_init_hook',
     'auto_install': False,
     'application': True,
-    'assets': {
-        'point_of_sale._assets_pos': [
-            'bn_donation_box/static/src/app/**/*',
-        ],
-    },
 }

@@ -14,18 +14,6 @@ patch(ActionScreen.prototype, {
         return this.pos._donationHomeService || false;
     },
 
-    get checkProduct() {
-        const orderlines = this.pos.get_order().get_orderlines();
-
-        if (orderlines) {
-            if (orderlines.length >= 1) {
-                return true;
-            }
-
-        } else {
-            return false;
-        }
-    },
     
     async clickRecordDHS() {
         const order = this.pos.get_order();
@@ -66,7 +54,6 @@ patch(ActionScreen.prototype, {
                     donor_id: donor.id,
                     favor: favor,
                     donor_name: donor.name,
-                    donor_address: donor.address,
                     orderLines: orderLines,
                     amount: amount,
                     action_type: "dhs"

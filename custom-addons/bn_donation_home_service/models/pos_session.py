@@ -73,3 +73,9 @@ class POSSession(models.Model):
                 'origin': self.name,
                 'source_record_ref': '%s,%s' % (self._name, self.id),
             })
+
+    def _loader_params_res_company(self):
+        vals = super()._loader_params_res_company()
+        # the service charges product of a home service settled at the POS
+        vals['search_params']['fields'] += ['donation_home_service_product']
+        return vals

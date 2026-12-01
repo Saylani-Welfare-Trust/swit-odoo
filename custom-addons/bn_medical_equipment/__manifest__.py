@@ -1,6 +1,6 @@
 {
     'name': 'Medical Equipment',
-    'version': '17.0.1.3.17',
+    'version': '17.0.1.3.18',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -25,6 +25,8 @@
         'data/stock_picking_type.xml',
         
         'views/product_template.xml',
+        
+        'views/res_company_product.xml',
         'views/product_product.xml',
         'views/medical_equipment.xml',
         'views/medical_equipment_reference.xml',

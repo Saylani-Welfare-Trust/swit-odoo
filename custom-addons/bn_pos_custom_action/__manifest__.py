@@ -1,6 +1,6 @@
 {
     'name': 'POS Custom Button',
-    'version': '17.0.1.6.5',
+    'version': '17.0.1.7.0',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -31,7 +31,7 @@
             'bn_pos_custom_action/static/src/app/provisional_popup/provisional_popup.xml',
             'bn_pos_custom_action/static/src/app/receiving_popup/receiving_popup.js',
             'bn_pos_custom_action/static/src/app/receiving_popup/receiving_popup.xml',
-            'bn_pos_custom_action/static/src/app/customer_note_validation.js',
+            'bn_pos_custom_action/static/src/app/utils/configured_product.js',
             'bn_pos_custom_action/static/src/screens/**/*',
             'bn_pos_custom_action/static/src/override/app/**/*',
             'bn_pos_custom_action/static/src/models/*',

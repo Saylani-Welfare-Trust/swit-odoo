@@ -6,6 +6,10 @@ import { patch } from "@web/core/utils/patch";
 import { _t } from "@web/core/l10n/translation";
 
 patch(ActionScreen.prototype, {
+    get checkDonationInKindAccess() {
+        return this.pos._donationInKind || false;
+    },
+
     get hasDonationInKind() {
         const orderlines = this.pos.get_order().get_orderlines();
         return orderlines.length > 0 && orderlines.every(line => {

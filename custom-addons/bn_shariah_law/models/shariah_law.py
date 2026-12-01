@@ -308,6 +308,16 @@ class ShariahLaw(models.Model):
     # INDIVIDUAL SYNC METHODS WITH CORRECT SIGNS
     # ============================================================
 
+    def _excluded_product_names(self):
+        """Products left out of the Shariah totals (deposits and installments
+        are not donations): the product names set on the company by the
+        installed programs (Medical Equipment security deposit, Microfinance
+        installment), lower case."""
+        company = self.env.company
+        names = (company[field] for field in ('medical_equipment_security_depsoit_product',
+                                              'microfinance_intallement_product') if field in company._fields)
+        return {name.strip().lower() for name in names if name and name.strip()}
+
     @api.model
     def _sync_pos_orders(self):
         """Sync POS Orders - POS Donation (POSITIVE)."""
@@ -332,13 +342,14 @@ class ShariahLaw(models.Model):
                 shariah_record = defaultdict(lambda: self._get_default_record())
                 daily_changes = defaultdict(lambda: self._get_default_record())
 
+                excluded_products = self._excluded_product_names()
                 for order in pos_orders:
                     for line in order.lines:
                         if not line.product_id:
                             continue
 
                         # Skip excluded products
-                        if line.product_id.display_name.lower() == self.env.company.medical_equipment_security_depsoit_product.lower() or line.product_id.display_name.lower() == self.env.company.microfinance_intallement_product.lower():
+                        if line.product_id.display_name.lower() in excluded_products:
                             continue
 
                         # the analytic account set on the product

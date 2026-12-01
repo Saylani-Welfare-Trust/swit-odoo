@@ -5,6 +5,7 @@ from odoo.exceptions import UserError
 class ResCompany(models.Model):
     _inherit = 'res.company'
 
+    medical_equipment_security_depsoit_product = fields.Char('Medical Equipment Security Deposit', tracking=True)
     medical_equipment_journal_id = fields.Many2one(
         'account.journal', string="Medical Equipment Journal",
         domain="[('type', 'in', ('general',)), ('company_id', '=', id)]",
