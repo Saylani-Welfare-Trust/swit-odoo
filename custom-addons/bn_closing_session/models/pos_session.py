@@ -1,5 +1,5 @@
 from odoo.exceptions import AccessError, UserError
-from odoo.tools import float_is_zero
+from odoo.tools import float_is_zero, formatLang
 from odoo import models, fields, _
 import logging
 
@@ -331,8 +331,13 @@ class PosSession(models.Model):
                 with self.move_id._check_balanced({'records': self.move_id.sudo()}):
                     pass
             except UserError:
+                details = self._unbalanced_closing_details(balance)
+                _logger.warning("POS session %s: closing entry does not balance\n%s", self.name, details)
                 self.env.cr.rollback()
-                return self._close_session_action(balance)
+                action = self._close_session_action(balance)
+                # the closing popup shows these (the action itself is the backend's wizard)
+                action['closing_details'] = details
+                return action
 
             self.sudo()._post_statement_difference(cash_difference_before, False)
 
@@ -352,6 +357,33 @@ class PosSession(models.Model):
 
         self.write({'state': 'closed'})
         return True
+
+    def _unbalanced_closing_details(self, balance):
+        """What the closing entry holds, per account, and what the orders and
+        payments add up to: why it does not balance."""
+        currency = self.currency_id
+        fmt = lambda amount: formatLang(self.env, currency.round(amount), currency_obj=currency)
+        orders = self._get_closed_orders()
+        payments = orders.payment_ids
+        lines = self.move_id.sudo().line_ids
+        rows = [_("Difference: %(amount)s (debit %(debit)s, credit %(credit)s).",
+                  amount=fmt(balance), debit=fmt(sum(lines.mapped('debit'))), credit=fmt(sum(lines.mapped('credit')))),
+                _("Orders: %(orders)s. Payments: %(payments)s.",
+                  orders=fmt(sum(orders.mapped('amount_total'))), payments=fmt(sum(payments.mapped('amount'))))]
+        mismatched = orders.filtered(
+            lambda o: not currency.is_zero(sum(o.payment_ids.mapped('amount')) - o.amount_total))
+        if mismatched:
+            rows.append(_("Orders whose payments differ from their total: %s.",
+                          ', '.join('%s (%s / %s)' % (o.pos_reference or o.name, fmt(o.amount_total),
+                                                      fmt(sum(o.payment_ids.mapped('amount')))) for o in mismatched)))
+        rows.append(_("Entry lines:"))
+        totals = {}
+        for line in lines:
+            debit, credit = totals.get(line.account_id, (0.0, 0.0))
+            totals[line.account_id] = (debit + line.debit, credit + line.credit)
+        for account, (debit, credit) in totals.items():
+            rows.append('- %s: %s / %s' % (account.display_name, fmt(debit), fmt(credit)))
+        return '\n'.join(rows)
 
     def _check_no_pending_refunds(self):
         """A refund waiting for the CFO has not been decided: closing now would
@@ -410,7 +442,16 @@ class PosSession(models.Model):
                 'redirect': False
             }
         if isinstance(result, dict):
-            return result
+            if 'successful' in result:
+                return result
+            # the entry does not balance: nothing was posted, the session stays open
+            return {
+                'successful': False,
+                'title': _("The closing entry does not balance"),
+                'message': _("Nothing was posted and the session is still open. Send this to your accountant:\n\n%s",
+                             result.get('closing_details') or result.get('name') or ''),
+                'redirect': False,
+            }
         self._message_log(body=_("Point of Sale Session ended"))
         return {"successful": True}
 

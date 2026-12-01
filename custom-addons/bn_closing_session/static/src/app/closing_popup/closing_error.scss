@@ -1,0 +1,7 @@
+// POS error messages keep their line breaks (the closing entry details are one line per account)
+.pos .popup-error .modal-body {
+    white-space: pre-line;
+    max-height: 60vh;
+    overflow-y: auto;
+    text-align: left;
+}
