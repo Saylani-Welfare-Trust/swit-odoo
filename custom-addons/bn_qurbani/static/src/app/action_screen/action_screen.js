@@ -8,6 +8,10 @@ import {_t} from "@web/core/l10n/translation";
 
 
 patch(ActionScreen.prototype, {
+    get checkQurbaniAccess() {
+        return this.pos._qurbani || false;
+    },
+
     
     async clickRecordQurbani() {
         const order = this.pos.get_order();
