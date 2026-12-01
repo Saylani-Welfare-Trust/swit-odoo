@@ -1518,6 +1518,11 @@ class Welfare(models.Model):
         for rec in self:
             if not rec.welfare_line_ids:
                 raise ValidationError(_('You must add Welfare Line before completing.'))
+            # every line is paid out (bill or POS) through its product: not found
+            # missing only when the bill is made, after all the approvals
+            no_product = rec._lines_without_product()
+            if no_product:
+                raise ValidationError(_('Select a Product in Disbursement Items: %s.') % ', '.join(no_product))
         self.write({'state': 'completed'})
 
     def action_disburse(self):
