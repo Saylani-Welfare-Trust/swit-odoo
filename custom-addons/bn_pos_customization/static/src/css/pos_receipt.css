@@ -162,3 +162,16 @@ h4 {
     opacity: 0.12; /* not a grey colour: print forces all receipt text to black */
     pointer-events: none;
 }
+
+/* ================== Top margin on a receipt printer ================== */
+/* A browser print gets the 70 mm top margin from @page (scss/receipt_screen.scss).
+   A receipt printer (IoT box / ePOS) prints an image of the receipt, where @page
+   does not apply: the same 70 mm are left at the top of that image. (The emailed
+   receipt image keeps Odoo's own 15 px: Odoo sets it inline, which wins.)
+   Screen only: should the printer fail and the browser print it instead, @page
+   already gives those 70 mm. */
+@media not print {
+    .pos-receipt.pos-receipt-print {
+        padding-top: 70mm;
+    }
+}
