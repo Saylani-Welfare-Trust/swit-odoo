@@ -304,17 +304,4 @@
             </p>
         </field>
     </record>
-
-    <menuitem id="menu_bank_reconciliation_root" 
-              name="Bank Reconciliation" 
-              sequence="10"
-              parent="account.menu_finance"/>
-
-    <menuitem id="menu_bank_reconciliation_master" 
-              name="Bank Reconciliations" 
-              parent="menu_bank_reconciliation_root"
-              action="action_bank_reconciliation_master"
-              sequence="10"
-        groups="bn_bank_reconciliation.bank_reconciliation_user_group,bn_bank_reconciliation.bank_reconciliation_audit_group"/>
-
 </odoo>
