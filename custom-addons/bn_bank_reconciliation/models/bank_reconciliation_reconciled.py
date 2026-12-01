@@ -164,7 +164,8 @@ class BankReconciliationReconciled(models.Model):
     @api.depends('debit', 'credit')
     def _compute_amount(self):
         for record in self:
-            record.amount = (record.debit or 0.0) - (record.credit or 0.0)
+            # money in (Credit on the statement) positive, as the Closing Balance
+            record.amount = (record.credit or 0.0) - (record.debit or 0.0)
 
     def action_unreconcile(self):
         self.ensure_one()
@@ -279,11 +280,11 @@ class BankReconciliationReconciled(models.Model):
 
             if 'amount' in vals and 'debit' not in vals and 'credit' not in vals:
                 if vals['amount'] >= 0:
-                    vals['debit'] = vals['amount']
-                    vals['credit'] = 0.0
-                else:
+                    vals['credit'] = vals['amount']
                     vals['debit'] = 0.0
-                    vals['credit'] = abs(vals['amount'])
+                else:
+                    vals['credit'] = 0.0
+                    vals['debit'] = abs(vals['amount'])
 
             if vals.get('transaction_id'):
                 transaction = self.env['bank.reconciliation.transaction'].browse(vals['transaction_id'])
@@ -305,11 +306,11 @@ class BankReconciliationReconciled(models.Model):
     def write(self, vals):
         if 'amount' in vals and 'debit' not in vals and 'credit' not in vals:
             if vals['amount'] >= 0:
-                vals['debit'] = vals['amount']
-                vals['credit'] = 0.0
-            else:
+                vals['credit'] = vals['amount']
                 vals['debit'] = 0.0
-                vals['credit'] = abs(vals['amount'])
+            else:
+                vals['credit'] = 0.0
+                vals['debit'] = abs(vals['amount'])
         return super(BankReconciliationReconciled, self).write(vals)
 
     def unlink(self):

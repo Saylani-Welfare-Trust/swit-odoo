@@ -38,6 +38,18 @@ class TestWelfare(TransactionCase):
             self.env['welfare.document.image'].create({'welfare_id': welfare.id, 'document_type': doc})
         return welfare
 
+    def test_complete_needs_a_product_on_every_line(self):
+        """A line without a product is found at Complete, not at the bill after all
+        the approvals (where it failed with no product named)."""
+        welfare = self._welfare()
+        welfare.welfare_line_ids.product_id = False
+        with self.assertRaisesRegex(ValidationError, 'Select a Product'):
+            welfare.with_user(self.user).action_complete()
+        self.assertEqual(welfare.state, 'draft')
+        welfare.welfare_line_ids.product_id = self.product
+        welfare.with_user(self.user).action_complete()
+        self.assertEqual(welfare.state, 'completed')
+
     def _to_hod(self, welfare):
         welfare.with_user(self.user).action_complete()
         welfare.write({'state': 'inquiry'})  # portal inquiry is external
