@@ -40,3 +40,15 @@ class TestPosLocation(TransactionCase):
         result = self._create(self.env['stock.warehouse'])
         self.assertEqual(result['status'], 'error', "a message, not a database error")
         self.assertFalse(self.env['donation.in.kind'].search([('donor_id', '=', self.donor.id)]))
+
+    def test_marked_donation_in_kind_location(self):
+        """The warehouse's location marked Is Donation In Kind Location receives the
+        goods (no set-up location for the whole country)."""
+        receiving = self.env['stock.location'].create({
+            'name': 'DIN Receiving', 'usage': 'internal', 'location_id': self.warehouse.view_location_id.id,
+            'is_donation_in_kind_location': True})
+        result = self._create(self.warehouse)
+        din = self.env['donation.in.kind'].browse(result['id'])
+        self.assertEqual(din.location_id, receiving)
+        self.assertEqual(din.donation_in_kind_line_ids.location_id, receiving)
+        self.assertEqual(self.env['donation.in.kind']._din_location(self.warehouse), receiving)

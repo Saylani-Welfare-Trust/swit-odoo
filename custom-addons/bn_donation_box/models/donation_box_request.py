@@ -87,11 +87,16 @@ class DonationBoxRequest(models.Model):
                                         raise_if_not_found=False)
         return picking_type.id if picking_type else False
 
-    @api.depends('picking_type_id', 'picking_type_id.default_location_src_id',
+    @api.depends('warehouse_id', 'picking_type_id', 'picking_type_id.default_location_src_id',
                  'picking_type_id.default_location_dest_id')
     def _compute_locations(self):
+        Location = self.env['stock.location']
         for request in self:
-            request.source_location_id = request.picking_type_id.default_location_src_id
+            # the boxes come from the warehouse's location marked Is Donation Box
+            # Location, else from the operation type's source
+            warehouse = request.warehouse_id or request.picking_type_id.warehouse_id
+            request.source_location_id = (Location._program_location('is_donation_box_location', warehouse)
+                                          or request.picking_type_id.default_location_src_id)
             request.destination_location_id = request.picking_type_id.default_location_dest_id
 
     @api.onchange('warehouse_id')

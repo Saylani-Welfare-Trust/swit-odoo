@@ -7,12 +7,9 @@ class DonationInKindLine(models.Model):
 
 
     def default_set_value(self, name):
-        donation_in_kind_config = self.env['donation.in.kind.config'].sudo().search([], limit=1)
-        if donation_in_kind_config:
-            field_map = {
-                'location_id': donation_in_kind_config.location_id.id
-            }
-            return field_map.get(name, False)
+        # the user's warehouse's Donation In Kind location (see donation.in.kind)
+        if name == 'location_id':
+            return self.env['donation.in.kind']._din_location().id
         return False
 
     product_id = fields.Many2one('product.product', string="Product", domain=[('is_donation_in_kind', '=', True)])

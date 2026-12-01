@@ -49,7 +49,6 @@ class TestDonationHomeServiceLivestock(TransactionCase):
         self.assertEqual(set(records.mapped('ref')), {service.name})
         self.assertEqual(records.donee_id, self.donor)
         self.assertTrue(records[0].is_goat_depart)
-        self.assertEqual(records[0]._livestock_source(), 'dhs')
         service.write({'state': 'paid'})
         self.assertEqual(len(self._records(service)), 2, "Paid again: nothing more")
         cancelled = self._service()
@@ -82,13 +81,14 @@ class TestDonationHomeServiceLivestock(TransactionCase):
         self.assertEqual(env['livestock.slaugther'].search([('pos_order_line_id', 'in', order.lines.ids)]),
                          from_order, "later writes of the order make no second record")
 
-    def test_location_set_for_the_service(self):
-        pen = self.env['stock.location'].create({'name': 'DHS Pen', 'usage': 'internal'})
-        self.env['livestock.source.location'].search([('source', '=', 'dhs')]).location_id = pen
+    def test_livestock_location_for_the_service(self):
+        warehouse = self.config.picking_type_id.warehouse_id
+        pen = self.env['stock.location'].create({'name': 'DHS Pen', 'usage': 'internal', 'is_livestock_location': True,
+                                                 'location_id': warehouse.view_location_id.id})
         service = self._service(pos_config_id=self.config.id)
         service.state = 'paid'
         self.assertEqual(self._records(service).source_location_id, pen,
-                         "Master Setup > Livestock Locations: the location set for Donation Home Service")
+                         "the Livestock Location of the warehouse")
 
     def test_direct_deposit_paying_the_service(self):
         env = self.env

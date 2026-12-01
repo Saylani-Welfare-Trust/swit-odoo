@@ -14,6 +14,9 @@
                 <field name="is_chicken_location" />
                 <field name="is_cutting_location" />
                 <field name="is_kitchen_location" />
+                <field name="is_livestock_location" />
+                <field name="is_donation_box_location" />
+                <field name="is_donation_in_kind_location" />
                 <field name="analytic_account_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" domain="[('location_option_id.name', 'in', ('City', 'Zone', 'Branch'))]" invisible="usage not in ('internal', 'view')" />
                 <field name="location_option_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
             </xpath>

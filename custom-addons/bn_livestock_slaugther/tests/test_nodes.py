@@ -373,33 +373,10 @@ class TestLivestockNodes(TransactionCase):
         self.assertEqual(calf.state, 'slaughtered')
         self.assertEqual(qty(no_bom, cut_at), before, "a refused cutting moves nothing")
 
-    def test_livestock_inflow_location(self):
-        """Master Setup > Livestock Locations: the warehouse's inflow location is its
-        Livestock Slaughter operation type's source, where donation lines land."""
-        warehouse = self.wh_karachi
-        self.assertEqual(warehouse.livestock_inflow_location_id, warehouse._program_type('livestock').default_location_src_id)
-        pen = self.env['stock.location'].create({'name': 'LN Inflow Pen', 'usage': 'internal',
-                                                 'location_id': warehouse.view_location_id.id})
-        warehouse.livestock_inflow_location_id = pen
-        self.assertEqual(warehouse._program_type('livestock').default_location_src_id, pen, "applied to the whole warehouse")
-        self.assertEqual(warehouse.livestock_inflow_location_id, pen)
-        # a line not from a POS, handled in this warehouse, lands there
-        record = self.env['livestock.slaugther'].create({
-            'product_id': self.product.id, 'quantity': 1, 'slaughter_location_id': self.karachi_slaughter.id})
-        self.assertEqual((record.source_location_id, record.transfer_location), (pen, pen))
-        with self.assertRaises(ValidationError):
-            warehouse.livestock_inflow_location_id = False
-        menu = self.env.ref('bn_livestock_slaugther.menu_livestock_warehouse_locations')
-        self.assertEqual(menu.parent_id, self.env.ref('bn_master_setup.master_setup_menu'))
-
-    def test_location_per_source_module(self):
-        """Master Setup > Livestock Locations: a location set for a module is where
-        its livestock lands and waits for slaughter; empty, the default location."""
-        Rows = self.env['livestock.source.location']
-        self.assertEqual(set(Rows.search([]).mapped('source')),
-                         {'pos', 'dhs', 'direct_deposit', 'donation', 'api_donation', 'advance_donation'})
-        self.assertEqual(self.env.ref('bn_livestock_slaugther.menu_livestock_locations').parent_id,
-                         self.env.ref('bn_master_setup.master_setup_menu'))
+    def test_livestock_location_of_the_warehouse(self):
+        """The warehouse's location marked Is Livestock Location is where its
+        animals land and wait for slaughter, whatever module they come from;
+        none marked: the POS shop's location, else the livestock operation type's."""
         env = self.env
         pos_location = env['stock.location'].create({'name': 'LN Shop', 'usage': 'internal',
                                                      'location_id': self.wh_karachi.view_location_id.id})
@@ -414,17 +391,24 @@ class TestLivestockNodes(TransactionCase):
             return env['livestock.slaugther'].create({'product_id': self.product.id, 'quantity': 1,
                                                       'pos_config_id': config.id})
         default = line()
-        self.assertEqual(default._livestock_source(), 'pos')
         self.assertEqual((default.source_location_id, default.transfer_location), (pos_location, pos_location),
-                         "nothing set: the POS shop's location")
-        pen = env['stock.location'].create({'name': 'LN Central Pen', 'usage': 'internal',
+                         "nothing marked: the POS shop's location")
+        # a pen marked in another warehouse is not used
+        env['stock.location'].create({'name': 'LN Lahore Pen', 'usage': 'internal', 'is_livestock_location': True,
+                                      'location_id': self.wh_lahore.view_location_id.id})
+        self.assertEqual(line().source_location_id, pos_location)
+        pen = env['stock.location'].create({'name': 'LN Central Pen', 'usage': 'internal', 'is_livestock_location': True,
                                             'location_id': self.wh_karachi.view_location_id.id})
-        Rows.search([('source', '=', 'pos')]).location_id = pen
-        sent = line()
-        self.assertEqual((sent.source_location_id, sent.transfer_location), (pen, pen), "the location set for POS")
-        self.assertEqual(sent._slaughter_source_location(), pen, "and it waits there for slaughter")
-        self.assertEqual(Rows.search([('source', '=', 'donation')])._location_for('donation'), env['stock.location'],
-                         "other modules keep their default")
+        marked = line()
+        self.assertEqual((marked.source_location_id, marked.transfer_location), (pen, pen), "the marked pen")
+        self.assertEqual(marked._slaughter_source_location(), pen, "and it waits there for slaughter")
+        # a line not from a POS, handled in this warehouse, lands there too
+        record = env['livestock.slaugther'].create({
+            'product_id': self.product.id, 'quantity': 1, 'slaughter_location_id': self.karachi_slaughter.id})
+        self.assertEqual((record.source_location_id, record.transfer_location), (pen, pen))
+        for xmlid in ('menu_livestock_locations', 'menu_livestock_warehouse_locations'):
+            self.assertFalse(env.ref('bn_livestock_slaugther.' + xmlid, raise_if_not_found=False),
+                             "no Master Setup page any more")
 
     def test_document_rule(self):
         """A user sees the documents of their Branches / Sites, not the ones they

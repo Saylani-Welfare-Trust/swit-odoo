@@ -8,9 +8,8 @@ class DonationInKindConfig(models.Model):
     _description = "Donation In Kind Config"
 
 
-    location_id = fields.Many2one('stock.location', string='Location')
-    picking_type_id = fields.Many2one('stock.picking.type', string='Operations Types',
-                                      domain=[('program_type', '=', 'donation_in_kind')])
+    # where in-kind donations are received: the location marked Is Donation In
+    # Kind Location in each warehouse (no longer one location for the country)
     journal_id = fields.Many2one('account.journal', string='Journal')
 
     @api.model_create_multi
