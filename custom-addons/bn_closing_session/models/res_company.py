@@ -25,3 +25,9 @@ class ResCompany(models.Model):
 
     restricted_category = fields.Char('Restricted Category')
     unrestricted_category = fields.Char('Unrestricted Category')
+
+    pos_closing_difference_account_id = fields.Many2one(
+        'account.account', string='POS Closing Difference Account', check_company=True,
+        help="A POS session whose journal entry does not balance is closed with the "
+             "difference on this account (the entry line and the session say why). "
+             "Empty: the session is not closed and the cashier is told why.")
