@@ -3,6 +3,8 @@ from odoo.tools import float_is_zero, formatLang
 from odoo import models, fields, _
 import logging
 
+from markupsafe import Markup
+
 _logger = logging.getLogger(__name__)
 
 
@@ -19,13 +21,22 @@ class PosSession(models.Model):
     # OVERRIDE _get_closed_orders
     # ------------------------------------------------------------
     def _get_closed_orders(self):
-        # Every order whose money was taken: like Odoo, minus the refunds
-        # still waiting for CFO approval or rejected (bn_pos_order).
-        return self.order_ids.filtered(lambda o: o.state not in ('draft', 'cancel', 'cfo_approval', 'reject'))
+        """Every order whose money was taken: like Odoo, minus the refunds still
+        waiting for CFO approval or rejected (bn_pos_order).
+
+        All the orders of the session, whoever recorded them, with their
+        payments: the closing (its totals, deposit slips and journal entry) is
+        the session's. Read as superuser once the user may read the session:
+        a cashier allowed to see only some of the payments (e.g. those of their
+        own orders) closed an entry with the sales of every order but the
+        payments of some only."""
+        self.check_access_rule('read')
+        return self.sudo().order_ids.filtered(lambda o: o.state not in ('draft', 'cancel', 'cfo_approval', 'reject'))
 
     # ------------------------------------------------------------
     # DATA COMPUTATION FOR THE CLOSING POPUP
     # ------------------------------------------------------------
+
     def _compute_closing_details(self):
         """{payment method id: {restricted, unrestricted, neutral}}: what each
         method took, split by the categories of the orders' products. Each
@@ -337,6 +348,7 @@ class PosSession(models.Model):
                 action = self._close_session_action(balance)
                 # the closing popup shows these (the action itself is the backend's wizard)
                 action['closing_details'] = details
+                action['closing_balance'] = balance
                 return action
 
             self.sudo()._post_statement_difference(cash_difference_before, False)
@@ -348,7 +360,7 @@ class PosSession(models.Model):
                         'price_subtotal': abs(amount_data['amount_converted']),
                         'price_total': abs(amount_data['amount_converted']) + abs(amount_data['tax_amount']),
                     })
-                self.env['pos.order'].search([('session_id', '=', self.id), ('state', '=', 'paid')]).write({'state': 'done'})
+                self.sudo().order_ids.filtered(lambda o: o.state == 'paid').write({'state': 'done'})
             else:
                 self.move_id.sudo().unlink()
             self.sudo().with_company(self.company_id)._reconcile_account_move_lines(data)
@@ -419,7 +431,12 @@ class PosSession(models.Model):
 
     def close_session_from_ui(self, bank_payment_method_diff_pairs=None, lines=None, cash_counted=None):
         """Closing popup. ``cash_counted``: the cash left in the drawer once
-        the slips are deposited (the next session opens with it)."""
+        the slips are deposited (the next session opens with it).
+
+        An entry that does not balance is closed with the difference on the
+        company's POS Closing Difference Account, the reason on the entry line
+        and the details on the session; without that account nothing is posted
+        and the cashier is told why."""
         self.ensure_one()
         slip_method_ids = self._slip_methods().ids
         bank_diffs = {pm_id: diff for pm_id, diff in dict(bank_payment_method_diff_pairs or []).items()
@@ -427,13 +444,27 @@ class PosSession(models.Model):
         check = self._cannot_close_session(bank_diffs)
         if check:
             return check
-        if cash_counted is not None and self.config_id.cash_control and self.cash_journal_id:
-            try:
-                self.cash_register_balance_end_real = float(cash_counted or 0.0)
-            except (TypeError, ValueError):
-                return {'successful': False, 'message': _('The counted cash is not a number.'), 'redirect': False}
         try:
-            result = self.action_pos_session_closing_control(bank_payment_method_diffs=bank_diffs, lines=lines)
+            cash_counted = float(cash_counted) if cash_counted not in (None, False, '') else (0.0 if cash_counted is not None else None)
+        except (TypeError, ValueError):
+            return {'successful': False, 'message': _('The counted cash is not a number.'), 'redirect': False}
+
+        def close(session, balancing_account=False, amount_to_balance=0):
+            if cash_counted is not None and session.config_id.cash_control and session.cash_journal_id:
+                session.cash_register_balance_end_real = cash_counted
+            return session.action_pos_session_closing_control(
+                balancing_account=balancing_account, amount_to_balance=amount_to_balance,
+                bank_payment_method_diffs=bank_diffs, lines=lines)
+
+        difference = False
+        try:
+            result = close(self)
+            account = self.company_id.pos_closing_difference_account_id
+            if isinstance(result, dict) and 'successful' not in result and account:
+                # nothing was posted (rolled back): close again, the difference on the account
+                difference = (result.get('closing_balance', 0.0), result.get('closing_details') or '')
+                result = close(self.with_context(closing_difference_remark=_(
+                    "Closing difference of %s (see the session)", self.name)), account, difference[0])
         except UserError as e:
             self.env.cr.rollback()
             return {
@@ -444,16 +475,30 @@ class PosSession(models.Model):
         if isinstance(result, dict):
             if 'successful' in result:
                 return result
-            # the entry does not balance: nothing was posted, the session stays open
+            # the entry does not balance and there is no difference account: nothing was posted
             return {
                 'successful': False,
                 'title': _("The closing entry does not balance"),
-                'message': _("Nothing was posted and the session is still open. Send this to your accountant:\n\n%s",
+                'message': _("Nothing was posted and the session is still open. Set the POS Closing "
+                             "Difference Account (Point of Sale settings), or send this to your accountant:\n\n%s",
                              result.get('closing_details') or result.get('name') or ''),
                 'redirect': False,
             }
+        if difference:
+            self.message_post(body=Markup("%s<br/><pre>%s</pre>") % (
+                _("Closed with a difference of %(amount)s on %(account)s:",
+                  amount=formatLang(self.env, abs(difference[0]), currency_obj=self.currency_id),
+                  account=self.company_id.pos_closing_difference_account_id.display_name),
+                difference[1]))
         self._message_log(body=_("Point of Sale Session ended"))
         return {"successful": True}
+
+    def _prepare_balancing_line_vals(self, imbalance_amount, move, balancing_account):
+        vals = super()._prepare_balancing_line_vals(imbalance_amount, move, balancing_account)
+        remark = self.env.context.get('closing_difference_remark')
+        if remark:
+            vals['name'] = remark
+        return vals
 
     def show_session_slip(self):
         return {
