@@ -9,7 +9,6 @@
             <form string="Donation In Kind Config" create="0" delete="0">
                 <sheet>
                     <group>
-                        <field name="location_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
                         <field name="journal_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
                     </group>
                 </sheet>
