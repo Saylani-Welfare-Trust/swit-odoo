@@ -34,18 +34,8 @@
         <field name="perm_unlink" eval="False"/>
     </record>
 
-    <record id="pos_payment_rule" model="ir.rule">
-        <!-- the payments of the orders of the user's shops (as the shops above):
-             with only the payments of their own orders, a cashier saw the orders
-             another user recorded at the shop without their payments -->
-        <field name="name">POS Payment Own Shop</field>
-        <field name="model_id" ref="point_of_sale.model_pos_payment"/>
-        <field name="domain_force">['|', ('pos_order_id.user_id', '=', user.id), ('pos_order_id.session_id.config_id.user_ids', 'in', [user.id])]</field>
-        <field name="groups" eval="[(4, ref('bn_pos_customization.pos_customization_user_group'))]"/>
-        <field name="perm_read" eval="True"/>
-        <field name="perm_write" eval="True"/>
-        <field name="perm_create" eval="True"/>
-        <field name="perm_unlink" eval="False"/>
-    </record>
+    <!-- No rule of its own on POS payments: a payment is seen with its order
+         (Branch / Site rule of bn_stock_location), so a session's Payments add
+         up to its Orders for these users too. -->
 
 </odoo>
