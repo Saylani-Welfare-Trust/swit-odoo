@@ -41,6 +41,7 @@ patch(Order.prototype, {
 
         // Include favor if set
         json.favor = this.favor || false;
+        json.qurbani = this.qurbani || false;
 
         return json;
     },
@@ -57,5 +58,12 @@ patch(Order.prototype, {
      */
     get_favor() {
         return this.favor;
+    },
+
+    /**
+     * The order books a Qurbani (pos.order.qurbani)
+     */
+    set_qurbani(qurbani) {
+        this.qurbani = qurbani;
     },
 });

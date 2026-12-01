@@ -1,8 +1,7 @@
-from odoo import models, fields
+from odoo import fields, models
 
-class ResConfigSettiongsInhert(models.TransientModel):
+
+class ResConfigSettings(models.TransientModel):
     _inherit = "res.config.settings"
 
-    
-    counter = fields.Integer(related="pos_config_id.counter",readonly=False)
-    sequence = fields.Integer(related="pos_config_id.sequence",readonly=True)
+    counter = fields.Integer(related="pos_config_id.counter", readonly=False)

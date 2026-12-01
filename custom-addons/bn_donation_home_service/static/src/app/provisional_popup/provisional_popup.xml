@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-inherit="bn_pos_custom_action.ProvisionalPopup" t-inherit-mode="extension">
+        <xpath expr="//main[@name='summary']" position="inside">
+            <div name="address" class="row mb-2 text-start" t-if="this.showAddressAndCharges">
+                <div class="col-4 fw-semibold">Address</div>
+                <div class="col-8">
+                    <input type="text"
+                        class="form-control form-control-sm"
+                        t-att-value="this.state.address"
+                        t-on-change="updateAddress"
+                        placeholder="Enter address"/>
+                </div>
+            </div>
+            <div name="service_charges" class="row mb-2 text-start" t-if="this.showAddressAndCharges">
+                <div class="col-4 fw-semibold">Service Charges</div>
+                <div class="col-8">
+                    <input type="number" class="form-control form-control-sm"
+                        t-att-value="this.state.service_charges"
+                        name="service_charges"
+                        t-on-change="saveServiceCharges"/>
+                </div>
+            </div>
+            <div name="total" class="row mb-2 text-start" t-if="this.action_type == 'dhs'">
+                <div class="col-4 fw-semibold">Total</div>
+                <div class="col-8 fw-bold" t-esc="this.state.total"/>
+            </div>
+        </xpath>
+    </t>
+
+</templates>

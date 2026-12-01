@@ -19,6 +19,13 @@ export class ActionScreen extends AbstractAwaitablePopup {
         useService("number_buffer").use();
     }
 
+    /**
+     * The order has products (else an action settles a record: no donor needed)
+     */
+    get checkProduct() {
+        return this.pos.get_order().get_orderlines().length > 0;
+    }
+
     canCancel() {
         return true;
     }
@@ -52,7 +59,6 @@ export class ActionScreen extends AbstractAwaitablePopup {
             product_id: line.product.id,
             quantity: line.quantity,
             price: line.price,
-            qurbani_schedule: line.qurbani_schedule || null,
             remarks: line.customerNote,
         }));
     }

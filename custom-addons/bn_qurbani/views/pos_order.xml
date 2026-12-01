@@ -9,6 +9,9 @@
             <xpath expr="//field[@name='partner_id']" position="after">
                 <field name="favor" string="Donor" readonly="1" />
             </xpath>
+            <xpath expr="//field[@name='fiscal_position_id']" position="after">
+                <field name="qurbani" readonly="1" />
+            </xpath>
         </field>
     </record>
 

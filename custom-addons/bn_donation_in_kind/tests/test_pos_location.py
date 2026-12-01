@@ -52,3 +52,16 @@ class TestPosLocation(TransactionCase):
         self.assertEqual(din.location_id, receiving)
         self.assertEqual(din.donation_in_kind_line_ids.location_id, receiving)
         self.assertEqual(self.env['donation.in.kind']._din_location(self.warehouse), receiving)
+
+    def test_pos_action_group(self):
+        """Only the Donation In Kind POS Action group records donations in kind
+        at the counter (the button is shown to them only)."""
+        from odoo.exceptions import AccessError
+        groups = [self.env.ref('base.group_user').id, self.env.ref('point_of_sale.group_pos_user').id,
+                  self.env.ref('bn_donation_in_kind.donation_in_kind_user_group').id]
+        cashier = self.env['res.users'].with_context(no_reset_password=True).create({
+            'name': 'DIN Cashier', 'login': 'din_cashier', 'groups_id': [(6, 0, groups)]})
+        with self.assertRaises(AccessError):
+            self.env['donation.in.kind'].with_user(cashier).create_din_record({'order_lines': [{}]})
+        cashier.groups_id = [(4, self.env.ref('bn_donation_in_kind.donation_in_kind_pos_action_group').id)]
+        self.assertTrue(self.env['donation.in.kind'].with_user(cashier)._check_din_pos_access() is None)

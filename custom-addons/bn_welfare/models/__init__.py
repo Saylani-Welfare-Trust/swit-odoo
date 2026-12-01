@@ -24,3 +24,4 @@ from . import pos_order
 from . import welfare_scope
 from . import res_company
 from . import node
+from . import pos_session

@@ -5,6 +5,9 @@ from markupsafe import Markup
 import logging
 from odoo.addons.bn_profile_management.models.partner_tag_domain import tag_domain
 
+POS_GROUP = 'bn_donation_in_kind.donation_in_kind_pos_action_group'
+MANAGER_GROUP = 'bn_donation_in_kind.donation_in_kind_manager_group'
+
 _logger = logging.getLogger(__name__)
 
 status_selection = [
@@ -621,8 +624,15 @@ May Allah bless you!
         
         self.remarks = "-".join(remarks)
 
+    def _check_din_pos_access(self):
+        """Donations in kind are recorded at the counter by the Donation In Kind
+        POS Action group (its managers may do it too)."""
+        if not self.env.su and not (self.env.user.has_group(POS_GROUP) or self.env.user.has_group(MANAGER_GROUP)):
+            raise AccessError(_('You are not allowed to record donations in kind at the Point of Sale.'))
+
     @api.model
     def create_din_record(self, data):
+        self._check_din_pos_access()
         # records made here carry the POS session / POS they come from
         self = self.with_context(pos_link_create=True)
         din = None

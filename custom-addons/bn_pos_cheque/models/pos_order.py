@@ -9,6 +9,8 @@ class POSOrder(models.Model):
 
 
     pos_cheque_id = fields.Many2one('pos.cheque', string="POS Cheque")
+    # the bounced cheque order a "Settle Order" return gives back
+    pos_cheque_order_id = fields.Integer('POS Cheque Order Id')
 
     bank_name = fields.Char('Bank Name')
     cheque_number = fields.Char('Cheque No')
@@ -33,6 +35,7 @@ class POSOrder(models.Model):
                 parsed_date = False
 
         res.update({
+            'pos_cheque_order_id': ui_order.get('pos_cheque_order_id') or False,
             'bank_name': ui_order.get('bank_name') or False,
             'cheque_number': ui_order.get('cheque_number') or False,
             'qr_code': ui_order.get('qr_code') or False,
