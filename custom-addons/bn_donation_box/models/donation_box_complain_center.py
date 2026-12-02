@@ -39,6 +39,9 @@ class DonationBoxComplain(models.Model):
     return_picking_id = fields.Many2one('stock.picking', string="Return", tracking=True, copy=False)
     scrap_picking_id = fields.Many2one('stock.scrap', string="Scrap", tracking=True, copy=False)
     scrap_return_picking_id = fields.Many2one('stock.picking', string="Scrap Return Picking", tracking=True, copy=False)
+    # a box not recovered (missing / robbery) leaves the deployed location for
+    # the inventory loss location
+    loss_picking_id = fields.Many2one('stock.picking', string="Loss", tracking=True, copy=False, readonly=True)
 
     employee_category_id = fields.Many2one(
         'hr.employee.category', string="Employee Category",
@@ -206,11 +209,13 @@ class DonationBoxComplain(models.Model):
             recovered = self.box_recovered
             self._close_registration(registration)
             registration._key_close()
-            lot_vals = {'is_not_return': True}
-            if recovered:
-                lot_vals['lot_consume'] = False
-            self.lot_id.sudo().write(lot_vals)
-            self._workflow_write({'status': 'resolved' if recovered else 'not_recovered'})
+            # a recovered box is allocated again only once "Box Return" has
+            # brought it back into stock; one not recovered is written off
+            self.lot_id.sudo().write({'is_not_return': True})
+            vals = {'status': 'resolved' if recovered else 'not_recovered'}
+            if not recovered:
+                vals['loss_picking_id'] = self._write_off_box(registration).id
+            self._workflow_write(vals)
         elif box_status == 'broken':
             self._do_scrap()
         elif box_status == 'return':
@@ -314,6 +319,53 @@ class DonationBoxComplain(models.Model):
         self._close_registration(registration)
         registration._key_close()
         self._workflow_write({'status': 'resolved', 'scrap_picking_id': scrap.id})
+
+    def _write_off_box(self, registration):
+        """Move the box from where it is deployed (its request's destination)
+        to the inventory loss location: it is no longer listed as deployed."""
+        self.ensure_one()
+        request = registration.donation_box_request_id
+        picking = request._find_done_picking(request)
+        if not picking:
+            raise ValidationError(_("No completed Stock Picking found for this box."))
+        line = picking.move_line_ids.filtered(lambda ml: ml.lot_id == self.lot_id)[:1]
+        if not line:
+            raise ValidationError(_('Box "%(lot)s" does not belong to transfer %(picking)s.') % {
+                'lot': self.sudo().lot_id.display_name, 'picking': picking.display_name})
+        product = line.product_id
+        source = picking.location_dest_id
+        loss = product.with_company(picking.company_id).property_stock_inventory
+        if not loss:
+            raise ValidationError(_('No inventory loss location is set on %s.') % product.display_name)
+        Picking = self.env['stock.picking'].sudo()
+        loss_picking = Picking.create({
+            'picking_type_id': picking.picking_type_id.id,
+            'location_id': source.id, 'location_dest_id': loss.id,
+            'origin': _('Lost box %(lot)s (%(complaint)s)') % {
+                'lot': self.sudo().lot_id.display_name, 'complaint': self.display_name},
+            'source_record_ref': '%s,%s' % (self._name, self.id),
+        })
+        move = self.env['stock.move'].sudo().create({
+            'name': _('Lost: %s') % product.display_name, 'product_id': product.id,
+            'product_uom_qty': 1.0, 'product_uom': line.product_uom_id.id,
+            'location_id': source.id, 'location_dest_id': loss.id,
+            'picking_id': loss_picking.id, 'company_id': loss_picking.company_id.id,
+        })
+        self.env['stock.move.line'].sudo().create({
+            'move_id': move.id, 'picking_id': loss_picking.id, 'product_id': product.id,
+            'product_uom_id': line.product_uom_id.id, 'quantity': 1.0, 'lot_id': self.lot_id.id,
+            'location_id': source.id, 'location_dest_id': loss.id,
+        })
+        loss_picking.action_confirm()
+        request._validate_request_picking(loss_picking)
+        return loss_picking
+
+    def action_loss_picking(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window', 'res_model': 'stock.picking', 'view_mode': 'form',
+            'res_id': self.loss_picking_id.id,
+        }
 
     def action_return_picking(self):
         return {

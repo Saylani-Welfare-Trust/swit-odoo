@@ -30,6 +30,9 @@
                         <button name="action_scrap_picking" type="object" class="oe_stat_button" icon="fa-trash" invisible="not scrap_picking_id">
                             <field name="scrap_picking_id" string="Scrap" widget="statinfo"/>
                         </button>
+                        <button name="action_loss_picking" type="object" class="oe_stat_button" icon="fa-chain-broken" invisible="not loss_picking_id">
+                            <field name="loss_picking_id" string="Loss" widget="statinfo"/>
+                        </button>
                         <button name="action_scrap_return_move" type="object" class="oe_stat_button" icon="fa-undo" invisible="not scrap_return_picking_id">
                             <field name="scrap_return_picking_id" string="Scrap Return" widget="statinfo"/>
                         </button>

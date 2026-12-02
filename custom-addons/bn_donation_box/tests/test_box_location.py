@@ -16,7 +16,7 @@ class TestBoxLocation(TransactionCase):
         cls.picking_type = env['stock.picking.type'].create({
             'name': 'Box Issue', 'code': 'internal', 'sequence_code': 'BOXT', 'warehouse_id': cls.warehouse.id,
             'program_type': 'donation_box', 'default_location_src_id': cls.store.id,
-            'default_location_dest_id': cls.warehouse.lot_stock_id.id})
+            'default_location_dest_id': env.ref('stock.stock_location_customers').id})
 
     def _request(self, warehouse):
         return self.env['donation.box.request'].create({
@@ -27,14 +27,22 @@ class TestBoxLocation(TransactionCase):
             'name': name, 'usage': 'internal', 'location_id': warehouse.view_location_id.id,
             'is_donation_box_location': True})
 
+    def _assert_deployed(self, request):
+        """The destination: the warehouse's own deployed location (outside
+        stock, marked Is Donation Box Location)."""
+        dest = request.destination_location_id
+        self.assertTrue(dest.is_donation_box_location)
+        self.assertEqual(dest.usage, 'customer')
+        self.assertEqual(dest.location_id, request.warehouse_id.view_location_id)
+
     def test_operation_type_source_without_flag(self):
         request = self._request(self.warehouse)
         self.assertEqual(request.source_location_id, self.store)
-        self.assertEqual(request.destination_location_id, self.warehouse.lot_stock_id)
+        self._assert_deployed(request)
 
     def test_marked_location_of_the_warehouse(self):
         boxes = self._flag(self.warehouse, 'Boxes')
         self._flag(self.other, 'Other Boxes')
         request = self._request(self.warehouse)
         self.assertEqual(request.source_location_id, boxes)
-        self.assertEqual(request.destination_location_id, self.warehouse.lot_stock_id)
+        self._assert_deployed(request)

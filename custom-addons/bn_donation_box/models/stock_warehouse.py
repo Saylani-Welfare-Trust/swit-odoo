@@ -83,6 +83,7 @@ class StockWarehouse(models.Model):
                 'usage': 'customer',
                 'location_id': self.view_location_id.id,
                 'company_id': self.company_id.id,
+                'is_donation_box_location': True,
             })
 
         picking_type = self.env['stock.picking.type'].create({
@@ -99,6 +100,17 @@ class StockWarehouse(models.Model):
         self.with_context(program_type_sync=True).donation_box_picking_type_id = picking_type
         picking_type.with_context(program_type_sync=True).program_type = 'donation_box'
         return picking_type
+
+    @api.model
+    def _setup_deployed_box_locations(self):
+        """Run at every upgrade: the deployed location (outside stock) of each
+        Donation Box operation type is marked Is Donation Box Location, so it is
+        offered as a request's destination. Idempotent."""
+        types = self.env['stock.picking.type'].sudo().with_context(active_test=False).search(
+            [('program_type', '=', 'donation_box')])
+        locations = types.default_location_dest_id.filtered(
+            lambda l: l.usage not in ('internal', 'transit', 'view') and not l.is_donation_box_location)
+        locations.write({'is_donation_box_location': True})
 
     @api.model
     def _setup_donation_box_types(self):

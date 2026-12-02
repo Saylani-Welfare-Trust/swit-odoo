@@ -11,7 +11,8 @@
                     <field name="is_bulk" invisible="1" />
                     <div class="oe_title">
                         <label for="dest_location_id"/>
-                        <h1><field name="dest_location_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" class="oe_inline" required="1" /></h1>
+                        <h1><field name="dest_location_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" class="oe_inline" required="1"
+                                       domain="is_bulk and [('usage', '=', 'internal')] or [('usage', '=', 'internal'), '|', '|', '|', ('is_slaughter_location', '=', True), ('is_meat_location', '=', True), ('is_goat_location', '=', True), ('is_chicken_location', '=', True)]"/></h1>
                     </div>
                     <group>
                         <group>

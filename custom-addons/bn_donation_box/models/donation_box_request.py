@@ -34,12 +34,17 @@ class DonationBoxRequest(models.Model):
         default=lambda self: self._default_picking_type_id(),
         domain="[('program_type', '=', 'donation_box'), '|', ('warehouse_id', '=', warehouse_id), ('warehouse_id', '=', False)]",
         help="Defaults to the Donation Box operation type configured on the warehouse.")
+    # the boxes leave a store marked Is Donation Box Location for the
+    # deployed location (outside stock) also marked so
     source_location_id = fields.Many2one(
         'stock.location', string="Source Location",
-        compute='_compute_locations', store=True)
+        compute='_compute_locations', store=True, readonly=False,
+        domain="[('is_donation_box_location', '=', True), ('usage', 'in', ('internal', 'transit'))]")
     destination_location_id = fields.Many2one(
         'stock.location', string="Destination Location",
-        compute='_compute_locations', store=True)
+        compute='_compute_locations', store=True, readonly=False,
+        domain="[('is_donation_box_location', '=', True), ('usage', 'not in', ('internal', 'transit', 'view'))]",
+        help='Where the deployed boxes are: outside stock (a customer / virtual location).')
 
     employee_category_id = fields.Many2one(
         'hr.employee.category', string="Employee Category",
@@ -97,7 +102,30 @@ class DonationBoxRequest(models.Model):
             warehouse = request.warehouse_id or request.picking_type_id.warehouse_id
             request.source_location_id = (Location._program_location('is_donation_box_location', warehouse)
                                           or request.picking_type_id.default_location_src_id)
-            request.destination_location_id = request.picking_type_id.default_location_dest_id
+            request.destination_location_id = (request._deployed_location(warehouse)
+                                               or request.picking_type_id.default_location_dest_id)
+
+    def _deployed_location(self, warehouse):
+        """The warehouse's location (outside stock) marked Is Donation Box
+        Location: where its deployed boxes are."""
+        if not warehouse:
+            return self.env['stock.location']
+        return self.env['stock.location'].sudo().search([
+            ('is_donation_box_location', '=', True), ('usage', 'not in', ('internal', 'transit', 'view')),
+            ('id', 'child_of', warehouse.view_location_id.id)], order='complete_name', limit=1).sudo(False)
+
+    @api.constrains('source_location_id', 'destination_location_id')
+    def _check_box_locations(self):
+        """Deploying a box takes it out of stock: from a stock location to
+        one outside stock."""
+        for request in self:
+            source, dest = request.source_location_id, request.destination_location_id
+            if source and source.usage not in ('internal', 'transit'):
+                raise ValidationError(_('The boxes leave a stock location: %s is not one.') % source.display_name)
+            if dest and dest.usage in ('internal', 'transit', 'view'):
+                raise ValidationError(_(
+                    'A deployed box is out of stock: the destination %s must be a location outside stock '
+                    '(e.g. the warehouse\'s "Donation Box" location).') % dest.display_name)
 
     @api.onchange('warehouse_id')
     def _onchange_warehouse_id(self):

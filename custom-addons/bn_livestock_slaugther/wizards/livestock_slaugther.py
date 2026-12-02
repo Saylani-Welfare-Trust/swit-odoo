@@ -41,6 +41,20 @@ class LivestockSlaugtherWizard(models.TransientModel):
             raise ValidationError(_('No records selected for transfer.'))
         if not self.dest_location_id:
             raise ValidationError(_('Please select the destination location.'))
+        # Order Transfer: to where each animal is slaughtered, a location marked
+        # for its department (Slaughter / Meat / Goat / Chicken); Bulk
+        # Transfer: to a stock location
+        if self.is_bulk:
+            if self.dest_location_id.usage != 'internal':
+                raise ValidationError(_('%s is not a stock location.') % self.dest_location_id.display_name)
+        else:
+            Location = self.env['stock.location']
+            for rec in records:
+                role = rec._slaughter_role()
+                if not self.dest_location_id[role]:
+                    raise ValidationError(_('%(record)s: %(location)s is not marked "%(role)s".',
+                                            record=rec.name, location=self.dest_location_id.display_name,
+                                            role=Location._fields[role].string))
         if self.is_bulk and not (self.truck_number or '').strip():
             raise ValidationError(_('Please enter the truck number.'))
         records._check_transfer_ready(bulk=self.is_bulk)
