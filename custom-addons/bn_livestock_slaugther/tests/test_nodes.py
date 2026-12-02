@@ -220,6 +220,22 @@ class TestLivestockNodes(TransactionCase):
         with self.assertRaises(ValidationError):
             record.with_user(self.manager).action_cutting()
 
+    def test_transfer_locations_by_role(self):
+        """Order Transfer only to a location marked for the animal's department;
+        Bulk Transfer only to a stock location."""
+        record = self.env['livestock.slaugther'].create({
+            'product_id': self.product.id, 'quantity': 1, 'source_location_id': self.wh_karachi.lot_stock_id.id})
+        with self.assertRaisesRegex(ValidationError, 'Slaughter'):
+            self.env['livestock.slaugther.wizard'].create({
+                'livestock_slaughter_id': record.id, 'dest_location_id': self.wh_lahore.lot_stock_id.id,
+            }).with_user(self.manager).action_do_transfer()
+        record.state = 'slaughtered'
+        with self.assertRaisesRegex(ValidationError, 'not a stock location'):
+            self.env['livestock.slaugther.wizard'].create({
+                'livestock_slaughter_ids': [(6, 0, record.ids)], 'is_bulk': True, 'truck_number': 'LN-9',
+                'dest_location_id': self.env.ref('stock.stock_location_customers').id,
+            }).with_user(self.manager).action_do_transfer()
+
     def test_pos_location_is_the_source(self):
         """Slaughtered, Cutting and Bulk Transfer all take the animal from the
         location of the POS the order line came from, which stays its Source Location."""
