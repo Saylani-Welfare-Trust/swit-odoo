@@ -25,4 +25,5 @@ class DonationBoxInstallationNode(models.Model):
 
     @api.model
     def _node_sources(self):
-        return super()._node_sources() + ['zone_id', 'city_id']
+        # the Branch / Site of its request first: a City is coarser
+        return super()._node_sources() + ['donation_box_request_id', 'zone_id', 'city_id']

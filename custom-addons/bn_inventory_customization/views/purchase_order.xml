@@ -8,8 +8,9 @@
         <field name="inherit_id" ref="purchase.purchase_order_line_tree"/>
         <field name="arch" type="xml">
             <field name="price_unit" position="after">
-                <field name="x_base_price" optional="hide" readonly="1"/>
-                <field name="to_kg_multiplier" optional="hide" readonly="1"/>
+                <field name="is_livestock_line" column_invisible="1"/>
+                <field name="x_base_price" optional="show" readonly="1"/>
+                <field name="livestock_estimated_kg" optional="hide"/>
             </field>
         </field>
     </record>
@@ -21,8 +22,13 @@
         <field name="inherit_id" ref="purchase.purchase_order_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='order_line']/tree/field[@name='price_unit']" position="after">
-                <field name="x_base_price" optional="hide" readonly="1"/>
-                <field name="to_kg_multiplier" optional="hide" readonly="1"/>
+                <field name="is_livestock_line" column_invisible="1"/>
+                <!-- livestock: animals (quantity) at a price per kg; each animal is weighed at the receipt -->
+                <field name="x_base_price" optional="show" invisible="not is_livestock_line"
+                       readonly="not is_livestock_line or parent.state not in ('draft', 'sent')"/>
+                <field name="to_kg_multiplier" optional="show" invisible="not is_livestock_line"
+                       readonly="not is_livestock_line or parent.state not in ('draft', 'sent')"/>
+                <field name="livestock_estimated_kg" optional="hide" invisible="not is_livestock_line"/>
             </xpath>
 
             <xpath expr="//header/button[@name='action_create_invoice'][1]" position="attributes">

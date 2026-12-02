@@ -24,14 +24,27 @@ class AnalyticAccount(models.Model):
         help='The Zone of this account: itself when it is a Zone, else the Zone above it.')
     product_template_count = fields.Integer('Products', compute='_compute_product_template_count')
 
-    @api.depends('location_option_id.name', 'parent_id.city_id', 'parent_id.zone_id')
+    @api.depends('location_option_id.name', 'parent_id.city_id', 'parent_id.zone_id',
+                 'parent_id.parent_id.parent_id', 'plan_id')
     def _compute_location_levels(self):
         for account in self:
-            level = (account.location_option_id.name or '').strip()
+            level = (account.location_option_id.name or '').strip() or account._location_tree_level()
             parent = account.parent_id
             account.city_id = account if level == 'City' else parent.city_id
             account.zone_id = account if level == 'Zone' else (
                 False if level == 'City' else parent.zone_id)
+
+    def _location_tree_level(self):
+        """Level of an account of the Location tree without a Location Option:
+        the tree is Pakistan > Province > City > (Zone) > Branch / Site, so an
+        account two levels under the top one is a City. Empty otherwise (the
+        others take their City from the account above them)."""
+        self.ensure_one()
+        plan = self.root_plan_id if 'root_plan_id' in self._fields else self.plan_id
+        if (plan or self.plan_id).name != 'Location':
+            return ''
+        grandparent = self.parent_id.parent_id
+        return 'City' if grandparent and not grandparent.parent_id else ''
 
     @api.constrains('parent_id', 'location_option_id')
     def _check_location_parent(self):

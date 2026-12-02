@@ -61,3 +61,40 @@ class TestLocationLevels(TransactionCase):
         Account = self.env['account.analytic.account']
         self.assertNotIn('product_ids', Account._fields)
         self.assertNotIn('product_template_ids', Account._fields)
+
+
+@tagged('post_install', '-at_install')
+class TestLocationTreeWithoutOptions(TransactionCase):
+    """The Location tree (Pakistan > Province > City > Zone > Branch / Site)
+    without Location Options: the account two levels under the top one is the
+    City, and everything under it has that City."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        Plan = cls.env['account.analytic.plan']
+        cls.plan = Plan.search([('name', '=', 'Location')], limit=1) or Plan.create({'name': 'Location'})
+        Account = cls.env['account.analytic.account']
+        new = lambda name, parent=None: Account.create({'name': name, 'plan_id': cls.plan.id,
+                                                        'parent_id': parent.id if parent else False})
+        cls.country = new('Pakistan T')
+        cls.province = new('Sindh T', cls.country)
+        cls.city = new('Karachi T', cls.province)
+        cls.zone = new('Zone T', cls.city)
+        cls.branch = new('Gulshan T', cls.zone)
+        cls.direct = new('Saddar T', cls.city)
+
+    def test_city_from_the_tree(self):
+        self.assertEqual(self.city.city_id, self.city)
+        self.assertEqual(self.branch.city_id, self.city)
+        self.assertEqual(self.direct.city_id, self.city)
+        self.assertFalse(self.province.city_id)
+        self.assertFalse(self.country.city_id)
+
+    def test_other_plans_unaffected(self):
+        other = self.env['account.analytic.plan'].create({'name': 'Segment T'})
+        Account = self.env['account.analytic.account']
+        top = Account.create({'name': 'S1', 'plan_id': other.id})
+        mid = Account.create({'name': 'S2', 'plan_id': other.id, 'parent_id': top.id})
+        low = Account.create({'name': 'S3', 'plan_id': other.id, 'parent_id': mid.id})
+        self.assertFalse(low.city_id)

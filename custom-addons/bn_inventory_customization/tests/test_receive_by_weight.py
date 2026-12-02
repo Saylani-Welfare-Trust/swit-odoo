@@ -126,9 +126,6 @@ class TestReceiveByWeight(TransactionCase):
         wizard.line_ids.write({'weight': 45, 'quantity': 2})
         with self.assertRaises(UserError):  # no band holds 45 kg
             wizard.action_receive()
-        wizard.line_ids.write({'weight': 12, 'quantity': 3})
-        with self.assertRaises(UserError):  # more units than on the receipt
-            wizard.action_receive()
         wizard.line_ids.write({'weight': 12, 'quantity': 1.5})
         with self.assertRaises(UserError):  # not a whole number
             wizard.action_receive()
@@ -136,6 +133,29 @@ class TestReceiveByWeight(TransactionCase):
         wizard.action_receive()
         with self.assertRaises(UserError):  # once
             wizard.action_receive()
+
+    def test_more_animals_than_ordered(self):
+        """Bought by weight: 2 cows were expected, 3 lighter ones arrive. All 3
+        are received, each as one animal of its weight, and billed by weight."""
+        order = self._order(qty=2)
+        picking = order.picking_ids
+        wizard = self._wizard(picking)
+        wizard.line_ids.write({'weight': 12, 'quantity': 3})
+        wizard.action_receive()
+        self.assertIn('3 animals received, 2 ordered', picking.message_ids[0].body)
+        picking.button_validate()
+        self.assertEqual(picking.state, 'done')
+        self.assertEqual(self.cow_12.qty_available, 3)
+        line = order.order_line
+        self.assertEqual(line.qty_received, 3)
+        self.assertAlmostEqual(line._prepare_account_move_line()['price_unit'], 1200.0, places=2)
+
+    def test_price_per_kg_on_the_line(self):
+        order = self._order(qty=2, per_kg=150.0)
+        line = order.order_line
+        self.assertTrue(line.is_livestock_line)
+        self.assertEqual(line.livestock_estimated_kg, 60, '2 animals x 30 kg (heaviest band)')
+        self.assertEqual(line.price_unit, 150.0 * 30)
 
     def test_variant_not_bought_directly(self):
         with self.assertRaises(ValidationError):

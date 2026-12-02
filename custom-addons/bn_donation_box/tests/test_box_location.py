@@ -46,3 +46,40 @@ class TestBoxLocation(TransactionCase):
         request = self._request(self.warehouse)
         self.assertEqual(request.source_location_id, boxes)
         self._assert_deployed(request)
+
+
+@tagged('post_install', '-at_install')
+class TestBoxCity(TransactionCase):
+    """A box installed from a request is in the City of the request's Branch /
+    Site, not in the first City of whoever made the request; a user's Cities
+    are those of their Branches / Sites."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        env = cls.env
+        Plan = env['account.analytic.plan']
+        plan = Plan.search([('name', '=', 'Location')], limit=1) or Plan.create({'name': 'Location'})
+        Account = env['account.analytic.account']
+        new = lambda name, parent=None: Account.create({'name': name, 'plan_id': plan.id,
+                                                        'parent_id': parent.id if parent else False})
+        country = new('Pakistan B')
+        province = new('Punjab B', country)
+        cls.lahore = new('Lahore B', province)
+        cls.karachi = new('Karachi B', new('Sindh B', country))
+        cls.gulberg = new('Gulberg B', cls.lahore)
+        cls.gulshan = new('Gulshan B', cls.karachi)
+        cls.warehouse = env['stock.warehouse'].create({'name': 'Box City WH', 'code': 'BXC', 'node_id': cls.gulberg.id})
+        cls.user = env['res.users'].create({
+            'name': 'Box City User', 'login': 'box_city_user',
+            'groups_id': [(6, 0, [env.ref('base.group_user').id])],
+            'allowed_node_ids': [(6, 0, (cls.gulshan | cls.gulberg).ids)]})
+
+    def test_user_cities_from_branches(self):
+        self.assertEqual(self.user.city_access_ids, self.lahore | self.karachi)
+
+    def test_registration_city_is_the_requests(self):
+        request = self.env['donation.box.request'].with_user(self.user).sudo().create({'warehouse_id': self.warehouse.id})
+        self.assertEqual(request.node_id, self.gulberg)
+        self.assertEqual(request._registration_city(), self.lahore,
+                         'the City of its Branch, though the requester also has Karachi')
