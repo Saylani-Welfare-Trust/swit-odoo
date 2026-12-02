@@ -174,6 +174,10 @@ class PurchaseOrderLine(models.Model):
         res = super(PurchaseOrderLine, self)._prepare_account_move_line(move)
         if self.product_id.check_stock:
             moves = self._livestock_moves()
+            pickings = self.env.context.get('bn_bill_pickings')
+            if pickings:
+                # billed from some receipts: what their units weighed
+                moves = moves.filtered(lambda m: m.picking_id.id in pickings) or moves
             units = sum(moves.mapped('product_uom_qty'))
             if units:
                 res['price_unit'] = sum(moves.mapped('livestock_amount')) / units

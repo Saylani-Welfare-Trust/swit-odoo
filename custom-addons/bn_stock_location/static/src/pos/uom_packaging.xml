@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <t t-name="bn_stock_location.BnUnitButton">
+        <button class="control-button btn btn-light rounded-0 fw-bolder" t-on-click="() => this.onClick()">
+            <i class="fa fa-cubes me-1"/>
+            <span>Unit: </span>
+            <span t-esc="line and line.bn_packaging ? line.bn_packaging.name : (line ? line.get_unit().name : '')"/>
+        </button>
+    </t>
+</templates>

@@ -76,6 +76,10 @@
                 <field name="material_request_line_id" column_invisible="1"/>
                 <field name="material_request_ref_id" optional="show" readonly="1" column_invisible="parent.is_blanket_order"/>
             </xpath>
+            <!-- the unit shows even when Units of Measure is off in the settings -->
+            <xpath expr="//field[@name='line_ids']/tree/field[@name='product_uom_id']" position="attributes">
+                <attribute name="groups">base.group_user</attribute>
+            </xpath>
         </field>
     </record>
 

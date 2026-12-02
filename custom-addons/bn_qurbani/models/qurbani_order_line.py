@@ -9,6 +9,7 @@ class QurbaniOrderLine(models.Model):
 
     qurbani_order_id = fields.Many2one('qurbani.order', string="Qurbani Order")
     product_id = fields.Many2one('product.product', string="Product")
+    stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
     currency_id = fields.Many2one('res.currency', related='qurbani_order_id.currency_id')
     city_id = fields.Many2one('stock.location', string="City")
     slaughter_id = fields.Many2one('stock.location', string="Slaughter", domain="[('is_slaughter_location', '=', True)]")

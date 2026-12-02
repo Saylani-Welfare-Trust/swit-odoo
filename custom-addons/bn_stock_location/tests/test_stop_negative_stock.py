@@ -1,4 +1,4 @@
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
 
 
@@ -234,3 +234,58 @@ class TestStopNegativeStockPos(TransactionCase):
         picking.action_confirm()
         picking.action_assign()
         self.assertEqual(self._available(), 35)
+
+
+@tagged('post_install', '-at_install')
+class TestPosPackaging(TransactionCase):
+    """Selling in a packaging (Carton of 10) at the POS: the line's quantity
+    stays in units, so stock moves the right quantity."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        env = cls.env
+        env.company.point_of_sale_update_stock_quantities = 'closing'
+        journal = env['account.journal'].create({'name': 'PKG Cash', 'code': 'PKGC', 'type': 'cash'})
+        cls.cash = env['pos.payment.method'].create({'name': 'PKG Cash', 'journal_id': journal.id})
+        cls.config = env['pos.config'].create({'name': 'PKG Counter', 'payment_method_ids': [(6, 0, cls.cash.ids)]})
+        cls.session = env['pos.session'].create({'config_id': cls.config.id, 'user_id': env.uid})
+        cls.tablets = env['product.product'].create({
+            'name': 'PKG Tablets', 'detailed_type': 'product', 'available_in_pos': True,
+            'list_price': 5, 'taxes_id': [(5,)]})
+        cls.carton = env['product.packaging'].create({'name': 'Carton', 'qty': 10, 'product_id': cls.tablets.id})
+        cls.other = env['product.product'].create({'name': 'PKG Syrup', 'detailed_type': 'product'})
+        cls.other_pack = env['product.packaging'].create({'name': 'Box', 'qty': 6, 'product_id': cls.other.id})
+        env['stock.quant']._update_available_quantity(
+            cls.tablets, cls.config.picking_type_id.default_location_src_id, 100)
+
+    def test_packagings_loaded_with_the_products(self):
+        params = self.session._loader_params_product_product()['search_params']
+        products = self.env['product.product'].search_read([('id', '=', self.tablets.id)], params['fields'])
+        self.session._process_pos_ui_product_product(products)
+        self.assertEqual(products[0]['bn_packagings'], [{'id': self.carton.id, 'name': 'Carton', 'qty': 10.0}])
+
+    def test_line_in_cartons_moves_units(self):
+        order = self.env['pos.order'].create({
+            'session_id': self.session.id, 'amount_tax': 0, 'amount_total': 100, 'amount_paid': 0, 'amount_return': 0,
+            'lines': [(0, 0, {'product_id': self.tablets.id, 'qty': 20, 'price_unit': 5, 'bn_packaging_id': self.carton.id,
+                              'price_subtotal': 100, 'price_subtotal_incl': 100})]})
+        line = order.lines
+        self.assertEqual(line.bn_packaging_qty, 2, '20 units = 2 cartons')
+        self.assertEqual(self.env['pos.order.line']._export_for_ui(line)['bn_packaging_id'], self.carton.id)
+        order.add_payment({'pos_order_id': order.id, 'amount': 100, 'payment_method_id': self.cash.id})
+        order.action_pos_order_paid()
+        order._create_order_picking()
+        self.session.write({'state': 'closing_control'})
+        self.session._create_picking_at_end_of_session()
+        moves = self.env['stock.move'].search([('product_id', '=', self.tablets.id), ('state', '=', 'done')])
+        self.assertEqual(sum(moves.mapped('product_uom_qty')), 20)
+
+    def test_packaging_of_another_product_refused(self):
+        with self.assertRaises(ValidationError):
+            self.env['pos.order'].create({
+                'session_id': self.session.id, 'amount_tax': 0, 'amount_total': 5, 'amount_paid': 0,
+                'amount_return': 0,
+                'lines': [(0, 0, {'product_id': self.tablets.id, 'qty': 1, 'price_unit': 5,
+                                  'bn_packaging_id': self.other_pack.id, 'price_subtotal': 5,
+                                  'price_subtotal_incl': 5})]})

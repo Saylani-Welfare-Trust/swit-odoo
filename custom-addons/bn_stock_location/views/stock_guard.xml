@@ -40,4 +40,21 @@
             </xpath>
         </field>
     </record>
+
+    <!-- POS order lines: the packaging they were sold in -->
+    <record id="view_pos_order_form_packaging" model="ir.ui.view">
+        <field name="name">pos.order.form.packaging</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='lines']/tree/field[@name='product_uom_id']" position="attributes">
+                <attribute name="groups">base.group_user</attribute>
+                <attribute name="string">Unit</attribute>
+            </xpath>
+            <xpath expr="//field[@name='lines']/tree/field[@name='qty']" position="after">
+                <field name="bn_packaging_id" optional="show"/>
+                <field name="bn_packaging_qty" optional="show"/>
+            </xpath>
+        </field>
+    </record>
 </odoo>
