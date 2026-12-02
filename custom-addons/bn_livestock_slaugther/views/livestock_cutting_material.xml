@@ -31,6 +31,12 @@
                 </header>
 
                 <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_split_moves" type="object" class="oe_stat_button" icon="fa-exchange"
+                                invisible="not split_move_count">
+                            <field name="split_move_count" widget="statinfo" string="Stock Moves"/>
+                        </button>
+                    </div>
                     <div class="oe_title">
                         <label for="product_id"/>
                         <h1><field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" class="oe_inline" required="1" /></h1>
@@ -41,6 +47,7 @@
                             <field name="code" />
                             <field name="quantity" />
                             <field name="price" />
+                            <field name="animal_value" invisible="not inventory_updated"/>
                         </group>
                         <group name="livestock_cutting_col_2">
                             <field name="cutting_location_id" options="{'no_create': True, 'no_edit': True}" readonly="inventory_updated or state == 'done'"/>
@@ -54,11 +61,14 @@
 
                     <notebook>
                         <page name="material_request" string="Split">
-                            <field name="livestock_cutting_material_line_ids" editable="bottom">
+                            <field name="livestock_cutting_material_line_ids" editable="bottom" readonly="inventory_updated">
                                 <tree>
                                     <field name="product_id" />
                                     <field name="quantity" />
                                     <field name="stock_uom_id" optional="show"/>
+                                    <field name="cost_share" sum="Total"/>
+                                    <field name="currency_id" column_invisible="1"/>
+                                    <field name="value" sum="Total" optional="show"/>
                                 </tree>
                             </field>
                         </page>

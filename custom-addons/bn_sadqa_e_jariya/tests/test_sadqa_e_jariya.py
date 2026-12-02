@@ -130,8 +130,10 @@ class TestSadqaEJariya(TransactionCase):
             application.with_user(self.auditor).write({'hod_remarks': 'no'})
         with self.assertRaises(AccessError):
             self.env['sadqa.jariya'].with_user(self.employee).search([])
-        with self.assertRaises(AccessError):
-            application.with_user(self.user).unlink()
+        # who creates an application deletes it while it is a Draft
+        draft = self.env['sadqa.jariya'].with_user(self.user).create({'donee_id': donee.id})
+        draft.with_user(self.user).unlink()
+        self.assertFalse(draft.exists())
         with self.assertRaises(AccessError):
             self.env['sadqa.jariya.area'].with_user(self.user).create({'name': 'X'})
         self.env['sadqa.jariya.area'].with_user(self.admin).create({'name': 'Admin Area'})

@@ -121,10 +121,7 @@ class LivestockCutting(models.Model):
             'location_dest_id': picking.location_dest_id.id,
         })
 
-        # Confirm and assign the picking
-        picking.action_confirm()
-        picking.action_assign()
-        picking.button_validate()
+        self.env['livestock.slaugther']._validate_livestock_picking(picking)
 
         self.is_picking = True
 

@@ -42,8 +42,10 @@ class TestLivestockAccess(TransactionCase):
         self.assertTrue(center.with_user(self.auditor).read(['state']))
         with self.assertRaises(AccessError):
             center.with_user(self.auditor).write({'state': 'draft'})
-        with self.assertRaises(AccessError):
-            center.with_user(self.user).unlink()
+        # who creates a document deletes it while it is in its first state
+        draft = self.env['distribution.center'].with_user(self.user).create({})
+        draft.with_user(self.user).unlink()
+        self.assertFalse(draft.exists())
         with self.assertRaises(AccessError):
             self.env['livestock.slaugther'].with_user(self.employee).search([])
         center.with_user(self.admin).unlink()

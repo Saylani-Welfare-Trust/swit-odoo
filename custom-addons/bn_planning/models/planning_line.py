@@ -454,19 +454,12 @@ class PlanningLine(models.Model):
         Line = self.sudo().with_context(planning_sync=True, active_test=False)
         model = records._name
         spec = SOURCES[model]
-        Deleted = self.env['bn.deleted.record'].sudo()
-        deleted = Deleted._deleted_ids(model) if model in self.env and records._bn_soft_delete_enabled() else set()
-        deleted_parents = set()
-        if spec['parent'] and self.env[spec['parent'][0]]._bn_soft_delete_enabled():
-            deleted_parents = Deleted._deleted_ids(spec['parent'][0])
         existing = Line.search([('source_model', '=', model), ('source_id', 'in', records.ids)])
         index = {(line.source_id, line.source_role): line for line in existing}
         programs = self._program_by_code()
         creates, touched = [], Line
         sources = self.env[model].sudo().with_context(active_test=False).browse(records.ids).exists()
         for rec in sources:
-            if rec.id in deleted or (spec['parent'] and rec[spec['parent'][1]].id in deleted_parents):
-                continue
             for vals in rec._planning_values():
                 vals = self._normalize_source_values(vals, programs)
                 role = vals.pop('source_role', 'main')

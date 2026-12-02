@@ -218,6 +218,33 @@ class LivestockSlaughter(models.Model):
                                     role=self.env['stock.location']._fields[role].string, record=self.name))
         return self.slaughter_location_id
 
+    @api.model
+    def _validate_livestock_picking(self, picking):
+        """Confirm and validate ``picking`` for its full quantities, and make
+        sure it is done: Odoo may answer with a wizard (immediate transfer,
+        backorder) instead, which would leave the stock untouched."""
+        picking.action_confirm()
+        picking.action_assign()
+        for move in picking.move_ids:
+            move.quantity = move.product_uom_qty
+        picking.move_ids.picked = True
+        picking.with_context(skip_backorder=True, skip_immediate=True, cancel_backorder=True).button_validate()
+        if picking.state != 'done':
+            raise UserError(_('Transfer %(picking)s could not be done (%(state)s): check the stock of %(products)s '
+                              'at %(location)s.', picking=picking.display_name, state=picking.state,
+                              products=', '.join(picking.move_ids.product_id.mapped('display_name')),
+                              location=picking.location_id.display_name))
+        return picking
+
+    def _bulk_source_location(self):
+        """Where Bulk Transfer takes the animal from: where Slaughtered put it;
+        for a line without that record (older data), its source location."""
+        self.ensure_one()
+        try:
+            return self._slaughtered_location()
+        except ValidationError:
+            return self._slaughter_source_location()
+
     def _slaughtered_location(self):
         """Where the animal is now: the destination of its Slaughtered transfer
         (records slaughtered before the per-warehouse locations included),
@@ -320,14 +347,7 @@ class LivestockSlaughter(models.Model):
             'location_dest_id': picking.location_dest_id.id,
         })
 
-        # Confirm and assign the picking
-        picking.action_confirm()
-        picking.action_assign()
-
-        # Set the done quantities and validate the picking
-        for move_line in picking.move_line_ids:
-            move_line.quantity = move_line.quantity_product_uom
-        picking.button_validate()
+        self._validate_livestock_picking(picking)
 
         self.confirm_hide = True
         self.state = 'slaughtered'

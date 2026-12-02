@@ -1,5 +1,6 @@
 from odoo import _, models, fields, api
 from odoo.exceptions import ValidationError
+from odoo.tools import float_compare
 
 
 state_selection = [
@@ -86,6 +87,26 @@ class LivestockCuttingMaterial(models.Model):
     state = fields.Selection(selection=state_selection, string="State", default='not_received')
     # each stock step is done once (Update Inventory, then Send to Goat & Meat)
     inventory_updated = fields.Boolean('Inventory Updated', readonly=True, copy=False)
+    # Update Inventory: the animal goes to Production at its value, the cut
+    # products come from there with that value shared out (Cost Share)
+    animal_value = fields.Monetary('Animal Value', currency_field='currency_id', readonly=True, copy=False,
+                                   help="The stock value of the animal, shared over the cut products.")
+    split_move_ids = fields.Many2many('stock.move', 'livestock_cutting_material_split_move_rel',
+                                      'material_id', 'move_id', string='Split Stock Moves', readonly=True, copy=False)
+    split_move_count = fields.Integer(compute='_compute_split_move_count')
+
+    @api.depends('split_move_ids')
+    def _compute_split_move_count(self):
+        for record in self:
+            record.split_move_count = len(record.split_move_ids)
+
+    def action_view_split_moves(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window', 'name': _('Stock Moves of %s', self.name or self.code),
+            'res_model': 'stock.move', 'view_mode': 'tree,form',
+            'domain': [('id', 'in', self.split_move_ids.ids)], 'context': {'create': False},
+        }
     materials_sent = fields.Boolean('Materials Sent', readonly=True, copy=False)
 
     start_time = fields.Datetime('Start Time')
@@ -142,6 +163,23 @@ class LivestockCuttingMaterial(models.Model):
                 material.write({'livestock_cutting_material_line_ids': lines})
             else:
                 material.livestock_cutting_material_line_ids = lines
+            material._default_cost_shares()
+
+    def _default_cost_shares(self):
+        """Cost Share of each cut product: its cost x quantity over all of
+        them (by quantity when no product has a cost); adds up to 100."""
+        for material in self:
+            lines = material.livestock_cutting_material_line_ids
+            if not lines:
+                continue
+            weights = [line.quantity * line.product_id.standard_price for line in lines]
+            if not sum(weights):
+                weights = [line.quantity for line in lines]
+            total = sum(weights) or len(lines)
+            shares = [round(100.0 * (weight or (0 if sum(weights) else 1)) / total, 2) for weight in weights]
+            shares[-1] = round(100.0 - sum(shares[:-1]), 2)
+            for line, share in zip(lines, shares):
+                line.cost_share = share
 
     @api.depends('start_time', 'end_time')
     def _compute_total_time(self):
@@ -165,7 +203,7 @@ class LivestockCuttingMaterial(models.Model):
                 if record.livestock_slaughter_id and record.livestock_slaughter_id.state == 'cutting':
                     record.livestock_slaughter_id.state = 'material_request'
 
-    def _stock_move(self, product, qty, source, destination):
+    def _stock_move(self, product, qty, source, destination, price_unit=None):
         """Move ``qty`` of ``product`` with a validated stock move (traceable and
         valued), refusing when the source location does not have it."""
         self.ensure_one()
@@ -187,6 +225,7 @@ class LivestockCuttingMaterial(models.Model):
             'location_id': source.id,
             'location_dest_id': destination.id,
             'company_id': self.env.company.id,
+            **({'price_unit': price_unit} if price_unit is not None else {}),
         })
         move._action_confirm()
         move._action_assign()
@@ -212,25 +251,57 @@ class LivestockCuttingMaterial(models.Model):
         return self._required_location('cutting_location_id')
 
     def action_update_inventory(self):
-        """The materials of the cutting enter the Cutting location (once)."""
+        """Split the animal (once): it leaves the Cutting location for
+        Production at its stock value; its cut products come from Production
+        into the Cutting location, valued at their Cost Share of that value."""
         for record in self:
             cutting_loc = record._cutting_location()
             if record.state != 'not_received':
-                raise ValidationError("Inventory can only be updated before the material is received.")
+                raise ValidationError(_("Inventory can only be updated before the material is received."))
             if record.inventory_updated:
-                raise ValidationError("The inventory of %s is already updated." % (record.name or record.code))
-            # the cut animal is used up: it leaves the Cutting location (its material
-            # request was made with the cutting, which put it there)
-            slaughter = record.livestock_slaughter_id
-            if slaughter and slaughter.cutting_material_id == record and record.product_id:
-                animal = record.product_id
-                record._stock_move(animal, record.quantity, cutting_loc,
-                                   animal.with_company(self.env.company).property_stock_inventory)
-            for material in record.livestock_cutting_material_line_ids:
-                product = material.product_id
-                record._stock_move(product, material.quantity,
-                                   product.with_company(self.env.company).property_stock_inventory, cutting_loc)
-            record.inventory_updated = True
+                raise ValidationError(_("The inventory of %s is already updated.") % (record.name or record.code))
+            lines = record.livestock_cutting_material_line_ids.filtered(lambda l: l.product_id and l.quantity > 0)
+            if not record.product_id or not lines:
+                raise ValidationError(_("%s needs its animal product and the cut products to split.")
+                                      % (record.name or record.code))
+            if any(line.cost_share < 0 for line in lines) or \
+                    float_compare(sum(lines.mapped('cost_share')), 100.0, precision_digits=2):
+                raise ValidationError(_("The Cost Shares of %(record)s add up to %(total)s%%: they must add up "
+                                        "to 100%%.", record=record.name or record.code,
+                                        total=round(sum(lines.mapped('cost_share')), 2)))
+            animal = record.product_id
+            production = animal.with_company(self.env.company).property_stock_production
+            out_move = record._stock_move(animal, record.quantity, cutting_loc, production)
+            value = record._move_value(out_move)
+            moves = out_move
+            currency = record.currency_id or self.env.company.currency_id
+            left = value
+            for index, line in enumerate(lines):
+                share = left if index == len(lines) - 1 else currency.round(value * line.cost_share / 100.0)
+                left -= share
+                move = record._stock_move(line.product_id, line.quantity, production, cutting_loc,
+                                          price_unit=share / line.quantity)
+                line.write({'value': share, 'stock_move_id': move.id})
+                moves |= move
+            record.write({'inventory_updated': True, 'animal_value': value,
+                          'split_move_ids': [(4, move.id) for move in moves]})
+            record.message_post(body=_('Split: %(animal)s (%(value)s) into %(count)s products.',
+                                       animal=animal.display_name, value=currency.format(value), count=len(lines)))
+            standard = lines.product_id.filtered(lambda p: p.cost_method == 'standard')
+            if standard:
+                # Odoo values a Standard Price product at its standard cost, not at its share
+                record.message_post(body=_(
+                    'These products are costed at Standard Price, so they entered stock at their standard cost, '
+                    'not at their share of the animal: %s. Use FIFO or Average Cost on their product category for '
+                    'the animal\'s value to follow them.', ', '.join(standard.mapped('display_name'))))
+
+    def _move_value(self, move):
+        """The stock value a done move took out (its valuation layers), else
+        its quantity at the product's cost."""
+        move = move.sudo()
+        if 'stock_valuation_layer_ids' in move._fields and move.stock_valuation_layer_ids:
+            return abs(sum(move.stock_valuation_layer_ids.mapped('value')))
+        return move.product_id.standard_price * move.quantity
 
     def action_send_to_goat_and_meat(self):
         """The materials go from the Cutting location to Meat (meat products) or Goat (once)."""

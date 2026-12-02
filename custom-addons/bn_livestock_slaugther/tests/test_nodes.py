@@ -2,8 +2,9 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, tagged
 
 
-@tagged('post_install', '-at_install')
-class TestLivestockNodes(TransactionCase):
+class LivestockCase(TransactionCase):
+    """Warehouses, locations by role, a goat with its BOM and a manager."""
+
     """Documents carry their Branch / Site; livestock uses the locations of its
     own warehouse, never the first location of a name."""
 
@@ -49,6 +50,10 @@ class TestLivestockNodes(TransactionCase):
                                   env.ref('bn_stock_location.stock_scope_unrestricted_group').id])]})
         env['hr.employee'].create({'name': 'ln manager', 'user_id': cls.manager.id,
                                    'analytic_account_id': cls.lahore.id})
+
+
+@tagged('post_install', '-at_install')
+class TestLivestockNodes(LivestockCase):
 
     # ------------------------------------------------------------------
     # Branch / Site of a document
@@ -177,8 +182,11 @@ class TestLivestockNodes(TransactionCase):
         self.assertEqual(record._slaughter_source_location(), self.wh_karachi.lot_stock_id)
         self.assertEqual(self.env['stock.quant']._get_available_quantity(self.product, cutting), 1,
                          "the Bulk Transfer brought it: Cutting moves no stock")
-        self.assertEqual(self.env['stock.quant']._get_available_quantity(self.product, self.wh_karachi.lot_stock_id, allow_negative=True), -2,
-                         "Slaughter and Bulk Transfer take from the source location")
+        Quant = self.env['stock.quant']
+        self.assertEqual(Quant._get_available_quantity(self.product, self.wh_karachi.lot_stock_id, allow_negative=True), -1,
+                         "Slaughter takes it from the source location (no stock set up here), once")
+        self.assertEqual(Quant._get_available_quantity(self.product, slaughtered, allow_negative=True), 0,
+                         "Bulk Transfer takes it from where Slaughtered put it")
         material = record.cutting_material_id
         self.assertEqual(material.cutting_location_id, cutting)
         self.assertEqual((material.meat_location_id, material.goat_location_id), (self.karachi_meat, self.karachi_goat))
@@ -193,6 +201,7 @@ class TestLivestockNodes(TransactionCase):
         })
         pen = self.env['stock.location'].create({'name': 'LN Pen', 'usage': 'internal', 'is_slaughter_location': True,
                                                  'location_id': self.wh_karachi.view_location_id.id})
+        self.env['stock.quant']._update_available_quantity(self.product, pen, 1)  # the animal is in the pen
         waiting = record._slaughter_source_location()
         self.assertEqual(waiting.warehouse_id, self.wh_karachi)
         # Order Transfer (Draft): the animal is brought to where it waits for slaughter
@@ -212,11 +221,16 @@ class TestLivestockNodes(TransactionCase):
             'livestock_slaughter_ids': [(6, 0, record.ids)], 'is_bulk': True,
             'dest_location_id': self.wh_lahore.lot_stock_id.id, 'truck_number': 'LN-1',
         }).with_user(self.manager).action_do_transfer()
-        self.assertEqual(record.transfer_picking_id.location_id, waiting, "sent from the source location")
+        self.assertEqual(record.transfer_picking_id.location_id, pen, "sent from where Slaughtered put it")
+        self.assertEqual(record.transfer_picking_id.state, 'done')
         self.assertEqual(record.source_location_id, self.wh_karachi.lot_stock_id, "the source location is kept")
         self.assertEqual((record.slaughter_location_id, record._slaughtered_location()), (pen, pen),
                          "slaughtered where the Order Transfer brought it")
-        self.assertEqual(self.env['stock.quant']._get_available_quantity(self.product, waiting, allow_negative=True), -1)
+        Quant = self.env['stock.quant']
+        self.assertEqual(Quant._get_available_quantity(self.product, waiting, allow_negative=True), 0,
+                         "nothing taken from where it no longer is")
+        self.assertEqual(Quant._get_available_quantity(self.product, pen, allow_negative=True), 0)
+        self.assertEqual(Quant._get_available_quantity(self.product, self.wh_lahore.lot_stock_id), 1)
         with self.assertRaises(ValidationError):
             record.with_user(self.manager).action_cutting()
 
