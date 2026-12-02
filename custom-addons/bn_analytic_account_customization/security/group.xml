@@ -24,14 +24,13 @@
     <record id="analytic_account_customization_manager_group" model="res.groups">
         <field name="name">Manager</field>
         <field name="category_id" ref="module_analytic_account_customization"/>
-        <field name="implied_ids" eval="[(6, 0, [ref('analytic_account_customization_user_group'), ref('bn_master_setup.master_setup_root_group')])]"/>
+        <field name="implied_ids" eval="[(6, 0, [ref('analytic_account_customization_user_group')])]"/>
         <field name="comment">Maintains Location Option and Sub Zone: create and edit entries.</field>
     </record>
 
     <record id="analytic_account_customization_audit_group" model="res.groups">
         <field name="name">Audit</field>
         <field name="category_id" ref="module_analytic_account_customization"/>
-        <field name="implied_ids" eval="[(6, 0, [ref('bn_master_setup.master_setup_root_group')])]"/>
         <field name="comment">Read-only oversight for reporting.</field>
     </record>
 
