@@ -58,6 +58,7 @@
                                 <tree>
                                     <field name="product_id" />
                                     <field name="quantity" />
+                                    <field name="stock_uom_id" optional="show"/>
                                 </tree>
                             </field>
                         </page>

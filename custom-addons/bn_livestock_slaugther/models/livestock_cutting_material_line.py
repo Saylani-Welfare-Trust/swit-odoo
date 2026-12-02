@@ -10,5 +10,6 @@ class LivestockCuttingMaterialLine(models.Model):
     livestock_slaughter_id = fields.Many2one('livestock.slaugther', string='Livestock Slaughter')
 
     product_id = fields.Many2one('product.product', string='Product')
+    stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 
     quantity = fields.Float('Quantity')

@@ -8,6 +8,7 @@ class DistributionCenterLine(models.Model):
 
     distribution_center_id = fields.Many2one('distribution.center', string="Distribution Center")
     product_id= fields.Many2one('product.product', string="Product")
+    stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 
     quantity = fields.Float('Quantity', default=1)
     

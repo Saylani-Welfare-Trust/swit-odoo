@@ -173,6 +173,7 @@
                                         readonly="parent.state == 'closed'"/>
                                     
                                     <field name="on_hand_qty"/>
+                                    <field name="stock_uom_id" optional="show"/>
                                     
                                     <field name="allowed_lot_ids" column_invisible="1"/>
                                     <field name="lot_ids"

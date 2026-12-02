@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Receipt: the bills made from it -->
+    <record id="view_picking_form_vendor_bills" model="ir.ui.view">
+        <field name="name">stock.picking.form.vendor.bills</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="stock.view_picking_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_view_vendor_bills" type="object" class="oe_stat_button"
+                        icon="fa-pencil-square-o" invisible="not vendor_bill_count">
+                    <field name="vendor_bill_count" widget="statinfo" string="Vendor Bills"/>
+                </button>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Receipts list: Billed column and filters -->
+    <record id="view_picking_tree_billed" model="ir.ui.view">
+        <field name="name">stock.picking.tree.billed</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="stock.vpicktree"/>
+        <field name="arch" type="xml">
+            <field name="state" position="before">
+                <field name="is_billed" optional="hide" widget="boolean"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="view_picking_search_billed" model="ir.ui.view">
+        <field name="name">stock.picking.search.billed</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="stock.view_picking_internal_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='available']" position="before">
+                <filter string="Receipts Not Billed" name="receipt_not_billed"
+                        domain="[('picking_type_code', '=', 'incoming'), ('state', '=', 'done'), ('purchase_id', '!=', False), ('is_billed', '=', False)]"/>
+                <filter string="Billed" name="receipt_billed" domain="[('is_billed', '=', True)]"/>
+                <separator/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Select receipts of a purchase order in the list > Action > Confirm to Bill -->
+    <record id="action_server_receipts_confirm_to_bill" model="ir.actions.server">
+        <field name="name">Confirm to Bill</field>
+        <field name="model_id" ref="stock.model_stock_picking"/>
+        <field name="binding_model_id" ref="stock.model_stock_picking"/>
+        <field name="binding_view_types">list</field>
+        <field name="state">code</field>
+        <field name="code">action = records.action_create_bill()</field>
+    </record>
+
+    <!-- Vendor bill: the receipts it was made from -->
+    <record id="view_move_form_receipts" model="ir.ui.view">
+        <field name="name">account.move.form.receipts</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_move_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_view_receipt_pickings" type="object" class="oe_stat_button"
+                        icon="fa-check-square-o" invisible="not receipt_picking_count">
+                    <field name="receipt_picking_count" widget="statinfo" string="Billed GRNs"/>
+                </button>
+            </xpath>
+        </field>
+    </record>
+</odoo>
