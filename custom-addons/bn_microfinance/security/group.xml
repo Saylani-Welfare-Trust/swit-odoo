@@ -32,14 +32,13 @@
     <record id="microfinance_manager_group" model="res.groups">
         <field name="name">Manager</field>
         <field name="category_id" ref="module_microfinance"/>
-        <field name="implied_ids" eval="[(6, 0, [ref('microfinance_user_group'), ref('bn_master_setup.master_setup_root_group')])]"/>
+        <field name="implied_ids" eval="[(6, 0, [ref('microfinance_user_group')])]"/>
         <field name="comment">User + the microfinance configuration (schemes, products, installments, security types) under Master Setup.</field>
     </record>
 
     <record id="microfinance_audit_group" model="res.groups">
         <field name="name">Audit</field>
         <field name="category_id" ref="module_microfinance"/>
-        <field name="implied_ids" eval="[(6, 0, [ref('bn_master_setup.master_setup_root_group')])]"/>
         <field name="comment">Read-only access to loans, installments, receipts and the configuration.</field>
     </record>
 
