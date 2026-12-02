@@ -74,6 +74,11 @@ class POSCheque(models.Model):
             rec.sudo()._bounce_medical_equipment()
         return res
 
+    def _check_can_settle(self):
+        super()._check_can_settle()
+        if self.filtered(lambda c: c.source_model == 'medical_equipment'):
+            raise UserError(_('Cannot cancel cheque for medical equipment. Please contact support.'))
+
     def action_cancel(self):
         if self.filtered(lambda c: c.source_model == 'medical_equipment'):
             raise UserError(_('Cannot cancel cheque for medical equipment. Please contact support.'))

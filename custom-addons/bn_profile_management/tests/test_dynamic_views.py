@@ -93,7 +93,13 @@ class TestDynamicProfileViews(TransactionCase):
             'name': 'Profile Manager Only', 'login': 'pm_manager_only',
             'groups_id': [(6, 0, [self.env.ref('base.group_user').id,
                                   self.env.ref('bn_profile_management.profile_management_manager_group').id])]})
-        visible = self.env['ir.ui.menu'].with_user(manager)._visible_menu_ids()
+        Menu = self.env['ir.ui.menu']
+        # Master Setup is given on its own (not implied by Manager)
+        self.assertNotIn(self.env.ref('bn_master_setup.master_setup_menu').id,
+                         Menu.with_user(manager)._visible_menu_ids())
+        manager.groups_id = [(4, self.env.ref('bn_master_setup.master_setup_root_group').id)]
+        Menu.clear_caches() if hasattr(Menu, 'clear_caches') else self.env.registry.clear_cache()
+        visible = Menu.with_user(manager)._visible_menu_ids()
         for xmlid in ('bn_master_setup.master_setup_menu', 'bn_profile_management.profile_management_config_menu',
                       'bn_profile_management.res_partner_category_menu_profile', 'bn_master_setup.area_menu'):
             self.assertIn(self.env.ref(xmlid).id, visible, xmlid)

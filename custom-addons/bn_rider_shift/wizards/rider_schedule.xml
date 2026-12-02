@@ -15,8 +15,8 @@
                             <field name="date" readonly="1" />
                             <field name="shop_name" readonly="1" />
                             <field name="lot_id" string="Box No." readonly="1" />
-                            <field name="sub_zone_id" string="Sub Zone" readonly="1" />
-                            <field name="contact_person" readonly="1" />
+                            <field name="sub_zone_id" optional="hide" string="Sub Zone" readonly="1" />
+                            <field name="contact_person" optional="hide" readonly="1" />
                             <field name="contact_number" readonly="1" />
                             <field name="remarks" />
 

@@ -225,6 +225,36 @@ class PurchaseRequisition(models.Model):
             raise ValidationError(_('RFQs cannot be created for this request in its current state.'))
         return super().action_create_multi_vendor_rfqs()
 
+    # ------------------------------------------------------------------
+    # Odoo's own steps, callable from any state by RPC: a Purchase Request
+    # would skip its approvals (Confirm, Procurement Manager, CXO, funds).
+    # Each is allowed only from the state its button shows in.
+    def _check_requisition_step(self, action, blanket_states, request_states):
+        for requisition in self:
+            allowed = blanket_states if requisition._is_blanket_order() else request_states
+            if requisition.state not in allowed:
+                raise ValidationError(_('%(action)s is not possible for %(name)s in its current state (%(state)s).',
+                                        action=action, name=requisition.display_name,
+                                        state=dict(self._fields['state']._description_selection(self.env)).get(
+                                            requisition.state, requisition.state)))
+
+    def action_in_progress(self):
+        # a Purchase Request is confirmed by its release, after the funds check
+        self._check_requisition_step(_('Confirm'), ('draft',), ('funds_check',))
+        return super().action_in_progress()
+
+    def action_open(self):
+        self._check_requisition_step(_('Validate'), ('in_progress', 'ongoing'), ('in_progress',))
+        return super().action_open()
+
+    def action_done(self):
+        self._check_requisition_step(_('Close'), ('in_progress', 'ongoing', 'open'), ('in_progress', 'open'))
+        return super().action_done()
+
+    def action_draft(self):
+        self._check_requisition_step(_('Reset to Draft'), ('cancel',), ('cancel',))
+        return super().action_draft()
+
     def action_procurement_approve(self):
         """Procurement Manager reviews and approves the draft PR directly - no HOD/Member
         approval step in this workflow. Moves the PR into its own 'Procurement Manager

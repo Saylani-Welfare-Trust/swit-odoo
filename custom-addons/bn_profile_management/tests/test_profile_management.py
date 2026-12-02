@@ -173,6 +173,14 @@ class TestProfileManagement(ProfileCase):
         model = self.env['res.partner'].with_user(self.clerk)
         call_kw(model, 'action_register', [[partner.id]], {})
         call_kw(model, 'action_change_request', [[partner.id]], {})
+        # the list Register asks for the fields the form requires (here: Image)
+        with self.assertRaises(ValidationError):
+            call_kw(model, 'action_bulk_register_donee', [[partner.id]], {})
+        partner.image_1920 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+        self.env['res.partner.category'].search([('is_profile_type', '=', True)]).write(
+            {'profile_form_field_ids': [(6, 0, self.env['ir.model.fields'].search(
+                [('model', '=', 'res.partner'), ('name', 'in', ('name', 'mobile', 'image_1920'))]).ids)]})
+        self.assertEqual(partner._profile_form_missing_fields(), [])
         call_kw(model, 'action_bulk_register_donee', [[partner.id]], {})
         self.assertEqual(partner.state, 'register')
         result = call_kw(model, 'web_search_read', [], {'domain': [('id', '=', partner.id)], 'specification': {'state': {}, 'age': {}}})

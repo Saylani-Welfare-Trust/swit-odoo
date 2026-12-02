@@ -115,9 +115,26 @@ class PurchaseOrder(models.Model):
         "Lock Confirmed Orders" setting: nothing on it can be edited any more
         unless a Purchase Administrator unlocks it."""
         pending = self.filtered(lambda order: order.state not in ('purchase', 'done'))
+        # Odoo's approve can be called on its own (RPC): the approvals that
+        # Confirm Order asks for are checked here too
+        for order in pending:
+            if order.state == 'cancel':
+                raise UserError(_('Purchase order %s is cancelled.') % order.display_name)
+            if not (order.cxo_approved and order.hod_approved):
+                raise UserError(_('Purchase order %s cannot be confirmed until it has both CXO approval '
+                                  'and HOD approval.') % order.display_name)
         res = super().button_approve(force=force)
         pending.filtered(lambda order: order.state == 'purchase').write({'state': 'done'})
         return res
+
+    def button_draft(self):
+        # Odoo's Set to Draft is offered on a cancelled order only
+        for order in self:
+            if order.state != 'cancel':
+                raise UserError(_('Only a cancelled purchase order can be set back to draft: %s.')
+                                % order.display_name)
+        return super().button_draft()
+
 
 class PurchaseOrderLine(models.Model):
     _inherit = 'purchase.order.line'

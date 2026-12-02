@@ -13,14 +13,14 @@
                 <field name="debit" sum="Total Debit"/>
                 <field name="credit" sum="Total Credit"/>
                 <field name="amount" optional="hide" sum="Net Total"/>
-                <field name="reference"/>
+                <field name="reference" optional="hide"/>
                 <field name="partner_id"/>
                 <field name="account_id"/>
                 <field name="state" widget="badge"/>
                 <field name="confidence_level" widget="badge"/>
                 <field name="match_score" optional="hide"/>
-                <field name="in_exception" widget="boolean_toggle"/>
-                <field name="follow_up_needed" widget="boolean_toggle"/>
+                <field name="in_exception" optional="hide" widget="boolean_toggle"/>
+                <field name="follow_up_needed" optional="hide" widget="boolean_toggle"/>
                 <field name="reconciled_by" optional="hide"/>
                 <field name="reconciled_date" optional="hide"/>
                 <field name="matched_move_line_name" string="Matched Line" optional="show"/>

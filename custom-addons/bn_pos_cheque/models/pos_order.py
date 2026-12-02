@@ -60,6 +60,92 @@ class POSOrder(models.Model):
 
         return res
 
+    # ---------- Cheque orders are given back only by their bounce ----------
+    # A cheque that bounces is settled at the POS ("Settle Order"): that return
+    # is its refund. A second, ordinary refund would give the money back twice,
+    # and a pending cheque has not paid anything yet. So, while its cheque is
+    # not cleared, an order paid by cheque is refunded only by settling it.
+    def _cheque_refund_block(self):
+        """Why this order cannot be refunded the ordinary way, or False."""
+        self.ensure_one()
+        cheque = self.sudo().pos_cheque_id
+        if not cheque or cheque.state == 'clear':
+            return False
+        if cheque.state == 'cancel':
+            return _('%(order)s was paid by cheque %(cheque)s, already given back (settled) after it bounced.',
+                     order=self.name, cheque=cheque.name)
+        if cheque.state == 'bounce':
+            return _('%(order)s was paid by cheque %(cheque)s, which bounced: it is given back with '
+                     '"Settle Order" in POS Cheques, not refunded.', order=self.name, cheque=cheque.name)
+        return _('%(order)s was paid by cheque %(cheque)s, not cleared yet: it cannot be refunded. If the '
+                 'cheque bounces, it is given back with "Settle Order" in POS Cheques.',
+                 order=self.name, cheque=cheque.name)
+
+    def _check_cheque_refund(self):
+        for order in self:
+            reason = order._cheque_refund_block()
+            if reason:
+                raise UserError(reason)
+
+    @api.model
+    def check_cheque_refund(self, order_ids):
+        """POS Refund button: the reason the selected order cannot be
+        refunded, or False."""
+        for order in self.browse(order_ids).exists():
+            reason = order._cheque_refund_block()
+            if reason:
+                return reason
+        return False
+
+    def _check_cheque_settle(self, return_reference=None):
+        """A "Settle Order" return gives back this bounced cheque order, once."""
+        self.ensure_one()
+        cheque = self.sudo().pos_cheque_id
+        if not cheque:
+            raise UserError(_('%s was not paid by cheque: there is nothing to settle.') % self.name)
+        cheque._check_can_settle()
+        domain = [('pos_cheque_order_id', '=', self.id), ('state', 'not in', ('draft', 'cancel'))]
+        if return_reference:
+            domain.append(('pos_reference', '!=', return_reference))
+        done = self.sudo().search(domain, limit=1)
+        if done:
+            raise UserError(_('Cheque %(cheque)s of %(order)s was already settled by %(return)s.',
+                              cheque=cheque.name, order=self.name, **{'return': done.name}))
+
+    @api.model
+    def check_cheque_settle(self, orderid):
+        """POS Cheques popup, before the return is built."""
+        order = self._get_pos_cheque_order(orderid)
+        try:
+            order._check_cheque_settle()
+        except UserError as error:
+            return error.args[0]
+        return False
+
+    @api.model
+    def _process_order(self, order, draft, existing_order):
+        data = order.get('data') or {}
+        settled = False
+        if not draft:
+            refunded_line_ids = [line[2].get('refunded_orderline_id') for line in data.get('lines') or []
+                                 if len(line) > 2 and isinstance(line[2], dict) and line[2].get('refunded_orderline_id')]
+            if refunded_line_ids:
+                self.env['pos.order.line'].sudo().browse(refunded_line_ids).order_id._check_cheque_refund()
+            if data.get('pos_cheque_order_id'):
+                settled = self.sudo().browse(data['pos_cheque_order_id']).exists()
+                if not settled:
+                    raise UserError(_('The cheque order this return settles does not exist anymore.'))
+                settled._check_cheque_settle(return_reference=data.get('name'))
+        order_id = super()._process_order(order, draft, existing_order)
+        if settled and settled.pos_cheque_id.state == 'bounce':
+            # the cheque is given back with the return, in the same save
+            settled.pos_cheque_id.sudo().action_cancel()
+        return order_id
+
+    def refund(self):
+        self._check_cheque_refund()
+        return super().refund()
+
     def _prepare_pos_cheque_vals(self, ui_order, vals):
         """Hook: program modules (bn_welfare, bn_medical_equipment ...) link
         the cheque to their record from ui_order['extra_data']."""
@@ -142,7 +228,8 @@ class POSOrder(models.Model):
         cheque is given back to the donor."""
         try:
             order = self._get_pos_cheque_order(orderid)
-            order.pos_cheque_id.action_cancel()
+            if order.pos_cheque_id.state != 'cancel':   # settled already when the return was saved
+                order.pos_cheque_id.action_cancel()
         except (UserError, AccessError) as e:
             return {"status": "error", "body": str(e)}
         return {"status": "success", "body": _("Cheque Status has been updated successfully.")}

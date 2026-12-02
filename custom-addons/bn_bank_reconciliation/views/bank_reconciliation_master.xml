@@ -97,8 +97,8 @@
                                     <field name="match_score" optional="hide"/>
                                     <field name="matched_move_line_id" optional="hide"/>
                                     <field name="matched_move_id" optional="show"/>
-                                    <field name="matched_move_line_name" string="Matched Line" optional="show"/>
-                                    <field name="matched_move_ref" string="Entry Ref" optional="show"/>
+                                    <field name="matched_move_line_name" string="Matched Line" optional="hide"/>
+                                    <field name="matched_move_ref" string="Entry Ref" optional="hide"/>
                                     <field name="matched_by_manual" widget="boolean_toggle" optional="hide"/>
 
                                     <!-- In the transactions tree view, add this button -->
@@ -143,8 +143,8 @@
                                     <field name="match_score" optional="hide"/>
                                     <field name="matched_move_line_id" optional="hide"/>
                                     <field name="matched_move_id" optional="show"/>
-                                    <field name="matched_move_line_name" string="Matched Line" optional="show"/>
-                                    <field name="matched_move_ref" string="Entry Ref" optional="show"/>
+                                    <field name="matched_move_line_name" string="Matched Line" optional="hide"/>
+                                    <field name="matched_move_ref" string="Entry Ref" optional="hide"/>
                                     <button name="action_accept_match" type="object"
                                             string="Accept &amp; Reconcile" icon="fa-check"
                                             class="btn-success"
@@ -184,9 +184,9 @@
                                     <field name="match_score" optional="hide"/>
                                     <field name="matched_move_line_id" optional="hide"/>
                                     <field name="matched_move_id" optional="show"/>
-                                    <field name="matched_move_line_name" string="Matched Line" optional="show"/>
-                                    <field name="matched_move_ref" string="Entry Ref" optional="show"/>
-                                    <field name="reconciled_by" optional="show"/>
+                                    <field name="matched_move_line_name" string="Matched Line" optional="hide"/>
+                                    <field name="matched_move_ref" string="Entry Ref" optional="hide"/>
+                                    <field name="reconciled_by" optional="hide"/>
                                     <field name="reconciled_date" optional="hide"/>
                                     <button name="action_accept_match" type="object"
                                             string="Accept &amp; Reconcile" icon="fa-check"
