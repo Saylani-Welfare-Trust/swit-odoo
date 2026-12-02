@@ -125,6 +125,16 @@ class PlanningLine(models.Model):
     transferred = fields.Boolean(compute='_compute_transferred', store=True)
     on_hand_qty = fields.Float('On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
                                help="On hand in the line's warehouse.")
+    covered_qty = fields.Float(
+        'Covered', compute='_compute_stock_cover', digits='Product Unit of Measure',
+        help="What the free stock of the line's warehouse covers, shared out over the planned goods lines "
+             "of the product by date (earliest first).")
+    short_qty = fields.Float('Short', compute='_compute_stock_cover', digits='Product Unit of Measure',
+                             help='Quantity not covered by the free stock of its warehouse.')
+    supply_picking_ids = fields.Many2many(
+        'stock.picking', 'planning_line_supply_picking_rel', 'line_id', 'picking_id',
+        string='Supply Transfers', readonly=True, copy=False,
+        help='Transfers from other warehouses with spare stock, made by the shortfall wizard.')
     is_overdue = fields.Boolean('Overdue', compute='_compute_is_overdue', search='_search_is_overdue')
 
     _sql_constraints = [
@@ -222,6 +232,36 @@ class PlanningLine(models.Model):
             location = line.warehouse_id.lot_stock_id
             line.on_hand_qty = (line.product_id.with_context(location=location.id).qty_available
                                 if line.product_id and location else 0.0)
+
+    def _open_supply_pickings(self):
+        return self.sudo().supply_picking_ids.filtered(lambda p: p.state != 'cancel')
+
+    @api.depends('product_id', 'warehouse_id', 'quantity', 'date', 'status', 'kind')
+    def _compute_stock_cover(self):
+        """The free stock of a warehouse covers its planned goods lines of a
+        product by date, so two lines never count the same stock."""
+        for line in self:
+            # without stock figures (consumables, no warehouse): all of it is short
+            planned_goods = line.kind == 'goods' and line.status == 'planned' and line.product_id
+            line.covered_qty = 0.0
+            line.short_qty = line.quantity if planned_goods else 0.0
+        goods = self.filtered(lambda l: l.kind == 'goods' and l.status == 'planned' and l.product_id
+                              and l.warehouse_id.lot_stock_id and l.product_id.type == 'product')
+        for (product, warehouse) in {(l.product_id, l.warehouse_id) for l in goods}:
+            free = max(product.sudo().with_context(location=warehouse.sudo().lot_stock_id.id).free_qty, 0.0)
+            siblings = self.sudo().search([
+                ('product_id', '=', product.id), ('warehouse_id', '=', warehouse.id),
+                ('kind', '=', 'goods'), ('status', '=', 'planned')], order='date, id')
+            mine = goods.filtered(lambda l: l.product_id == product and l.warehouse_id == warehouse)
+            # the lines being computed in their current (maybe unsaved) values
+            ordered = [mine.filtered(lambda l: l._origin == sibling)[:1] or sibling for sibling in siblings]
+            ordered += [line for line in mine if not line._origin]
+            for record in ordered:
+                covered = min(max(record.quantity, 0.0), free)
+                free -= covered
+                if record in mine:
+                    record.covered_qty = covered
+                    record.short_qty = record.quantity - covered
 
     def _compute_is_overdue(self):
         today = fields.Date.context_today(self)

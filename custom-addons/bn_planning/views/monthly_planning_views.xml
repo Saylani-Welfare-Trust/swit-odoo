@@ -161,6 +161,8 @@
                                     <field name="on_hand_qty" optional="show"/>
                                     <field name="quantity"/>
                                     <field name="uom_id" optional="show"/>
+                                    <field name="covered_qty" optional="show"/>
+                                    <field name="short_qty" optional="show" decoration-danger="short_qty &gt; 0"/>
                                     <field name="amount" sum="Total" readonly="1" force_save="1"/>
                                     <field name="location_id" optional="hide" options="{'no_create': True}"/>
                                     <field name="description" optional="hide"/>
