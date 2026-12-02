@@ -22,13 +22,12 @@
         <field name="name">Manager</field>
         <field name="category_id" ref="module_profile_management"/>
         <field name="comment">Everything User can do, plus configuring profile types: Area, and which fields/pages each tag shows (Master Setup > Profile Management).</field>
-        <field name="implied_ids" eval="[(6, 0, [ref('profile_management_user_group'), ref('bn_master_setup.master_setup_root_group')])]"/>
+        <field name="implied_ids" eval="[(6, 0, [ref('profile_management_user_group')])]"/>
     </record>
 
     <record id="profile_management_audit_group" model="res.groups">
         <field name="name">Audit</field>
         <field name="category_id" ref="module_profile_management"/>
-        <field name="implied_ids" eval="[(6, 0, [ref('bn_master_setup.master_setup_root_group')])]"/>
         <field name="comment">Read-only oversight of contacts and profile-type configuration (Master Setup > Profile Management), for reporting. No create, write or delete anywhere.</field>
     </record>
 
