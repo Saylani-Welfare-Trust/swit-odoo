@@ -23,26 +23,18 @@ class StockPicking(models.Model):
                 lambda picking: not picking.material_request_id)
             pickings.material_request_id = request
 
-    def button_validate(self):
-        res = super().button_validate()
+    def _action_done(self):
+        # every road to done (Validate, the backorder wizard, immediate transfer)
+        res = super()._action_done()
         self._update_material_request_on_validation()
         return res
 
     def _update_material_request_on_validation(self):
-        """After a delivery is validated, mark the linked Material Request
-        as done once all its related pickings (main + shortage) are done."""
+        """After a transfer is validated, its Material Request is done once all
+        its transfers are done and nothing of it is left to transfer (what was
+        short at approval is transferred with "Transfer Remaining")."""
         # sudo: the warehouse user validating the picking is usually not the
         # requester, so the Material Request record rule would hide the request.
-        MaterialRequest = self.env['material.request'].sudo()
-
-        related_mrs = MaterialRequest.search([
-            ('state', '=', 'pending'),
-            '|',
-            ('picking_id', 'in', self.ids),
-            ('shortage_picking_id', 'in', self.ids),
-        ])
-
-        for mr in related_mrs:
-            pickings = (mr.picking_id | mr.shortage_picking_id).filtered(lambda p: p)
-            if pickings and all(p.state == 'done' for p in pickings):
-                mr.state = 'done'
+        requests = self.sudo().material_request_id | self.env['material.request'].sudo().search(
+            [('state', '=', 'pending'), ('shortage_picking_id', 'in', self.ids)])
+        requests._check_delivered()

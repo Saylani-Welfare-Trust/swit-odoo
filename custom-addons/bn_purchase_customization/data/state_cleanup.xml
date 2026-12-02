@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <function model="purchase.requisition" name="_move_from_removed_states"/>
+    <!-- Blanket Order marked on Odoo's type; a Purchase Request type made if missing -->
+    <function model="purchase.requisition.type" name="_setup_agreement_types"/>
 </odoo>

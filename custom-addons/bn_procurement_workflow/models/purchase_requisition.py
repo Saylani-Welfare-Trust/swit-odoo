@@ -73,15 +73,6 @@ class PurchaseRequisition(models.Model):
     selected_rfq_hod_approved_by = fields.Many2one(
         related='selected_rfq_id.hod_approved_by', string='HOD Approved By')
 
-    # The Purchase Order may cover only part of what the Material Request asks
-    # for (fewer products, or a lower quantity), which leaves the request
-    # closed with something that was never ordered. The RFQs may also have
-    # been sent out for less than the Material Request asks for.
-    has_pending_rfq_products = fields.Boolean(
-        compute='_compute_has_pending_rfq_products',
-        help='Whether the Material Request asks for products or quantities that '
-             'are not on an RFQ yet, and no more recent Purchase Request has been '
-             'created for them.')
     # Lines (or part of their quantity) not yet sent out on an RFQ: more RFQs
     # are created for them on this same requisition, until it is closed.
     has_lines_to_rfq = fields.Boolean(
@@ -222,6 +213,9 @@ class PurchaseRequisition(models.Model):
         products not on an RFQ yet, from RFQ Sent on ("Create RFQs for Remaining
         Products" shows in the same states)."""
         self.ensure_one()
+        if self._is_blanket_order():
+            # Odoo's New Quotation, not the vendor selection
+            return False
         return self.state == 'procurement_approval' or (
             self.state in REMAINING_RFQ_STATES and self.has_lines_to_rfq)
 
@@ -235,6 +229,7 @@ class PurchaseRequisition(models.Model):
         """Procurement Manager reviews and approves the draft PR directly - no HOD/Member
         approval step in this workflow. Moves the PR into its own 'Procurement Manager
         Approval' state, which unlocks RFQ creation."""
+        self._check_not_blanket_order(_('Procurement Approve'))
         self.ensure_one()
         # Confirm (a request entered by hand), or Draft (a request created for
         # the remaining products of a Material Request)
@@ -269,6 +264,7 @@ class PurchaseRequisition(models.Model):
 
     def action_procurement_defer(self, reason):
         """Procurement Manager defers the PR instead of approving it."""
+        self._check_not_blanket_order(_('Defer'))
         self.ensure_one()
         if self.state not in ('draft', 'confirm'):
             raise ValidationError(_('Only a request waiting for Procurement Manager approval can be deferred.'))
@@ -281,27 +277,13 @@ class PurchaseRequisition(models.Model):
 
     def action_procurement_resume(self):
         """Resume a deferred PR back to Confirm for Procurement Manager review."""
+        self._check_not_blanket_order(_('Resume from Hold'))
         self.ensure_one()
         if self.state != 'deferred':
             raise ValidationError(_('This request is not Deferred.'))
         if not self.env.user.has_group('bn_procurement_workflow.group_procurement_manager'):
             raise ValidationError(_('Only a Procurement Manager can resume this request.'))
         self.state = 'confirm'
-
-    @api.depends('material_request_id', 'state', 'purchase_ids.state',
-                 'purchase_ids.order_line.product_id', 'purchase_ids.order_line.product_qty',
-                 'line_ids.product_id', 'line_ids.product_qty')
-    def _compute_has_pending_rfq_products(self):
-        """The RFQs of the Material Request are matched against it, product by
-        product and quantity by quantity: any difference is pending, and once
-        every product and quantity is on an RFQ nothing is. Only the latest
-        requisition of a Material Request offers to act on it, so the same
-        remainder is never requested twice."""
-        for requisition in self:
-            requisition.has_pending_rfq_products = bool(
-                requisition.material_request_id
-                and not requisition._has_newer_request()
-                and requisition._get_request_shortfall())
 
     @api.depends('line_ids.is_locked')
     def _compute_has_lines_to_rfq(self):
@@ -330,7 +312,7 @@ class PurchaseRequisition(models.Model):
         closed. Not those of a blanket order, which don't compete."""
         self.ensure_one()
         if self.state == 'done':
-            return not (self.type_id.quantity_copy == 'none' and self.vendor_id)
+            return not (self._is_blanket_order() and self.vendor_id)
         return self.state in ('procurement_approval', 'rfq_sent') or bool(
             self.selected_rfq_id and self.state != 'cancel')
 

@@ -96,5 +96,5 @@ class TestClosedRequestSelection(TransactionCase):
         blanket.write({
             'vendor_id': self.vendor_a.id,
             'type_id': self.env['purchase.requisition.type'].create({
-                'name': 'Blanket', 'quantity_copy': 'none'}).id})
+                'name': 'Blanket', 'quantity_copy': 'none', 'is_blanket_order': True}).id})
         self.assertFalse(blanket._is_selecting_rfqs())

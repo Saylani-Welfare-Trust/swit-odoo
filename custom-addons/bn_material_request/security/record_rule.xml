@@ -29,6 +29,19 @@
         <field name="domain_force">[(1, '=', 1)]</field>
         <field name="groups" eval="[(4, ref('bn_material_request.menu_group_material_request_coo'))]"/>
     </record>
+    <!-- Purchasers select the requests with a shortage on their Purchase Requests:
+         they read every request of their Branches / Sites (the Branch / Site rule
+         still applies), and write none through this rule. -->
+    <record id="material_request_rule_purchase_read" model="ir.rule">
+        <field name="name">Material Request: Purchase users read</field>
+        <field name="model_id" ref="bn_material_request.model_material_request"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('purchase.group_purchase_user'))]"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
     <!-- Audit reads, Administrator manages every request -->
     <record id="material_request_rule_audit" model="ir.rule">
         <field name="name">Material Request: Audit sees all</field>
