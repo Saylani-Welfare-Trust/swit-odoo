@@ -203,3 +203,59 @@ class TestMaterialRequestShortage(TransactionCase):
         request = self._approved()
         self.assertNotEqual(request.user_id, purchaser)
         self.assertEqual(request.with_user(purchaser).read(['name'])[0]['name'], request.name)
+
+
+@tagged('post_install', '-at_install')
+class TestMaterialRequestUnits(TransactionCase):
+    """A line is asked in any unit of its product's category (Dozen of a
+    product kept in Units): stock, shortage, transfer, price and the Purchase
+    Request follow that unit."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.warehouse = cls.env['stock.warehouse'].search([('company_id', '=', cls.env.company.id)], limit=1)
+        cls.source = cls.warehouse.lot_stock_id
+        cls.dest = cls.env['stock.location'].create({
+            'name': 'MR Unit Store', 'usage': 'internal', 'location_id': cls.warehouse.view_location_id.id})
+        cls.units = cls.env.ref('uom.product_uom_unit')
+        cls.dozen = cls.env.ref('uom.product_uom_dozen')
+        cls.syrup = cls.env['product.product'].create({
+            'name': 'MR Unit Syrup', 'detailed_type': 'product', 'uom_id': cls.units.id, 'uom_po_id': cls.units.id,
+            'lst_price': 10})
+        cls.env['stock.quant']._update_available_quantity(cls.syrup, cls.source, 18)
+
+    def _request(self, quantity, uom):
+        return self.env['material.request'].create({
+            'request_type': 'internal', 'source_location_id': self.source.id, 'dest_location_id': self.dest.id,
+            'line_ids': [(0, 0, {'product_id': self.syrup.id, 'quantity': quantity, 'product_uom_id': uom.id})],
+        })
+
+    def test_default_unit_is_the_products(self):
+        request = self.env['material.request'].create({
+            'request_type': 'internal', 'source_location_id': self.source.id, 'dest_location_id': self.dest.id,
+            'line_ids': [(0, 0, {'product_id': self.syrup.id, 'quantity': 5})]})
+        self.assertEqual(request.line_ids.product_uom_id, self.units)
+        self.assertEqual(request.line_ids.unit_price, 10)
+
+    def test_line_in_dozens(self):
+        request = self._request(2, self.dozen)          # 24 units asked, 18 there
+        line = request.line_ids
+        self.assertEqual(line.unit_price, 120, 'a dozen costs 12 units')
+        self.assertEqual(line.subtotal, 240)
+        self.assertEqual(line.on_hand_qty, 1.5, 'shown in dozens')
+        self.assertEqual(line.live_shortage_qty, 0.5)
+        request._approve_request()
+        move = request.picking_ids.move_ids
+        self.assertEqual((move.product_uom, move.product_uom_qty), (self.dozen, 1.5))
+        self.assertEqual(move.product_qty, 18, 'stock moves 18 units')
+        self.assertEqual(line.shortage_qty, 0.5)
+        self.assertEqual(line.transferred_qty, 1.5)
+        self.assertEqual(line.remaining_qty, 0.5)
+        # the Purchase Request buys the shortage in the same unit
+        vals = self.env['purchase.requisition']._material_request_line_vals(line)
+        self.assertEqual((vals[0]['product_uom_id'], vals[0]['product_qty']), (self.dozen.id, 0.5))
+
+    def test_unit_of_another_category_refused(self):
+        with self.assertRaises(ValidationError):
+            self._request(1, self.env.ref('uom.product_uom_kgm'))

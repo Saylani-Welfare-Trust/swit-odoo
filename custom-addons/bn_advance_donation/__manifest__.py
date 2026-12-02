@@ -1,6 +1,6 @@
 {
     'name': 'Advance Donation',
-    'version': '17.0.1.4.19',
+    'version': '17.0.1.4.20',
     'description': "",
     'author': 'Muhammad Abdullah',
     'website': 'http://bytesnode.com',
@@ -17,9 +17,7 @@
     ],
     'data': [
         'security/groups.xml',
-        'security/ir.model.access.csv', 'security/analytic_scope_rule.xml',
-        'security/record_rule.xml',
-
+        'security/ir.model.access.csv',
         'data/sequences.xml',
         'data/sync_pos_donation_receipts_action.xml',
 

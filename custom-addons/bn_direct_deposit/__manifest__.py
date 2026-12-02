@@ -1,6 +1,6 @@
 {
     'name': 'Direct Deposit',
-    'version': '17.0.1.2.17',
+    'version': '17.0.1.2.18',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -14,8 +14,7 @@
     ],
     'data': [
         'security/group.xml',
-        'security/ir.model.access.csv', 'security/analytic_scope_rule.xml',
-        
+        'security/ir.model.access.csv',        
         'data/server_action.xml',
         'data/sequence.xml',
         

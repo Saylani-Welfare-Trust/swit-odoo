@@ -49,7 +49,8 @@ class CityAccessMixin(models.AbstractModel):
         if self._is_city_restricted():
             cities = self._user_city_ids()
         else:
-            cities = self.env['account.analytic.account'].search([('location_option_id.name', '=', 'City')])
+            # every City of the Location tree (with or without a Location Option)
+            cities = self.env['account.analytic.account'].search([('city_id', '!=', False)]).city_id
         for rec in self:
             rec.allowed_city_ids = cities
 

@@ -212,6 +212,17 @@ class DonationBoxRequest(models.Model):
             request._do_request_approval()
         return True
 
+    def _registration_city(self):
+        """City the boxes of this request are installed in: the City of its
+        Branch / Site (from its warehouse); without one, the requester's City
+        when they have a single one."""
+        self.ensure_one()
+        city = self.sudo().node_id.city_id
+        if not city:
+            cities = self.env['donation.box.registration.installation']._user_city_ids_of(self.create_uid)
+            city = cities if len(cities) == 1 else cities.browse()
+        return city
+
     def _do_request_approval(self):
         self.ensure_one()
         lines = self.donation_box_request_line_ids
@@ -227,8 +238,8 @@ class DonationBoxRequest(models.Model):
         # 3. One registration (+ key, through the hook of bn_key_management) per box.
         for line in lines:
             registration = self.env['donation.box.registration.installation'].create({
-                # the city of the requester: their own city users install the box
-                'city_id': self.env['donation.box.registration.installation']._user_city_ids_of(self.create_uid)[:1].id,
+                # the City of the request's Branch / Site (its warehouse)
+                'city_id': self._registration_city().id,
                 'donation_box_request_id': self.id,
                 'lot_id': line.lot_id.id,
                 'lock_no': line.lock_no,

@@ -410,7 +410,8 @@ class MemberApproval(models.Model):
         free = self._source_quantities()
         quantities = {}
         for line in self.line_ids:
-            available = min(line.quantity, free[line.product_id])
+            # free is in the product's unit, the line in its own
+            available = min(line.quantity, line._to_line_uom(free[line.product_id]))
             quantities[line] = available
             line.shortage_qty = line.quantity - available
         picking = self._create_transfer_for(quantities, self.name)
@@ -432,7 +433,7 @@ class MemberApproval(models.Model):
         if self.state != 'pending':
             raise ValidationError(_('Only a request waiting for delivery can transfer its remaining products.'))
         free = self._source_quantities()
-        quantities = {line: min(line.remaining_qty, free[line.product_id])
+        quantities = {line: min(line.remaining_qty, line._to_line_uom(free[line.product_id]))
                       for line in self.line_ids if line.remaining_qty > 0}
         if not any(quantity > 0 for quantity in quantities.values()):
             raise ValidationError(_('The remaining products are still not available at %s.',

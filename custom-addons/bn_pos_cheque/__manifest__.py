@@ -1,6 +1,6 @@
 {
     'name': 'POS Cheque',
-    'version': '17.0.1.5.4',
+    'version': '17.0.1.5.5',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -14,8 +14,7 @@
     ],
     'data': [
         'security/group.xml',
-        'security/ir.model.access.csv', 'security/analytic_scope_rule.xml',
-        
+        'security/ir.model.access.csv',        
         'reports/pos_order_receipt.xml',
         'reports/donation_note.xml',
         

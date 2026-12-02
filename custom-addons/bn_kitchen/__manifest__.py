@@ -1,6 +1,6 @@
 {
     'name': 'Kitchen',
-    'version': '17.0.1.5.5',
+    'version': '17.0.1.5.6',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -13,7 +13,6 @@
     'data': [
         'security/groups.xml',
         'security/ir.model.access.csv',
-        'security/stock_scope_rule.xml',
         
         'data/sequence.xml',
         

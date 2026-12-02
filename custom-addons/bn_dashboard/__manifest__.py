@@ -1,6 +1,6 @@
 {
     'name': 'Dashboard',
-    'version': '17.0.1.1.4',
+    'version': '17.0.1.1.5',
     'category': 'Accounting/BytesNode',
     'author': 'Abdul Hai',
     'website': 'https://bytesnode.com/',
@@ -12,8 +12,7 @@
                 'bn_donation_in_kind', 'bn_rider_shift', 'bn_journal_transfer', 'bn_import_donation', 'bn_livestock_slaugther', 'bn_shariah_law'],
     'data': [
         'security/dashboard_security.xml',
-        'security/ir.model.access.csv', 'security/analytic_scope_rule.xml',
-        'security/record_rule.xml',
+        'security/ir.model.access.csv',        'security/record_rule.xml',
         'views/treasury_dashboard_views.xml',
         'security/pos_dd_report_rules.xml',
         'views/donation_box_dashboard_views.xml',
