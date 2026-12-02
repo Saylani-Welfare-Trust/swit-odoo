@@ -16,12 +16,12 @@
                     <tree>
                         <field name="currency_id" column_invisible="True"/>
                         <field name="name" decoration-bf="1"/>
-                        <field name="session_id" readonly="state != 'draft'"/>
+                        <field name="session_id" optional="hide" readonly="state != 'draft'"/>
                         <field name="date_order"/>
-                        <field name="config_id"/>
+                        <field name="config_id" optional="hide"/>
                         <field name="pos_reference"/>
                         <field name="tracking_number" optional="hide"/>
-                        <field name="partner_id"/>
+                        <field name="partner_id" optional="hide"/>
                         <field string="Cashier" name="user_id" widget="many2one_avatar_user" readonly="state in ['done', 'invoiced']"/>
                         <field name="amount_total" sum="Amount total" widget="monetary" decoration-bf="1"/>
                         <field name="state" widget="badge" decoration-info="state == 'draft'" decoration-success="state not in ('draft','cancel')"/>

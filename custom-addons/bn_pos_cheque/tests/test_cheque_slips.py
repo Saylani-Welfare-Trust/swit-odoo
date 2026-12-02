@@ -50,3 +50,5 @@ class TestChequeDepositLines(PosSessionCase):
         self.assertEqual(sum(s[1] for s in slips[self.bank]), 11500)
         self.session._set_cheque_deposit_bank(payload)
         self.assertEqual(self.cheques.bank_id, self.deposit_bank, 'each cheque is deposited to the bank of its line')
+        # the bank the cheque is drawn on (written on it) is a different bank: closing never changes it
+        self.assertEqual(sorted(self.cheques.mapped('bank_name')), ['HBL', 'MCB'])

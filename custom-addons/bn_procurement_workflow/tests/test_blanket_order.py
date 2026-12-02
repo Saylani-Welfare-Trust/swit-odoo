@@ -99,3 +99,36 @@ class TestBlanketOrder(TransactionCase):
         self.assertEqual(closed.type_id, self.request_type)
         self.assertEqual(closed.state, 'done')
         self.assertEqual(prepared.type_id, self.blanket_type)
+
+    def test_odoo_steps_follow_the_state(self):
+        """Odoo's own Confirm / Validate / Close / Reset to Draft cannot skip
+        the Purchase Request approvals (e.g. called by RPC on a Draft)."""
+        request = self.env['purchase.requisition'].create({
+            'line_ids': [(0, 0, {'product_id': self.rice.id, 'product_qty': 5})]})
+        for action in (request.action_in_progress, request.action_open, request.action_done, request.action_draft):
+            with self.assertRaises(ValidationError):
+                action()
+        self.assertEqual(request.state, 'draft')
+        request.sudo().action_confirm()
+        with self.assertRaises(ValidationError):
+            request.action_in_progress()       # Confirm -> Confirmed skips the gates
+        # the release, after the funds check, confirms it; the PO closes it
+        request.state = 'funds_check'
+        request.action_in_progress()
+        self.assertEqual(request.state, 'in_progress')
+        request.action_done()
+        self.assertEqual(request.state, 'done')
+        with self.assertRaises(ValidationError):
+            request.action_draft()
+        request.action_cancel()
+        request.action_draft()
+        self.assertEqual(request.state, 'draft')
+        # a Blanket Order: Odoo's flow, in order
+        blanket = self._blanket()
+        with self.assertRaises(ValidationError):
+            blanket.action_done()
+        blanket.action_confirm()
+        with self.assertRaises(ValidationError):
+            blanket.action_draft()
+        blanket.action_done()
+        self.assertEqual(blanket.state, 'done')

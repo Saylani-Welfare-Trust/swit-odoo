@@ -1,6 +1,6 @@
 {
     'name': 'Delete in First State',
-    'version': '17.0.2.0.0',
+    'version': '17.0.2.0.1',
     'category': 'BytesNode/Delete in First State',
     'summary': 'Documents of the BytesNode modules are deleted only in their first state (Draft)',
     'description': """

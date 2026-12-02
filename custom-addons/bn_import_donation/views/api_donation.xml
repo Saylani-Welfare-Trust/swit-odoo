@@ -9,13 +9,13 @@
                 <field name="dn_number"/>
                 <field name="import_id" column_invisible="1"/>
                 <field name="name"/>
-                <field name="phone"/>
-                <field name="email"/>
-                <field name="cnic"/>
+                <field name="phone" optional="hide"/>
+                <field name="email" optional="hide"/>
+                <field name="cnic" optional="hide"/>
                 <field name="country"/>
-                <field name="website"/>
+                <field name="website" optional="hide"/>
                 <field name="ip_address" column_invisible="1"/>
-                <field name="currency"/>
+                <field name="currency" optional="hide"/>
                 <field name="total_amount"/>
                 <field name="total_amount_local"/>
                 <field name="partner_creation_status" widget="badge" 
@@ -179,15 +179,15 @@
                         <page string="Donation Item" name="donation_item">
                             <field name="donation_item_ids" string="Donation Item">
                                 <tree string="Donation Item">
-                                    <field name="donation_type"/>
-                                    <field name="donation_no"/>
+                                    <field name="donation_type" optional="hide"/>
+                                    <field name="donation_no" optional="hide"/>
                                     <field name="type"/>
                                     <field name="item"/>
-                                    <field name="is_priced_item"/>
+                                    <field name="is_priced_item" optional="hide"/>
                                     <field name="qty"/>
                                     <field name="price"/>
                                     <field name="total"/>
-                                    <field name="price_id"/>
+                                    <field name="price_id" optional="hide"/>
                                     <field name="api_donation_id" column_invisible="True"/>
                                 </tree>
                             </field>
@@ -197,16 +197,16 @@
                                 <tree>
                                     <field name="day" readonly="1" />
                                     <field name="hissa_name" />
-                                    <field name="donation_type"/>
-                                    <field name="donation_no"/>
-                                    <field name="type"/>
+                                    <field name="donation_type" optional="hide"/>
+                                    <field name="donation_no" optional="hide"/>
+                                    <field name="type" optional="hide"/>
                                     <field name="item"/>
-                                    <field name="is_priced_item"/>
+                                    <field name="is_priced_item" optional="hide"/>
                                     <field name="qty"/>
                                     <field name="price"/>
                                     <field name="total"/>
-                                    <field name="price_id"/>
-                                    <field name="branch" readonly="1" />
+                                    <field name="price_id" optional="hide"/>
+                                    <field name="branch" optional="hide" readonly="1" />
                                     <field name="city" readonly="1" />
                                     <field name="qurbani_fullfilment" readonly="1"  string="Qurbani Fulfillment"/>
                                 </tree>

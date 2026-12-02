@@ -87,18 +87,18 @@
                             <field name="invalid_import_donation_ids">
                                 <tree editable="bottom" create="0" delete="0">
                                     <field name="date" readonly="hide_button" />
-                                    <field name="transaction_id" readonly="hide_button" />
+                                    <field name="transaction_id" optional="hide" readonly="hide_button" />
                                     <field name="donor_student_name" readonly="hide_button" />
                                     <field name="mobile" readonly="hide_button" />
                                     <field name="cnic_no" readonly="hide_button" />
-                                    <field name="email" readonly="hide_button" />
+                                    <field name="email" optional="hide" readonly="hide_button" />
                                     <field name="product" string="Product / Course" readonly="hide_button" />
                                     <field name="amount" readonly="hide_button" />
-                                    <field name="reference" readonly="hide_button" />
+                                    <field name="reference" optional="hide" readonly="hide_button" />
                                     <field name="reason" readonly="1" />
                                     <field name="hide_button" column_invisible="1" />
                                     
-                                    <field name="is_student" readonly="1" />
+                                    <field name="is_student" optional="hide" readonly="1" />
 
                                     <button string="Approve" name="action_approve" type="object" class="oe_highlight" invisible="hide_button or parent.state not in ['validated', 'uploaded', 'sync_donor']" groups="bn_import_donation.import_donation_manager_group" />
                                 </tree>
@@ -108,16 +108,16 @@
                             <field name="valid_import_donation_ids" readonly="1">
                                 <tree>
                                     <field name="date" />
-                                    <field name="transaction_id" />
+                                    <field name="transaction_id" optional="hide" />
                                     <field name="donor_student_name" />
                                     <field name="mobile" />
                                     <field name="cnic_no" />
-                                    <field name="email" />
+                                    <field name="email" optional="hide" />
                                     <field name="product" string="Product / Course" />
                                     <field name="amount" />
-                                    <field name="reference" />
+                                    <field name="reference" optional="hide" />
 
-                                    <field name="is_student" />
+                                    <field name="is_student" optional="hide" />
                                 </tree>
                             </field>
                         </page>

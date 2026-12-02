@@ -79,3 +79,39 @@ class TestFirstStateDelete(TransactionCase):
         request.sudo().state = 'hod_approval'
         request.line_ids.sudo().unlink()
         self.assertFalse(request.line_ids)
+
+    def test_line_with_own_status_follows_its_document(self):
+        """A Draft line of an approved application is not deleted."""
+        if 'welfare' not in self.env:
+            self.skipTest('needs Welfare')
+        Line = self.env['welfare.line']
+        self.assertIn('welfare_id', Line._bn_parent_links())
+        donee = self.env['res.partner'].create({'name': 'FSD Donee'})
+        welfare = self.env['welfare'].create({'donee_id': donee.id, 'order_type': 'one_time'})
+        product = self.env['product.product'].create({'name': 'FSD Aid', 'type': 'service', 'list_price': 10})
+        product.product_tmpl_id.is_welfare = True
+        line = Line.create({
+            'welfare_id': welfare.id, 'product_id': product.id, 'quantity': 1, 'amount': 10,
+            'disbursement_category_id': self.env.ref('bn_welfare.disbursement_category_Cash').id,
+            'collection_point': 'branch'})
+        welfare.state = 'approve'
+        self.assertEqual(line.state, 'draft')
+        with patch(UI, return_value=('unlink', 'welfare.line')), self.assertRaises(UserError):
+            line.with_user(self.requester).unlink()
+        self.assertTrue(line.exists())
+
+    def test_bank_reconciliation_draft_deleted(self):
+        """A Draft bank reconciliation with nothing reconciled is deleted; once
+        uploaded it is not."""
+        if 'bank.reconciliation.master' not in self.env:
+            self.skipTest('needs Bank Reconciliation')
+        journal = self.env['account.journal'].create({'name': 'FSD Bank', 'type': 'bank', 'code': 'FSDB'})
+        config = self.env['bank.statement.config'].create({'name': 'FSD Config', 'journal_id': journal.id})
+        Master = self.env['bank.reconciliation.master']
+        draft = Master.create({'name': 'FSD Draft', 'journal_id': journal.id, 'bank_statement_config_id': config.id})
+        draft.unlink()
+        self.assertFalse(draft.exists())
+        uploaded = Master.create({'name': 'FSD Uploaded', 'journal_id': journal.id,
+                                  'bank_statement_config_id': config.id, 'state': 'uploaded'})
+        with self.assertRaises(UserError):
+            uploaded.unlink()

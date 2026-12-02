@@ -56,14 +56,14 @@
                         <field name="warehouse_id" readonly="1" force_save="1" options="{'no_open': True}"/>
                         <field name="uom_id" readonly="1" force_save="1" options="{'no_open': True}"/>
                         <field name="demand_qty" readonly="1" force_save="1"/>
-                        <field name="already_ordered_qty" readonly="1" force_save="1"
+                        <field name="already_ordered_qty" optional="hide" readonly="1" force_save="1"
                                column_invisible="parent.mode != 'difference'"/>
                         <field name="on_hand_qty" readonly="1" force_save="1"/>
                         <field name="need_qty" readonly="1" force_save="1"/>
                         <field name="available_elsewhere_qty" readonly="1" force_save="1"/>
                         <field name="transfer_qty"/>
                         <field name="order_qty"/>
-                        <field name="date_required"/>
+                        <field name="date_required" optional="hide"/>
                         <field name="price_unit"/>
                         <field name="source_line_ids" column_invisible="1"/>
                     </tree>

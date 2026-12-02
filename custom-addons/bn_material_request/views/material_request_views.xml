@@ -153,21 +153,21 @@
                                 <tree editable="bottom">
                                     <field name="allowed_product_category_ids" column_invisible="1"/>
                                     <field name="product_id" options="{'no_create': True}" domain="[('detailed_type', 'in', ['product', 'consu']), ('categ_id', 'child_of', allowed_product_category_ids), ('id', 'not in', parent.selected_product_ids)]"/>
-                                    <field name="budget_id"/>
-                                    <field name="description" readonly="0"/>
+                                    <field name="budget_id" optional="hide"/>
+                                    <field name="description" optional="hide" readonly="0"/>
                                     <!-- ADD THESE TWO FIELDS -->
-                                    <field name="product_packaging_qty" optional="show"/>
-                                    <field name="product_packaging_id" options="{'no_create': True}" optional="show"/>
+                                    <field name="product_packaging_qty" optional="hide"/>
+                                    <field name="product_packaging_id" options="{'no_create': True}" optional="hide"/>
                                     <field name="quantity" readonly="0"/>
                                     <field name="product_uom_id" />
                                     <field name="on_hand_qty" optional="show"/>
-                                    <field name="free_qty" optional="show"/>
+                                    <field name="free_qty" optional="hide"/>
                                     <field name="live_shortage_qty" optional="show" column_invisible="parent.state not in ('draft', 'hod_approval', 'committee_approval', 'shariah_hold')"
                                            decoration-danger="live_shortage_qty &gt; 0"/>
                                     <field name="shortage_qty" optional="show" column_invisible="parent.state in ('draft', 'hod_approval', 'committee_approval', 'shariah_hold')"
                                            decoration-warning="shortage_qty &gt; 0"/>
                                     <field name="transferred_qty" optional="hide" column_invisible="parent.state not in ('pending', 'done')"/>
-                                    <field name="remaining_qty" optional="show" column_invisible="parent.state not in ('pending', 'done')"
+                                    <field name="remaining_qty" optional="hide" column_invisible="parent.state not in ('pending', 'done')"
                                            decoration-warning="remaining_qty &gt; 0"/>
                                     <field name="unit_price" readonly="0" groups="bn_material_request.menu_group_material_request_coo,bn_material_request.menu_group_material_request_cfo"/>
                                     <field name="subtotal" groups="bn_material_request.menu_group_material_request_coo,bn_material_request.menu_group_material_request_cfo"/>

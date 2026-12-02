@@ -155,11 +155,11 @@
                                     <field name="fixed_amount_check" column_invisible="1"/>
                                     <field name="recurring_duration" column_invisible="parent.order_type != 'recurring'"/>
                                     <field name="disbursement_category_id" optional="hide" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
-                                    <field name="application_type_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
+                                    <field name="application_type_id" optional="hide" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
                                     <field name="product_id" domain="product_domain or '[]'" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
                                     <field name="is_hod" optional="hide"/>
-                                    <field name="collection_point" readonly="is_collection_point_readonly"/>
-                                    <field name="analytic_account_id" context="{'branch_scope': True}" domain="analytic_account_domain or '[]'" options="{'no_create': True, 'no_edit': True, 'no_open': True}" invisible="collection_point == 'bank'"/>
+                                    <field name="collection_point" optional="hide" readonly="is_collection_point_readonly"/>
+                                    <field name="analytic_account_id" optional="hide" context="{'branch_scope': True}" domain="analytic_account_domain or '[]'" options="{'no_create': True, 'no_edit': True, 'no_open': True}" invisible="collection_point == 'bank'"/>
                                     <field name="collection_date"/>
                                     <field name="quantity" readonly="is_bank_category" force_save="1"/>
                                     <field name="amount" readonly="1" optional="hide"/>
@@ -172,10 +172,10 @@
                             <field name="recurring_line_ids" readonly="state != 'return'">
                                 <tree>
                                     <field name="disbursement_category_id"/>
-                                    <field name="application_type_id"/>
+                                    <field name="application_type_id" optional="hide"/>
                                     <field name="product_id"/>
-                                    <field name="collection_point"/>
-                                    <field name="analytic_account_id"/>
+                                    <field name="collection_point" optional="hide"/>
+                                    <field name="analytic_account_id" optional="hide"/>
                                     <field name="collection_date"/>
                                     <field name="quantity"/>
                                     <field name="amount" sum="Total"/>

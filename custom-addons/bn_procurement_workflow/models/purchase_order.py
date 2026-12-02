@@ -512,6 +512,9 @@ class PurchaseOrder(models.Model):
 
     def button_approve(self, force=False):
         pending = self.filtered(lambda order: order.state not in ('purchase', 'done'))
+        for order in pending:
+            if not order.cfo_approved:
+                raise UserError(_('RFQ %s cannot be confirmed until it has CFO approval.') % order.display_name)
         res = super().button_approve(force=force)
         pending.filtered(lambda order: order.state in ('purchase', 'done'))._close_purchase_request()
         return res

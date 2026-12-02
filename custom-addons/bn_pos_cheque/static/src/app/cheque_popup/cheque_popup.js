@@ -82,6 +82,16 @@ export class ChequePopup extends AbstractAwaitablePopup {
     
     async settleOrder(orderID){
         const selectedOrder = this.pos.get_order();
+        // only a bounced cheque, settled once (checked again when the return is saved)
+        const refusal = await this.orm.call('pos.order', 'check_cheque_settle', [orderID]);
+        if (refusal) {
+            this.notification.add(refusal, { type: 'danger', sticky: true });
+            return;
+        }
+        if (selectedOrder.get_orderlines().length) {
+            this.notification.add(_t("Settle a cheque in an empty order."), { type: 'warning' });
+            return;
+        }
         
         await this.processPOSOrderRecord(selectedOrder, orderID);
         

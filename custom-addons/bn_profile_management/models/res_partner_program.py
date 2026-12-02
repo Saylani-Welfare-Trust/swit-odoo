@@ -72,9 +72,48 @@ class ResPartner(models.Model):
                     'fields': '\n'.join('• %s: %s' % (tag.name, ', '.join(labels)) for tag, labels in missing.items()),
                 })
 
+    def _profile_form_missing_fields(self):
+        """Labels of the fields the profile form requires of this contact
+        (its own rules, e.g. CNIC, Gender, Father Name of an individual
+        donee) that are still empty. The form enforces them when it is
+        saved; a register from the list does not go through the form."""
+        self.ensure_one()
+        Data = self.env['profile.donation.report.data']
+        missing = []
+        for node in Data._profile_form_arch().iter('field'):
+            name = node.get('name')
+            if (name not in self._fields or name in missing or node.xpath('ancestor::field')
+                    or not node.get('required') or not Data._allowed(node)):
+                continue
+            # required = the expression is true (_visible answers "not true")
+            if Data._visible(self, node.get('required')) or not Data._visible(self, node.get('invisible')):
+                continue
+            # nor on a page / group the form hides from this contact
+            if any(not Data._visible(self, parent.get('invisible')) for parent in node.iterancestors()):
+                continue
+            if self._fields[name].type in ('integer', 'float', 'monetary', 'boolean'):
+                continue
+            if not self[name]:
+                missing.append(name)
+        return [self._fields[name].string for name in missing]
+
+    def _check_form_required_fields(self):
+        errors = []
+        for rec in self:
+            labels = rec._profile_form_missing_fields()
+            if labels:
+                errors.append('• %s: %s' % (rec.display_name, ', '.join(labels)))
+        if errors:
+            raise ValidationError(_('Please open these profiles and fill in:\n%s') % '\n'.join(errors))
+
     def _register_one(self):
         self._check_program_required_fields()
         return super()._register_one()
+
+    def action_bulk_register_donee(self):
+        # registered from the list: the form's required fields are checked here
+        self.filtered(lambda r: r.state != 'register')._check_form_required_fields()
+        return super().action_bulk_register_donee()
 
     # ------------------------------------------------------------------
     def action_record_search_pick(self):

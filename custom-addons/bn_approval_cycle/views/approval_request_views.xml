@@ -72,14 +72,14 @@
                                     <field name="sequence"/>
                                     <field name="role_id"/>
                                     <field name="approver_ids" widget="many2many_tags"/>
-                                    <field name="approved_user_ids" widget="many2many_tags"/>
+                                    <field name="approved_user_ids" optional="hide" widget="many2many_tags"/>
                                     <field name="state" widget="badge"
                                            decoration-info="state == 'pending'"
                                            decoration-success="state == 'approved'"
                                            decoration-danger="state == 'rejected'"/>
                                     <field name="decision_user_id"/>
                                     <field name="decision_date"/>
-                                    <field name="comments"/>
+                                    <field name="comments" optional="hide"/>
                                 </tree>
                             </field>
                         </page>

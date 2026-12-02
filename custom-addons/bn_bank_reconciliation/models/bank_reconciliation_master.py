@@ -503,4 +503,9 @@ class BankReconciliationMaster(models.Model):
         }
 
     def unlink(self):
-        raise UserError(_('You cannot delete a bank reconciliation.'))
+        # a Draft one, before anything was reconciled on it, can be deleted
+        for record in self:
+            if record.state != 'draft' or record.reconciled_ids:
+                raise UserError(_('Only a Draft bank reconciliation with nothing reconciled can be deleted: %s.',
+                                  record.display_name))
+        return super().unlink()

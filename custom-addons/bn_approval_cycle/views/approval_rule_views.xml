@@ -71,8 +71,8 @@
                                     <field name="currency_id" column_invisible="1"/>
                                     <field name="minimum_amount" invisible="condition_type != 'amount'"/>
                                     <field name="maximum_amount" invisible="condition_type != 'amount'"/>
-                                    <field name="allow_requester"/>
-                                    <field name="note"/>
+                                    <field name="allow_requester" optional="hide"/>
+                                    <field name="note" optional="hide"/>
                                 </tree>
                             </field>
                         </page>

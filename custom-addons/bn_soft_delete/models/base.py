@@ -48,14 +48,22 @@ class Base(models.AbstractModel):
     @api.model
     def _bn_parent_links(self):
         """The links of a bn line to the bn documents it belongs to (deleted
-        with them: cascade) that have a first state."""
-        if not self._bn_is_bn_model() or self._bn_first_state()[0]:
+        with them: cascade) that have a first state. A line with a status of
+        its own (an instalment, a welfare line) is one too."""
+        if not self._bn_is_bn_model():
             return []
         links = []
         for name, field in self._fields.items():
-            if (field.type == 'many2one' and field.store and field.ondelete == 'cascade'
-                    and field.comodel_name != self._name and field.comodel_name in self.env
-                    and self.env[field.comodel_name]._bn_first_state()[0]):
+            if (field.type != 'many2one' or not field.store or field.comodel_name == self._name
+                    or field.comodel_name not in self.env):
+                continue
+            Parent = self.env[field.comodel_name]
+            if not Parent._bn_first_state()[0]:
+                continue
+            # a line of it: deleted with it, or listed on it (its one2many)
+            if field.ondelete == 'cascade' or any(
+                    f.type == 'one2many' and f.comodel_name == self._name and f.inverse_name == name
+                    for f in Parent._fields.values()):
                 links.append(name)
         return links
 
@@ -72,7 +80,7 @@ class Base(models.AbstractModel):
                     'Only a %(model)s in "%(state)s" can be deleted. Not deleted:\n%(records)s',
                     model=self._description, state=label,
                     records='\n'.join('• %s' % r.display_name for r in others)))
-            return
+        # a line: only while its document is in its first state too
         for link in self._bn_parent_links():
             parents = self.mapped(link)
             parents._bn_check_lines_editable()
@@ -103,7 +111,7 @@ class Base(models.AbstractModel):
                 field = self._fields.get(name)
                 if (field is not None and field.type == 'one2many' and isinstance(value, (list, tuple))
                         and self.env[field.comodel_name]._bn_is_bn_model()
-                        and any(isinstance(cmd, (list, tuple)) and cmd and cmd[0] in (2, 5) for cmd in value)):
+                        and any(isinstance(cmd, (list, tuple)) and cmd and cmd[0] in (2, 3, 5) for cmd in value)):
                     self._bn_check_lines_editable()
                     break
         return super().write(vals)
