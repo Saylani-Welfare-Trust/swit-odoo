@@ -129,7 +129,7 @@ class TestNodeAccess(NodeFixture):
         narrowing = {
             'bn_audit_trail.rule_audit_trail_log_own', 'bn_audit_trail.rule_audit_trail_log_line_own',
             'bn_material_request.material_request_rule_own', 'bn_material_request.material_request_line_rule_own',
-            'bn_pos_customization.pos_order_rule', 'bn_pos_customization.pos_payment_rule',
+            'bn_pos_customization.pos_order_rule',
             'bn_pos_customization.pos_session_rule', 'bn_pos_customization.pos_shop_rule',
             'bn_medical_prescription.medical_prescription_doctor_rule',
             'bn_medical_prescription.medical_prescription_doctor_group_rule',

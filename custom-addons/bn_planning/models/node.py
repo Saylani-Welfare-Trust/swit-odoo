@@ -7,4 +7,5 @@ class MonthlyPlanningNode(models.Model):
 
     @api.model
     def _node_sources(self):
-        return super()._node_sources() + ['location_dest_id', 'source_location_id']
+        # the plan's Branch / Site is its warehouse's
+        return super()._node_sources() + ['warehouse_id', 'location_dest_id', 'source_location_id']
