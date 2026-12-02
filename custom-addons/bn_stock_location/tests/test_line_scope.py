@@ -18,8 +18,7 @@ NODE_LINES = {
     'medical.equipment.line': 'medical_equipment_id',
     'qurbani.order.line': 'qurbani_order_id',
     'qurbani.cow.slaughter.line': 'qurbani_cow_slaughter_id',
-    **{'monthly.planning.%s' % t: 'monthly_planning_id'
-       for t in ('food', 'kitchen', 'livestock', 'madaris', 'meat', 'medical', 'ration')},
+    # plan lines (bn_planning) carry their own Branch / Site: see its tests
 }
 
 

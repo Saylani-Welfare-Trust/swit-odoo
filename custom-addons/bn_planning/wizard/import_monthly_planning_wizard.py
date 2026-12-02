@@ -13,31 +13,17 @@ except ImportError:
     openpyxl = None
 
 
-TAB_MODEL_MAP = {
-    'kitchen':   'monthly.planning.kitchen',
-    'madaris':   'monthly.planning.madaris',
-    'medical':   'monthly.planning.medical',
-    'livestock': 'monthly.planning.livestock',
-    'food':      'monthly.planning.food',
-    'ration':    'monthly.planning.ration',
-    'meat':      'monthly.planning.meat',
-}
-
-
 class ImportMonthlyPlanningWizard(models.TransientModel):
     _name = 'import.monthly.planning.wizard'
-    _description = 'Import Monthly Planning from Excel'
+    _description = 'Import Plan Lines from Excel'
 
-    monthly_planning_id = fields.Many2one(
-        'monthly.planning', string='Monthly Planning',
-        required=True, readonly=True,
-    )
+    monthly_planning_id = fields.Many2one('monthly.planning', string='Plan', required=True, readonly=True)
     file_data = fields.Binary(string='Excel File', required=True)
     file_name = fields.Char(string='File Name')
     clear_existing = fields.Boolean(
         string='Delete existing lines before import',
         default=True,
-        help='If enabled, all existing lines of the enabled tabs will be removed before import.',
+        help='If enabled, the manual lines of the programs imported are removed first.',
     )
 
     # ─────────────────── helpers ───────────────────
@@ -49,7 +35,7 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
         locations = Location.search([('complete_name', '=ilike', value)])
         if not locations:
             locations = Location.search([('name', '=ilike', value)])
-            warehouse = (planning.location_dest_id or planning.source_location_id).warehouse_id
+            warehouse = planning.warehouse_id
             if len(locations) > 1 and warehouse:
                 locations = locations.filtered(lambda l: l.warehouse_id == warehouse) or locations
         if len(locations) != 1:
@@ -87,150 +73,126 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
             product = Product.search([('name', 'ilike', val)], limit=1)
         return product
 
-    def _match_sheet_to_tab(self, sheet_name):
+    def _match_sheet_to_program(self, sheet_name, programs):
+        """The manual program of a sheet: its name or code ("Kitchen",
+        "Kitchen Planning", "donation_in_kind"...)."""
         sname = (sheet_name or '').strip().lower()
-        sname = sname.replace(' planning', '').replace('_planning', '').strip()
-        return sname if sname in TAB_MODEL_MAP else None
+        for suffix in (' planning', '_planning'):
+            if sname.endswith(suffix):
+                sname = sname[:-len(suffix)].strip()
+        for program in programs:
+            if sname in ((program.name or '').strip().lower(), program.code.lower(),
+                         program.code.replace('_', ' ').lower()):
+                return program
+        return None
 
     # ─────────────────── main action ───────────────────
     def action_import(self):
         self.ensure_one()
 
         if not openpyxl:
-            raise ValidationError(
-                "The 'openpyxl' Python library is required to import Excel files.\n"
-                "Install it with: pip install openpyxl"
-            )
+            raise ValidationError(_("The 'openpyxl' Python library is required to import Excel files."))
 
         mp = self.monthly_planning_id
+        if mp.state not in ('draft', 'submitted'):
+            raise ValidationError(_('Lines are imported into a plan in Draft or Submitted.'))
 
-        # Guard: range must be valid
-        if not mp.from_date or not mp.to_date:
-            raise ValidationError(
-                "Please set both 'From Date' and 'To Date' on the Monthly Planning "
-                "before importing."
-            )
-
-        # Read the file
         try:
             raw = base64.b64decode(self.file_data)
             wb = openpyxl.load_workbook(BytesIO(raw), data_only=True)
         except Exception as e:
-            raise ValidationError(f"Could not read the Excel file:\n{e}")
+            raise ValidationError(_('Could not read the Excel file:\n%s', e))
 
-        # Which tabs are enabled on the Planning Type?
-        enabled_tabs = [
-            tab for tab in TAB_MODEL_MAP
-            if mp.planning_type_id and getattr(mp.planning_type_id, tab, False)
-        ]
-        if not enabled_tabs:
-            raise ValidationError(
-                "No tabs are enabled on the selected Planning Type."
-            )
+        # the manual programs of the plan (all of them when it has no focus)
+        programs = mp.program_ids.filtered(lambda p: p.kind == 'manual') if mp.program_ids else \
+            self.env['planning.program'].search([('kind', '=', 'manual')])
+        if not programs:
+            raise ValidationError(_('This plan covers no manual program: nothing can be imported.'))
 
-        # Optionally clear existing lines
-        if self.clear_existing:
-            for tab in enabled_tabs:
-                getattr(mp, f"{tab}_line_ids").unlink()
-
+        Line = self.env['planning.line']
+        today = fields.Date.context_today(self)
         created = updated = skipped = out_of_range = 0
         errors = []
+        cleared = set()
 
         for sheet_name in wb.sheetnames:
-            tab_key = self._match_sheet_to_tab(sheet_name)
-            if not tab_key:
-                _logger.info("Skipping sheet '%s' (no matching tab).", sheet_name)
+            program = self._match_sheet_to_program(sheet_name, programs)
+            if not program:
+                _logger.info("Skipping sheet '%s' (no program of this plan).", sheet_name)
                 continue
-            if tab_key not in enabled_tabs:
-                _logger.info("Skipping sheet '%s' (tab not enabled).", sheet_name)
-                continue
-
-            Model = self.env[TAB_MODEL_MAP[tab_key]]
+            if self.clear_existing and program.id not in cleared:
+                mp.manual_line_ids.filtered(lambda l: l.program_id == program).unlink()
+                cleared.add(program.id)
             sheet = wb[sheet_name]
-
-            # Row 1 is the header — start at row 2
             for row_idx, row in enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2):
                 if not row or all(c is None or str(c).strip() == '' for c in row):
                     continue
-
-                date_val     = row[0] if len(row) > 0 else None
-                product_val  = row[1] if len(row) > 1 else None
-                qty_val      = row[2] if len(row) > 2 else None
+                date_val = row[0] if len(row) > 0 else None
+                product_val = row[1] if len(row) > 1 else None
+                qty_val = row[2] if len(row) > 2 else None
                 location_val = row[3] if len(row) > 3 else None
-
                 if not product_val:
                     skipped += 1
                     continue
-
                 date_obj = self._parse_date(date_val)
                 if not date_obj:
-                    errors.append(f"[{sheet_name}] Row {row_idx}: invalid date '{date_val}'")
+                    errors.append(_('[%(sheet)s] Row %(row)s: invalid date "%(value)s"',
+                                    sheet=sheet_name, row=row_idx, value=date_val))
                     skipped += 1
                     continue
-
-                # ── NEW: skip anything outside the planning window ──
-                if not (mp.from_date <= date_obj <= mp.to_date):
-                    _logger.info(
-                        "[%s] Row %s: date %s outside planning range %s → %s — skipped.",
-                        sheet_name, row_idx, date_obj, mp.from_date, mp.to_date,
-                    )
+                if not (mp.from_date <= date_obj <= mp.to_date) or date_obj < today:
                     out_of_range += 1
                     continue
-
                 product = self._find_product(product_val)
                 if not product:
-                    errors.append(f"[{sheet_name}] Row {row_idx}: product not found '{product_val}'")
+                    errors.append(_('[%(sheet)s] Row %(row)s: product not found "%(value)s"',
+                                    sheet=sheet_name, row=row_idx, value=product_val))
                     skipped += 1
                     continue
-
                 try:
                     quantity = float(qty_val) if qty_val not in (None, '') else 0.0
                 except (ValueError, TypeError):
-                    quantity = 0.0
-
-                vals = {
-                    'monthly_planning_id': mp.id,
-                    'date': date_obj,
-                    'product_id': product.id,
-                    'quantity': quantity,
-                }
-
-                # Optional location (for livestock)
-                if tab_key == 'livestock' and location_val:
-                    vals['location_id'] = self._import_location(mp, str(location_val).strip()).id
-
-                existing = Model.search([
-                    ('monthly_planning_id', '=', mp.id),
-                    ('date', '=', date_obj),
-                    ('product_id', '=', product.id),
-                ], limit=1)
-
+                    quantity = -1
+                if quantity < 0:
+                    errors.append(_('[%(sheet)s] Row %(row)s: invalid quantity "%(value)s"',
+                                    sheet=sheet_name, row=row_idx, value=qty_val))
+                    skipped += 1
+                    continue
+                vals = {'plan_id': mp.id, 'program_id': program.id, 'date': date_obj,
+                        'product_id': product.id, 'quantity': quantity}
+                if location_val:
+                    try:
+                        vals['location_id'] = self._import_location(mp, str(location_val).strip()).id
+                    except UserError as error:
+                        errors.append('[%s] Row %s: %s' % (sheet_name, row_idx, error.args[0]))
+                        skipped += 1
+                        continue
+                existing = Line.search([('plan_id', '=', mp.id), ('is_auto', '=', False),
+                                        ('program_id', '=', program.id), ('date', '=', date_obj),
+                                        ('product_id', '=', product.id)], limit=1)
                 if existing:
-                    existing.write({'quantity': quantity})
+                    existing.write({k: v for k, v in vals.items() if k in ('quantity', 'location_id')})
                     updated += 1
                 else:
-                    Model.create(vals)
+                    Line.create(vals)
                     created += 1
 
-        # Build result message
         lines = [
-            f"Created: {created}",
-            f"Updated: {updated}",
-            f"Skipped (invalid/missing data): {skipped}",
-            f"Skipped (outside {mp.from_date} → {mp.to_date}): {out_of_range}",
+            _('Created: %s', created),
+            _('Updated: %s', updated),
+            _('Skipped (invalid / missing data): %s', skipped),
+            _('Skipped (outside %(start)s → %(end)s or in the past): %(count)s',
+              start=mp.from_date, end=mp.to_date, count=out_of_range),
         ]
         if errors:
-            lines.append("")
-            lines.append("Errors:")
-            lines.extend(errors[:15])
+            lines += ['', _('Errors:')] + errors[:15]
             if len(errors) > 15:
-                lines.append(f"... and {len(errors) - 15} more")
-
+                lines.append(_('... and %s more', len(errors) - 15))
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',
             'params': {
-                'title': 'Excel Import Complete',
+                'title': _('Excel Import Complete'),
                 'message': '\n'.join(lines),
                 'type': 'warning' if errors else 'success',
                 'sticky': bool(errors),

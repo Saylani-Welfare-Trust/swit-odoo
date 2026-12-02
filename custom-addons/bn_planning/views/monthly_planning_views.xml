@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
     <!-- ═══════════════════ TREE ═══════════════════ -->
@@ -5,19 +6,19 @@
         <field name="name">monthly.planning.tree</field>
         <field name="model">monthly.planning</field>
         <field name="arch" type="xml">
-            <tree edit="not is_locked" delete="not is_locked">
+            <tree decoration-muted="state == 'closed'">
                 <field name="name"/>
+                <field name="period"/>
                 <field name="from_date"/>
                 <field name="to_date"/>
-                <field name="planning_type_id"/>
-                <field name="enabled_tabs"/>
-                <field name="location_dest_id"/>
-                <field name="created_by"/>
-                <field name="is_locked" invisible="1"/>
-                <field name="state"
-                       decoration-success="state == 'active'"
-                       decoration-muted="state == 'draft'"
-                       widget="badge"/>
+                <field name="node_id"/>
+                <field name="warehouse_id" optional="hide"/>
+                <field name="program_ids" widget="many2many_tags" optional="show"/>
+                <field name="current_amount" sum="Current" optional="show"/>
+                <field name="planned_amount" sum="Planned" optional="hide"/>
+                <field name="created_by" optional="hide"/>
+                <field name="state" widget="badge" decoration-info="state in ('submitted', 'finance')"
+                       decoration-success="state == 'approved'" decoration-muted="state == 'closed'"/>
             </tree>
         </field>
     </record>
@@ -28,41 +29,38 @@
         <field name="model">monthly.planning</field>
         <field name="arch" type="xml">
             <search>
-                <field name="name" string="Reference"/>
-                <field name="from_date"/>
-                <field name="to_date"/>
+                <field name="name" string="Plan"/>
+                <field name="node_id"/>
+                <field name="warehouse_id"/>
+                <field name="program_ids"/>
                 <field name="planning_type_id"/>
-                <field name="location_dest_id"/>
-
-                <filter name="filter_draft"  string="Draft"
-                        domain="[('state','=','draft')]"/>
-                <filter name="filter_active" string="Active"
-                        domain="[('state','=','active')]"/>
-                <filter name="filter_locked" string="Locked"
-                        domain="[('is_locked','=',True)]"/>
-
+                <field name="line_ids" string="Line Product" filter_domain="[('line_ids.product_id', 'ilike', self)]"/>
+                <field name="created_by"/>
+                <filter name="filter_draft" string="Draft" domain="[('state', '=', 'draft')]"/>
+                <filter name="filter_to_approve" string="To Approve" domain="[('state', 'in', ('submitted', 'finance'))]"/>
+                <filter name="filter_finance" string="Awaiting Finance" domain="[('state', '=', 'finance')]"/>
+                <filter name="filter_approved" string="Approved" domain="[('state', '=', 'approved')]"/>
+                <filter name="filter_closed" string="Closed" domain="[('state', '=', 'closed')]"/>
                 <separator/>
-
-                <filter name="filter_this_year" string="This Year"
-                        domain="[('from_date','&gt;=', context_today().strftime('%Y-01-01')),
-                                 ('from_date','&lt;=', context_today().strftime('%Y-12-31'))]"/>
-                <filter name="filter_this_month" string="This Month"
-                        domain="[('from_date','&gt;=', context_today().strftime('%Y-%m-01')),
-                                 ('from_date','&lt;', (context_today() + relativedelta(months=1)).strftime('%Y-%m-01'))]"/>
-
+                <filter name="filter_open" string="Open" domain="[('state', '!=', 'closed')]"/>
                 <separator/>
-
+                <filter name="filter_daily" string="Daily" domain="[('period', '=', 'daily')]"/>
+                <filter name="filter_weekly" string="Weekly" domain="[('period', '=', 'weekly')]"/>
+                <filter name="filter_monthly" string="Monthly" domain="[('period', '=', 'monthly')]"/>
+                <separator/>
+                <filter name="filter_current" string="Running Today"
+                        domain="[('from_date', '&lt;=', context_today().strftime('%Y-%m-%d')), ('to_date', '&gt;=', context_today().strftime('%Y-%m-%d'))]"/>
+                <filter name="period_from_date" string="Start Date" date="from_date"/>
+                <separator/>
+                <filter name="filter_my_records" string="My Plans" domain="[('create_uid', '=', uid)]"/>
                 <group expand="0" string="Group By">
-                    <filter name="group_state"     string="Status"
-                            context="{'group_by':'state'}"/>
-                    <filter name="group_type"      string="Planning Type"
-                            context="{'group_by':'planning_type_id'}"/>
-                    <filter name="group_dest"      string="Destination"
-                            context="{'group_by':'location_dest_id'}"/>
-                    <filter name="group_from_date" string="From Date"
-                            context="{'group_by':'from_date'}"/>
-                    <filter name="group_to_date"   string="To Date"
-                            context="{'group_by':'to_date'}"/>
+                    <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
+                    <filter name="group_period" string="Period" context="{'group_by': 'period'}"/>
+                    <filter name="group_by_node_id" string="Branch / Site" context="{'group_by': 'node_id'}"/>
+                    <filter name="group_warehouse" string="Warehouse" context="{'group_by': 'warehouse_id'}"/>
+                    <filter name="group_type" string="Planning Type" context="{'group_by': 'planning_type_id'}"/>
+                    <filter name="group_from_date" string="Start Date" context="{'group_by': 'from_date'}"/>
+                    <filter name="groupby_created_by" string="Created By" context="{'group_by': 'created_by'}"/>
                 </group>
             </search>
         </field>
@@ -73,153 +71,170 @@
         <field name="name">monthly.planning.form</field>
         <field name="model">monthly.planning</field>
         <field name="arch" type="xml">
-            <form edit="not is_locked">
+            <form>
                 <header>
-                    <field name="state" widget="statusbar"
-                           statusbar_visible="draft,active"/>
-
-                    <button string="Import from Excel"
-                            name="action_open_import_wizard"
-                            type="object"
-                            class="oe_highlight"
-                            invisible="state == 'active' or is_locked"
-                            help="Import monthly planning lines from an Excel file" groups="bn_planning.group_planning_user"/>
-                    <button string="Activate"
-                            name="action_set_active"
-                            type="object"
-                            class="oe_highlight"
-                            invisible="state == 'active' or is_locked" groups="bn_planning.group_planning_user"/>
-                    <button string="Set to Draft"
-                            name="action_set_draft"
-                            type="object"
-                            invisible="state == 'draft' or is_locked" groups="bn_planning.group_planning_manager"/>
+                    <button name="action_submit" string="Submit" type="object" class="oe_highlight"
+                            invisible="state != 'draft' or period == 'daily'" groups="bn_planning.group_planning_user"/>
+                    <button name="action_approve" string="Approve" type="object" class="oe_highlight"
+                            invisible="not (state == 'submitted' or (state == 'draft' and period == 'daily'))"
+                            groups="bn_planning.group_planning_manager"/>
+                    <button name="action_submit" string="Submit" type="object"
+                            invisible="state != 'draft' or period != 'daily'" groups="bn_planning.group_planning_user"/>
+                    <button name="action_finance_approve" string="Finance Approve" type="object" class="oe_highlight"
+                            invisible="state != 'finance'" groups="bn_planning.group_planning_finance"/>
+                    <button name="action_shortfall" string="Shortfall → Purchase Requisition" type="object"
+                            invisible="state == 'closed'" groups="bn_planning.group_planning_user"/>
+                    <button name="action_open_import_wizard" string="Import from Excel" type="object"
+                            invisible="state not in ('draft', 'submitted')" groups="bn_planning.group_planning_user"/>
+                    <button name="action_refresh" string="Refresh" type="object"
+                            invisible="state == 'closed'" groups="bn_planning.group_planning_user"
+                            help="Re-check the program lines of this Branch / Site"/>
+                    <button name="action_copy_next" string="Copy to Next Period" type="object"
+                            groups="bn_planning.group_planning_user"
+                            help="The next plan (start = end + 1 day) with the manual lines moved forward"/>
+                    <button name="action_reset_draft_wizard" string="Back to Draft" type="object"
+                            invisible="state not in ('submitted', 'finance', 'approved')"
+                            groups="bn_planning.group_planning_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,submitted,finance,approved,closed"/>
                 </header>
-
                 <sheet>
-                    <widget name="web_ribbon" title="Locked"
-                            bg_color="bg-danger"
-                            invisible="not is_locked"/>
-
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_lines" type="object" class="oe_stat_button" icon="fa-list">
+                            <field name="line_count" widget="statinfo" string="Lines"/>
+                        </button>
+                        <button name="action_open_lines" type="object" class="oe_stat_button" icon="fa-hourglass-half"
+                                context="{'planning_filter': 'filter_tentative'}"
+                                invisible="not tentative_count">
+                            <field name="tentative_count" widget="statinfo" string="Tentative"/>
+                        </button>
+                        <button name="action_open_lines" type="object" class="oe_stat_button text-danger"
+                                context="{'planning_filter': 'filter_overdue'}"
+                                icon="fa-exclamation-triangle" invisible="not overdue_count">
+                            <field name="overdue_count" widget="statinfo" string="Overdue"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Closed" bg_color="text-bg-secondary" invisible="state != 'closed'"/>
+                    <widget name="web_ribbon" title="Approved" bg_color="text-bg-success" invisible="state != 'approved'"/>
                     <div class="oe_title">
                         <label for="name"/>
-                        <h1>
-                            <field name="name"
-                                   placeholder="e.g. January 2026 Planning"
-                                   required="1"/>
-                        </h1>
+                        <h1><field name="name" placeholder="Proposed from the period, start date and Branch / Site"
+                                   readonly="state not in ('draft', 'submitted')"/></h1>
                     </div>
-
-                    <field name="is_locked" invisible="1"/>
-
                     <group>
-                        <group>
-                            <field name="planning_type_id"
-                                   options="{'no_create': True, 'no_open': True}"/>
-                            <field name="from_date" required="1"/>
-                            <field name="to_date" required="1"/>
+                        <group string="Period">
+                            <field name="period" widget="radio" options="{'horizontal': true}" readonly="state != 'draft'"/>
+                            <field name="from_date" readonly="state != 'draft'"/>
+                            <field name="to_date"/>
                         </group>
-                        <group>
-                            <field name="created_by" readonly="1"/>
-                            <field name="location_dest_id"
-                                   options="{'no_create': True, 'no_open': True, 'no_create_edit': True}"
-                                   required="1"
-                                   placeholder="Select destination…"/>
+                        <group string="Where and what">
+                            <field name="warehouse_id" options="{'no_create': True}" readonly="state != 'draft'"/>
+                            <field name="node_id"/>
+                            <field name="planning_type_id" options="{'no_create': True}" readonly="state != 'draft'"/>
+                            <field name="program_ids" widget="many2many_tags" options="{'no_create': True}"
+                                   readonly="state != 'draft'" placeholder="All programs"/>
                         </group>
                     </group>
-
-                    <field name="show_kitchen"   invisible="1"/>
-                    <field name="show_madaris"   invisible="1"/>
-                    <field name="show_medical"   invisible="1"/>
-                    <field name="show_livestock" invisible="1"/>
-                    <field name="show_food"      invisible="1"/>
-                    <field name="show_ration"    invisible="1"/>
-                    <field name="show_meat"      invisible="1"/>
-
+                    <group>
+                        <group string="Totals (planned and done lines)">
+                            <field name="currency_id" invisible="1"/>
+                            <field name="planned_amount" widget="monetary"/>
+                            <field name="current_amount" widget="monetary"/>
+                            <field name="variance_amount" widget="monetary"
+                                   decoration-danger="variance_amount &gt; 0" decoration-success="variance_amount &lt; 0"/>
+                            <field name="done_amount" widget="monetary"/>
+                        </group>
+                        <group string="Cash">
+                            <field name="cash_out" widget="monetary"/>
+                            <field name="cash_in" widget="monetary"/>
+                        </group>
+                    </group>
                     <notebook>
-
-                        <page name="kitchen" string="Kitchen Planning"
-                              invisible="not show_kitchen">
-                            <field name="kitchen_line_ids">
-                                <tree editable="bottom">
+                        <page name="manual" string="Manual Lines">
+                            <field name="manual_line_ids" readonly="state not in ('draft', 'submitted')"
+                                   context="{'default_plan_id': id}">
+                                <tree editable="bottom" decoration-muted="status in ('cancelled', 'returned')"
+                                      decoration-success="status == 'done'">
+                                    <field name="program_id" options="{'no_create': True, 'no_open': True}"
+                                           domain="[('kind', '=', 'manual')]"/>
                                     <field name="date"/>
-                                    <field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
-                                    <field name="on_hand_qty" readonly="1"/>
+                                    <field name="product_id" options="{'no_create': True, 'no_open': True}"/>
+                                    <field name="on_hand_qty" optional="show"/>
                                     <field name="quantity"/>
+                                    <field name="uom_id" optional="show"/>
+                                    <field name="amount" sum="Total" readonly="1" force_save="1"/>
+                                    <field name="location_id" optional="hide" options="{'no_create': True}"/>
+                                    <field name="description" optional="hide"/>
+                                    <field name="planned_qty" optional="hide"/>
+                                    <field name="added_after_approval" optional="hide"/>
+                                    <field name="transfer_picking_id" optional="hide"/>
+                                    <field name="purchase_requisition_id" optional="hide"/>
+                                    <field name="status" widget="badge" readonly="1"
+                                           decoration-success="status == 'done'" decoration-info="status == 'planned'"/>
+                                    <button name="action_mark_done" type="object" string="Done" icon="fa-check"
+                                            invisible="status != 'planned'"/>
+                                    <button name="action_cancel" type="object" string="Cancel" icon="fa-times"
+                                            invisible="status != 'planned'"/>
                                 </tree>
                             </field>
                         </page>
-
-                        <page name="madaris" string="Madaris Planning"
-                              invisible="not show_madaris">
-                            <field name="madaris_line_ids">
-                                <tree editable="bottom">
+                        <page name="auto" string="Program Lines">
+                            <p class="text-muted">From the programs (Welfare, Advance Donation, Sadqa e Jariya,
+                                Medical Equipment, Microfinance): kept up to date by them, corrected there.
+                                Tentative lines (application not approved yet) never count.</p>
+                            <field name="auto_line_ids" readonly="1">
+                                <tree decoration-muted="status in ('cancelled', 'returned', 'tentative')"
+                                      decoration-success="status == 'done'" decoration-warning="added_after_approval">
+                                    <field name="program_id"/>
                                     <field name="date"/>
-                                    <field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
-                                    <field name="on_hand_qty" readonly="1"/>
-                                    <field name="quantity"/>
+                                    <field name="source_name"/>
+                                    <field name="partner_id" optional="show"/>
+                                    <field name="product_id" optional="show"/>
+                                    <field name="quantity" optional="show"/>
+                                    <field name="direction" optional="show"/>
+                                    <field name="kind" optional="hide"/>
+                                    <field name="payment_channel" optional="hide"/>
+                                    <field name="amount" sum="Total"/>
+                                    <field name="planned_amount" optional="hide"/>
+                                    <field name="variance_amount" optional="hide"/>
+                                    <field name="added_after_approval" optional="hide"/>
+                                    <field name="status" widget="badge" decoration-success="status == 'done'"
+                                           decoration-info="status == 'planned'" decoration-warning="status == 'tentative'"/>
+                                    <button name="action_open_source" type="object" string="Open" icon="fa-external-link"/>
                                 </tree>
                             </field>
                         </page>
-
-                        <page name="medical" string="Medical Planning"
-                              invisible="not show_medical">
-                            <field name="medical_line_ids">
-                                <tree editable="bottom">
-                                    <field name="date"/>
-                                    <field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
-                                    <field name="on_hand_qty" readonly="1"/>
-                                    <field name="quantity"/>
+                        <page name="children" string="Shorter Plans Inside" invisible="period == 'daily'">
+                            <p class="text-muted">The daily and weekly plans of this Branch / Site inside these dates:
+                                their lines are counted there, so the month adds up without counting a line twice.</p>
+                            <field name="child_plan_ids" readonly="1">
+                                <tree>
+                                    <field name="name"/>
+                                    <field name="period"/>
+                                    <field name="from_date"/>
+                                    <field name="to_date"/>
+                                    <field name="current_amount" sum="Total"/>
+                                    <field name="state" widget="badge"/>
                                 </tree>
                             </field>
                         </page>
-
-                        <page name="livestock" string="Livestock Planning"
-                              invisible="not show_livestock">
-                            <field name="livestock_line_ids">
-                                <tree editable="bottom">
-                                    <field name="date"/>
-                                    <field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
-                                    <field name="on_hand_qty" readonly="1"/>
-                                    <field name="location_id"/>
-                                    <field name="quantity"/>
-                                </tree>
-                            </field>
-                        </page>
-
-                        <page name="food" string="Food Planning"
-                              invisible="not show_food">
-                            <field name="food_line_ids">
-                                <tree editable="bottom">
-                                    <field name="date"/>
-                                    <field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
-                                    <field name="on_hand_qty" readonly="1"/>
-                                    <field name="quantity"/>
-                                </tree>
-                            </field>
-                        </page>
-
-                        <page name="ration" string="Ration Planning"
-                              invisible="not show_ration">
-                            <field name="ration_line_ids">
-                                <tree editable="bottom">
-                                    <field name="date"/>
-                                    <field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
-                                    <field name="on_hand_qty" readonly="1"/>
-                                    <field name="quantity"/>
-                                </tree>
-                            </field>
-                        </page>
-
-                        <page name="meat" string="Meat Planning"
-                              invisible="not show_meat">
-                            <field name="meat_line_ids">
-                                <tree editable="bottom">
-                                    <field name="date"/>
-                                    <field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
-                                    <field name="on_hand_qty" readonly="1"/>
-                                    <field name="quantity"/>
-                                </tree>
-                            </field>
+                        <page name="locations" string="Transfer and Approval">
+                            <group>
+                                <group string="Internal transfer of the manual goods">
+                                    <field name="source_location_id" options="{'no_create': True}"
+                                           readonly="state not in ('draft', 'submitted')"/>
+                                    <field name="location_dest_id" options="{'no_create': True}"
+                                           readonly="state not in ('draft', 'submitted')"/>
+                                </group>
+                                <group string="Approval">
+                                    <field name="created_by"/>
+                                    <field name="submitted_by_id"/>
+                                    <field name="first_approved_by_id"/>
+                                    <field name="first_approved_on"/>
+                                    <field name="approved_by_id"/>
+                                    <field name="approved_on"/>
+                                    <field name="closed_on" invisible="not closed_on"/>
+                                </group>
+                            </group>
                         </page>
                     </notebook>
                 </sheet>
@@ -232,30 +247,37 @@
         </field>
     </record>
 
+    <record id="view_monthly_planning_calendar" model="ir.ui.view">
+        <field name="name">monthly.planning.calendar</field>
+        <field name="model">monthly.planning</field>
+        <field name="arch" type="xml">
+            <calendar date_start="from_date" date_stop="to_date" color="period" mode="month" quick_create="0">
+                <field name="name"/>
+                <field name="node_id"/>
+                <field name="state"/>
+            </calendar>
+        </field>
+    </record>
+
     <!-- ═══════════════ ACTIONS ═══════════════ -->
     <record id="action_monthly_planning" model="ir.actions.act_window">
-        <field name="name">Monthly Planning</field>
+        <field name="name">Plans</field>
         <field name="res_model">monthly.planning</field>
-        <field name="view_mode">tree,form</field>
+        <field name="view_mode">tree,form,calendar</field>
         <field name="search_view_id" ref="view_monthly_planning_search"/>
+        <field name="context">{'search_default_filter_open': 1}</field>
         <field name="help" type="html">
-            <p class="o_view_nocontent_smiling_face">Create a new monthly plan.</p>
+            <p class="o_view_nocontent_smiling_face">Create a daily, weekly or monthly plan for a Branch / Site.</p>
+            <p>The programs (Welfare, Microfinance...) fill it with their dated lines; add the Kitchen, Madaris,
+                Ration... lines by hand.</p>
         </field>
     </record>
 
     <!-- ═══════════════════ MENUS ═══════════════════ -->
-    <menuitem
-        id="planning_root_menu"
-        name="Planning"
-        web_icon="bn_planning,static/description/icon.png"
-        sequence="6"
-        groups="bn_planning.group_planning_root"/>
-    <menuitem
-        id="menu_monthly_planning"
-        name="Monthly Planning"
-        action="action_monthly_planning"
-        parent="planning_root_menu"
-        sequence="1"
-        groups="bn_planning.group_planning_user,bn_planning.group_planning_audit"/>
+    <menuitem id="planning_root_menu" name="Planning" web_icon="bn_planning,static/description/icon.png"
+              sequence="6" groups="bn_planning.group_planning_root"/>
+    <menuitem id="menu_monthly_planning" name="Plans" action="action_monthly_planning" parent="planning_root_menu"
+              sequence="1"
+              groups="bn_planning.group_planning_user,bn_planning.group_planning_audit,bn_planning.group_planning_finance"/>
 
 </odoo>

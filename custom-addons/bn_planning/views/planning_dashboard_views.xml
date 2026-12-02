@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_planning_dashboard_form" model="ir.ui.view">
+        <field name="name">planning.dashboard.form</field>
+        <field name="model">planning.dashboard</field>
+        <field name="arch" type="xml">
+            <form string="Planning Dashboard" create="false" delete="false">
+                <sheet>
+                    <div class="oe_title"><h1>Planning Dashboard</h1></div>
+                    <field name="currency_id" invisible="1"/>
+                    <field name="has_qurbani" invisible="1"/>
+                    <group>
+                        <group>
+                            <field name="node_id" options="{'no_create': True, 'no_open': True}"
+                                   placeholder="All your Branches / Sites"/>
+                            <field name="program_id" options="{'no_create': True, 'no_open': True}"
+                                   placeholder="All programs"/>
+                        </group>
+                        <group>
+                            <field name="date_from"/>
+                            <field name="date_to"/>
+                        </group>
+                    </group>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-3">
+                            <button name="action_open_overdue" type="object" class="btn btn-outline-danger w-100 p-3">
+                                <div class="fs-2"><field name="overdue_count"/></div>
+                                <div>Overdue</div>
+                                <div class="small"><field name="overdue_amount" widget="monetary"/></div>
+                            </button>
+                        </div>
+                        <div class="col-md-3">
+                            <button name="action_open_next7" type="object" class="btn btn-outline-primary w-100 p-3">
+                                <div class="fs-2"><field name="next7_count"/></div>
+                                <div>Next 7 days</div>
+                                <div class="small"><field name="next7_amount" widget="monetary"/></div>
+                            </button>
+                        </div>
+                        <div class="col-md-3">
+                            <button name="action_open_next30" type="object" class="btn btn-outline-primary w-100 p-3">
+                                <div class="fs-2"><field name="next30_count"/></div>
+                                <div>Next 30 days</div>
+                                <div class="small"><field name="next30_amount" widget="monetary"/></div>
+                            </button>
+                        </div>
+                        <div class="col-md-3">
+                            <button name="action_open_tentative" type="object" class="btn btn-outline-warning w-100 p-3">
+                                <div class="fs-2"><field name="tentative_count"/></div>
+                                <div>Tentative (not approved yet)</div>
+                                <div class="small"><field name="tentative_amount" widget="monetary"/></div>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-3">
+                            <button name="action_open_unassigned" type="object" class="btn btn-outline-secondary w-100 p-3">
+                                <div class="fs-2"><field name="unassigned_count"/></div>
+                                <div>Waiting for a plan</div>
+                            </button>
+                        </div>
+                        <div class="col-md-3" invisible="not has_qurbani">
+                            <button name="action_open_qurbani" type="object" class="btn btn-outline-secondary w-100 p-3">
+                                <div class="fs-2"><field name="qurbani_count"/></div>
+                                <div>Qurbani bookings (read-only)</div>
+                            </button>
+                        </div>
+                        <div class="col-md-3">
+                            <button name="action_refresh" type="object" string="Update" icon="fa-refresh"
+                                    class="btn btn-primary"/>
+                        </div>
+                    </div>
+                    <separator string="Planned vs actual (by program and Branch / Site, in the dates above)"/>
+                    <field name="summary_html" nolabel="1" readonly="1"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_planning_dashboard" model="ir.actions.act_window">
+        <field name="name">Planning Dashboard</field>
+        <field name="res_model">planning.dashboard</field>
+        <field name="view_mode">form</field>
+        <field name="target">current</field>
+    </record>
+
+    <menuitem id="menu_planning_dashboard" name="Dashboard" action="action_planning_dashboard"
+              parent="planning_root_menu" sequence="0"
+              groups="bn_planning.group_planning_user,bn_planning.group_planning_audit,bn_planning.group_planning_finance"/>
+
+</odoo>

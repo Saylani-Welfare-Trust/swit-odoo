@@ -1,6 +1,8 @@
 {
     'name': 'Planning',
-    'version': '17.0.1.3.15',
+    'version': '17.0.2.0.0',
+    'summary': 'Daily, weekly and monthly plans per Branch / Site: the programs plan themselves, '
+               'planners add the rest; approvals, goods shortfall, cash forecast, planned vs actual',
     'author': 'Syed Owais Noor',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
@@ -12,28 +14,33 @@
         'bn_kitchen',
         'hr',
         'purchase_requisition',
-        # its report leaves out the plans deleted with remarks
+        # plans and program lines deleted with remarks leave the plans
         'bn_soft_delete',
+        # the programs that plan themselves (adapters in models/sources.py)
+        'bn_welfare',
+        'bn_advance_donation',
+        'bn_sadqa_e_jariya',
+        'bn_medical_equipment',
+        'bn_microfinance',
     ],
     'data': [
         'security/planning_security.xml',
-        'security/stock_scope_rule.xml',
         'security/ir.model.access.csv',
-        
+        'security/node_rules.xml',
+
         'data/stock_location.xml',
+        'data/planning_program_data.xml',
         'data/ir_cron.xml',
-        
+        'data/program_types.xml',
+
         'views/monthly_planning_views.xml',
-        'views/planning_type_view.xml',
-        'views/report_monthly_planning_line_views.xml',
-        
+        'views/planning_line_views.xml',
+        'views/planning_dashboard_views.xml',
+        'views/planning_config_views.xml',
+
         'wizard/import_monthly_planning_wizard_views.xml',
         'wizard/purchase_request_wizard.xml',
-        'data/program_types.xml',
-        'views/search_views.xml',
-        'views/search_filters.xml',
-        'views/node_views.xml',
-        'security/node_rules.xml',
+        'wizard/reset_wizard_views.xml',
     ],
     'auto_install': False,
     'application': True,
