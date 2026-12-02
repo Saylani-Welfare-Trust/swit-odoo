@@ -1,3 +1,5 @@
+from markupsafe import Markup
+
 from odoo import models, fields, api, _
 from odoo.exceptions import AccessError, ValidationError, UserError
 
@@ -14,12 +16,31 @@ class MemberApproval(models.Model):
     # Request Details
     user_id = fields.Many2one('res.users', string='Requested By', default=lambda self: self.env.user, readonly=True, tracking=True)
     department_id = fields.Many2one(related='user_id.employee_id.department_id', string="Department", store=True)
-    purchase_request_id =   fields.Many2one('purchase.requisition', string="Purchase Request")
-    auto_purchase_request_id = fields.Many2one('purchase.requisition', string="Auto Purchase Request (Stock Shortage)", readonly=True, copy=False, help="Automatically created purchase requisition when stock is insufficient.")
-    # Every Purchase Request made for this request: the first one above, and
-    # the ones created afterwards for what its Purchase Order did not cover.
-    purchase_requisition_ids = fields.One2many(
-        'purchase.requisition', 'material_request_id', string='Purchase Requests', readonly=True)
+    # Kept for the requests made before Purchase Requests were created by hand
+    # (they were created at approval then): history only.
+    purchase_request_id = fields.Many2one('purchase.requisition', string="Purchase Request", readonly=True, copy=False)
+    auto_purchase_request_id = fields.Many2one('purchase.requisition', string="Auto Purchase Request (Stock Shortage)", readonly=True, copy=False, help="Purchase Request created at approval for the shortage, before Purchase Requests were created by hand.")
+    # The Purchase Requests this request's shortage is on: a purchaser selects
+    # the request on a Purchase Request (its Material Requests).
+    purchase_requisition_ids = fields.Many2many(
+        'purchase.requisition', 'purchase_requisition_material_request_rel', 'material_request_id', 'requisition_id',
+        string='Purchase Requests', readonly=True, copy=False)
+    picking_ids = fields.One2many('stock.picking', 'material_request_id', string='Transfers', readonly=True)
+    # Not available at the source location at approval: to purchase. Set at
+    # approval on each line (shortage_qty); the request is then offered on
+    # Purchase Requests.
+    has_shortage = fields.Boolean(
+        'Shortage', compute='_compute_has_shortage', store=True, index=True,
+        help='Part of the request was not available at the source location at approval: it is to be purchased.')
+    shortage_warning = fields.Boolean(
+        'Not enough stock', compute='_compute_shortage_warning',
+        help='Some products are not available in the quantity requested at the source location now.')
+    has_remaining = fields.Boolean(
+        'Remaining to transfer', compute='_compute_has_remaining',
+        help='Part of the request is not on a transfer yet (it was short at approval).')
+    is_requisition_free = fields.Boolean(
+        'Not on a Purchase Request', compute='_compute_is_requisition_free', search='_search_is_requisition_free',
+        help='The shortage of this request is on no open (not cancelled) Purchase Request.')
     purchase_requisition_count = fields.Integer(
         string='Purchase Request Count', compute='_compute_purchase_requisition_count')
     # what was bought for it: Purchase Orders, their receipts and vendor bills
@@ -99,6 +120,43 @@ class MemberApproval(models.Model):
     # Products already on the lines, so the line's product dropdown can hide them.
     selected_product_ids = fields.Many2many(
         'product.product', compute='_compute_selected_product_ids')
+
+    @api.depends('line_ids.shortage_qty')
+    def _compute_has_shortage(self):
+        for rec in self:
+            rec.has_shortage = any(line.shortage_qty > 0 for line in rec.line_ids)
+
+    @api.depends('line_ids.live_shortage_qty', 'state')
+    def _compute_shortage_warning(self):
+        for rec in self:
+            rec.shortage_warning = rec.state in ('draft', 'hod_approval', 'committee_approval', 'shariah_hold') \
+                and rec.request_type == 'internal' and any(line.live_shortage_qty > 0 for line in rec.line_ids)
+
+    @api.depends('line_ids.remaining_qty', 'state')
+    def _compute_has_remaining(self):
+        for rec in self:
+            rec.has_remaining = rec.state == 'pending' and any(line.remaining_qty > 0 for line in rec.line_ids)
+
+    def _open_requisitions(self):
+        """Its Purchase Requests not cancelled (sudo: the requester need not be a purchase user)."""
+        return self.sudo().purchase_requisition_ids.filtered(lambda r: r.state != 'cancel')
+
+    @api.depends('purchase_requisition_ids.state')
+    def _compute_is_requisition_free(self):
+        for rec in self:
+            rec.is_requisition_free = not rec._open_requisitions()
+
+    def _search_is_requisition_free(self, operator, value):
+        if operator not in ('=', '!=') or not isinstance(value, bool):
+            raise UserError(_('Unsupported search.'))
+        self.env['purchase.requisition'].flush_model(['state'])
+        self.env.cr.execute("""
+            SELECT DISTINCT rel.material_request_id FROM purchase_requisition_material_request_rel rel
+              JOIN purchase_requisition pr ON pr.id = rel.requisition_id WHERE pr.state != 'cancel'
+        """)
+        busy = [row[0] for row in self.env.cr.fetchall()]
+        free = (operator == '=') == value
+        return [('id', 'not in' if free else 'in', busy)]
 
     @api.depends('line_ids.product_id')
     def _compute_selected_product_ids(self):
@@ -239,12 +297,7 @@ class MemberApproval(models.Model):
                 self.budget_amount = 0.0
                 
             # Within budget: go to procurement (simulate with 'done' state and create transfer)
-            if self.request_type == 'internal':
-                self._create_internal_transfer()
-                self.state = 'pending'
-            elif self.request_type == 'purchase_request':
-                self._create_purchase_request()
-                self.state = 'purchase_request'
+            self._approve_request()
         else:
             # Outside budget: go to COO/CFO approval
             self.state = 'committee_approval'
@@ -285,170 +338,120 @@ class MemberApproval(models.Model):
         """Check if both CFO and COO have approved"""
         if self.cfo_approved and self.coo_approved:
             # Both approved: go to procurement (simulate with 'done' state and create transfer)
-            if self.request_type == 'internal':
-                self._create_internal_transfer()
-                self.state = 'pending'
-            elif self.request_type == 'purchase_request':
-                self._create_purchase_request()
-                self.state = 'purchase_request'
+            self._approve_request()
+
+    def _approve_request(self):
+        """Approved (HOD within budget, or CFO and COO): an internal request
+        moves what is available at the source location now; what is short is
+        only recorded on its lines (shortage_qty) and shown - a purchaser
+        selects the request on a Purchase Request. A purchase-type request is
+        to be purchased as a whole."""
+        self.ensure_one()
+        if self.request_type == 'purchase_request':
+            for line in self.line_ids:
+                line.shortage_qty = line.quantity
+            self.state = 'purchase_request'
+        else:
+            self._create_internal_transfer()
+            self.state = 'pending'
+
+    def _source_quantities(self):
+        """{product: quantity free at the source location}: on hand there,
+        not reserved by other transfers."""
+        self.ensure_one()
+        products = self.line_ids.product_id
+        if not self.source_location_id:
+            return {product: 0.0 for product in products}
+        return {product: max(product.with_context(location=self.source_location_id.id).free_qty, 0.0)
+                for product in products}
+
+    def _create_transfer_for(self, quantities, origin):
+        """One internal transfer from the source to the destination location
+        for {line: quantity}. Returns the transfer (empty when nothing)."""
+        self.ensure_one()
+        moves = [(0, 0, {
+            'name': line.product_id.display_name,
+            'product_id': line.product_id.id,
+            'product_uom': line.product_uom_id.id,
+            'product_uom_qty': quantity,
+            'location_id': self.source_location_id.id,
+            'location_dest_id': self.dest_location_id.id,
+            'description_picking': line.description,
+        }) for line, quantity in quantities.items() if quantity > 0]
+        if not moves:
+            return self.env['stock.picking']
+        # the Material Request operation type of the source warehouse
+        picking_type = self.env['stock.warehouse']._get_program_type('material_request', self.source_location_id)
+        picking = self.env['stock.picking'].create({
+            'picking_type_id': picking_type.id,
+            'location_id': self.source_location_id.id,
+            'location_dest_id': self.dest_location_id.id,
+            'origin': origin,
+            'source_record_ref': '%s,%s' % (self._name, self.id),
+            'material_request_id': self.id,
+            'move_ids_without_package': moves,
+        })
+        # reserved at once: the next request sees only what is still free
+        picking.action_confirm()
+        picking.action_assign()
+        return picking
 
     def _create_internal_transfer(self):
+        """Transfer what is available at the source location; record the rest
+        as the line's shortage. No Purchase Request and no transfer are created
+        for the shortage."""
         self.ensure_one()
-
         if not self.source_location_id:
             raise ValidationError(_('Please specify a Source Location.'))
         if not self.dest_location_id:
             raise ValidationError(_('Please specify a Destination Location.'))
-
-        # the Material Request operation type of the source warehouse
-        picking_type = self.env['stock.warehouse']._get_program_type(
-            'material_request', self.source_location_id)
-
-        move_vals = []
-        shortage_move_vals = []
-        purchase_lines = []
-        stock_info = []
-
+        if not self.line_ids:
+            raise ValidationError(_('No products to transfer.'))
+        free = self._source_quantities()
+        quantities = {}
         for line in self.line_ids:
-            stock_quant = self.env['stock.quant'].search([
-                ('product_id', '=', line.product_id.id),
-                ('location_id', '=', self.source_location_id.id),
-            ])
+            available = min(line.quantity, free[line.product_id])
+            quantities[line] = available
+            line.shortage_qty = line.quantity - available
+        picking = self._create_transfer_for(quantities, self.name)
+        if picking:
+            self.picking_id = picking
+        short = self.line_ids.filtered(lambda l: l.shortage_qty > 0)
+        if short:
+            self.message_post(body=Markup('%s<ul>%s</ul>') % (
+                _('Not enough stock at %s: the shortage is to be purchased (select this request on a Purchase Request).',
+                  self.source_location_id.display_name),
+                Markup().join(Markup('<li>%s: %s %s</li>') % (
+                    line.product_id.display_name, line.shortage_qty, line.product_uom_id.name) for line in short)))
+        return picking
 
-            available_qty = sum(stock_quant.mapped('available_quantity'))
-
-            stock_info.append({
-                'product': line.product_id.display_name,
-                'requested': line.quantity,
-                'available': available_qty,
-            })
-
-            if available_qty >= line.quantity:
-                move_vals.append((0, 0, {
-                    'name': line.product_id.display_name,
-                    'product_id': line.product_id.id,
-                    'product_uom': line.product_uom_id.id,
-                    'product_uom_qty': line.quantity,
-                    'location_id': self.source_location_id.id,
-                    'location_dest_id': self.dest_location_id.id,
-                    'description_picking': line.description,
-                }))
-
-            elif available_qty > 0:
-                move_vals.append((0, 0, {
-                    'name': line.product_id.display_name,
-                    'product_id': line.product_id.id,
-                    'product_uom': line.product_uom_id.id,
-                    'product_uom_qty': available_qty,
-                    'location_id': self.source_location_id.id,
-                    'location_dest_id': self.dest_location_id.id,
-                    'description_picking': line.description,
-                }))
-
-                shortage_qty = line.quantity - available_qty
-
-                purchase_lines.append((0, 0, {
-                    'product_id': line.product_id.id,
-                    'product_uom_id': line.product_uom_id.id,
-                    'product_qty': shortage_qty,
-                    'product_description_variants': line.description,
-                }))
-
-                shortage_move_vals.append((0, 0, {
-                    'name': line.product_id.display_name,
-                    'product_id': line.product_id.id,
-                    'product_uom': line.product_uom_id.id,
-                    'product_uom_qty': shortage_qty,
-                    'location_id': self.source_location_id.id,
-                    'location_dest_id': self.dest_location_id.id,
-                    'description_picking': line.description,
-                }))
-
-            else:
-                purchase_lines.append((0, 0, {
-                    'product_id': line.product_id.id,
-                    'product_uom_id': line.product_uom_id.id,
-                    'product_qty': line.quantity,
-                    'product_description_variants': line.description,
-                }))
-
-                shortage_move_vals.append((0, 0, {
-                    'name': line.product_id.display_name,
-                    'product_id': line.product_id.id,
-                    'product_uom': line.product_uom_id.id,
-                    'product_uom_qty': line.quantity,
-                    'location_id': self.source_location_id.id,
-                    'location_dest_id': self.dest_location_id.id,
-                    'description_picking': line.description,
-                }))
-
-        # Create transfer for available stock
-        if move_vals:
-            picking = self.env['stock.picking'].create({
-                'picking_type_id': picking_type.id,
-                'location_id': self.source_location_id.id,
-                'location_dest_id': self.dest_location_id.id,
-                'origin': self.name,
-                'source_record_ref': '%s,%s' % (self._name, self.id),
-                'material_request_id': self.id,
-                'move_ids_without_package': move_vals,
-            })
-
-            self.picking_id = picking.id
-
-        # Create purchase requisition and shortage transfer
-        if purchase_lines:
-            # sudo: the approver (HOD / CFO / COO) need not be a purchase user.
-            purchase_request = self.env['purchase.requisition'].sudo().create({
-                'origin': "%s (Stock Shortage)" % self.name,
-                'line_ids': purchase_lines,
-                'material_request_id': self.id,   # <-- autopopulate here
-                'user_id': self.user_id.id,   # Purchase Representative = MR requester
-            })
-
-            self.auto_purchase_request_id = purchase_request.id
-
-            shortage_picking = self.env['stock.picking'].create({
-                'picking_type_id': picking_type.id,
-                'location_id': self.source_location_id.id,
-                'location_dest_id': self.dest_location_id.id,
-                'origin': "%s (Stock Shortage)" % self.name,
-                'material_request_id': self.id,
-                'move_ids_without_package': shortage_move_vals,
-            })
-
-            self.shortage_picking_id = shortage_picking.id
-
-        if not move_vals and not purchase_lines:
-            raise ValidationError(
-                _('No products to transfer or purchase.')
-            )
-
-        return self.picking_id
-    
-    def _create_purchase_request(self):
-        """Create a purchase request (purchase.requisition) for the approved request"""
+    def action_transfer_remaining(self):
+        """Transfer what is available now of what was short at approval (the
+        purchased goods have arrived at the source location)."""
         self.ensure_one()
+        if self.state != 'pending':
+            raise ValidationError(_('Only a request waiting for delivery can transfer its remaining products.'))
+        free = self._source_quantities()
+        quantities = {line: min(line.remaining_qty, free[line.product_id])
+                      for line in self.line_ids if line.remaining_qty > 0}
+        if not any(quantity > 0 for quantity in quantities.values()):
+            raise ValidationError(_('The remaining products are still not available at %s.',
+                                    self.source_location_id.display_name))
+        picking = self._create_transfer_for(quantities, _('%s (remaining)', self.name))
+        self.message_post(body=_('Remaining products transferred: %s', picking._get_html_link()))
+        return self.action_view_transfers()
 
-        # Create purchase line
-        line_vals = []
-        for line in self.line_ids:
-            line_vals.append((0, 0, {
-                'product_id': line.product_id.id,
-                'product_uom_id': line.product_uom_id.id,
-                'product_qty': line.quantity,
-                'product_description_variants': line.description,
-            }))
-        # sudo: the approver (HOD / CFO / COO) need not be a purchase user.
-        purchase_request = self.env['purchase.requisition'].sudo().create({
-            'origin': self.name,
-            'line_ids': line_vals,
-            'material_request_id': self.id,   # <-- autopopulate here
-            'user_id': self.user_id.id,   # Purchase Representative = MR requester
-        })
-        # Confirm and assign purchase
-        self.purchase_request_id = purchase_request.id
-        return purchase_request
+    def action_view_transfers(self):
+        self.ensure_one()
+        return self._open_documents('stock.picking', self.picking_ids, _('Transfers of %s', self.name))
+
+    def _check_delivered(self):
+        """Done once every transfer is done and nothing is left to transfer."""
+        for request in self.filtered(lambda r: r.state == 'pending'):
+            pickings = request.picking_ids | request.shortage_picking_id
+            if pickings and all(p.state in ('done', 'cancel') for p in pickings) \
+                    and any(p.state == 'done' for p in pickings) and not request.has_remaining:
+                request.state = 'done'
 
     def action_reject(self):
         """Reject the request"""
@@ -539,7 +542,7 @@ class MemberApproval(models.Model):
         requester need not be a purchase user)."""
         self.ensure_one()
         return self.env['purchase.order'].sudo().search([
-            ('requisition_id.material_request_id', '=', self.id), ('state', 'in', ('purchase', 'done'))])
+            ('requisition_id', 'in', self.sudo().purchase_requisition_ids.ids), ('state', 'in', ('purchase', 'done'))])
 
     def _compute_purchase_documents(self):
         for rec in self:
@@ -572,7 +575,7 @@ class MemberApproval(models.Model):
             'name': _('Purchase Requests of %s', self.name),
             'res_model': 'purchase.requisition',
             'view_mode': 'tree,form',
-            'domain': [('material_request_id', '=', self.id)],
+            'domain': [('id', 'in', self.sudo().purchase_requisition_ids.ids)],
             'context': {'create': False},
             'target': 'current',
         }

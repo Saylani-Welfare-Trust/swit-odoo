@@ -11,35 +11,119 @@ from odoo.tools import float_compare
 
 class PurchaseRequisition(models.Model):
     _inherit = 'purchase.requisition'
+
+    # The Material Requests whose shortage this Purchase Request buys: only
+    # approved requests with a shortage, on no other open Purchase Request.
+    # Their shortage lines come with them (and go when they are removed).
+    material_request_ids = fields.Many2many(
+        'material.request', 'purchase_requisition_material_request_rel', 'requisition_id', 'material_request_id',
+        string='Material Requests', copy=False, tracking=True,
+        domain="[('has_shortage', '=', True), ('state', 'in', ('pending', 'purchase_request')), "
+               "('is_requisition_free', '=', True)]",
+        help='Approved Material Requests with a shortage. Their shortage lines are added to this request, '
+             'and removed with them.')
+    # The first of them: what the department, the PO approver and the links
+    # of a single-request Purchase Request read.
     material_request_id = fields.Many2one(
-        'material.request',
-        string='Source Material Request',
-        readonly=True,
-        copy=False,
-        help='Material Request that generated this Purchase Request.'
-    )
-    material_request_requisition_count = fields.Integer(
-        string='Purchase Requests of the Material Request',
-        compute='_compute_material_request_requisition_count',
-        help='How many Purchase Requests were made for the source Material Request, this one included.')
+        'material.request', string='Source Material Request', compute='_compute_material_request_id',
+        store=True, readonly=True, index=True)
+    material_request_count = fields.Integer(compute='_compute_material_request_count')
 
-    @api.depends('material_request_id')
-    def _compute_material_request_requisition_count(self):
+    @api.depends('material_request_ids')
+    def _compute_material_request_id(self):
         for requisition in self:
-            # sudo: the Material Request record rule hides requests the user didn't create.
-            requisition.material_request_requisition_count = \
-                requisition.material_request_id.sudo().purchase_requisition_count
+            # _origin: in the form (onchange) the requests are new records
+            requisition.material_request_id = requisition.material_request_ids._origin.sorted('id')[:1]
 
-    def action_view_material_request_requisitions(self):
-        """View every Purchase Request made for the source Material Request"""
+    @api.depends('material_request_ids')
+    def _compute_material_request_count(self):
+        for requisition in self:
+            requisition.material_request_count = len(requisition.material_request_ids)
+
+    # ── lines of the selected Material Requests ───────────────────────────
+    def _material_request_line_vals(self, request_lines):
+        return [{
+            'product_id': line.product_id.id,
+            'product_uom_id': line.product_uom_id.id,
+            'product_qty': line.shortage_qty,
+            'product_description_variants': line.description or False,
+            'material_request_line_id': line.id,
+        } for line in request_lines if line.shortage_qty > 0]
+
+    @api.onchange('material_request_ids')
+    def _onchange_material_request_ids(self):
+        """Selected: its shortage lines are added. Removed: they go."""
+        requests = self.material_request_ids._origin
+        dropped = self.line_ids.filtered(
+            lambda l: l.material_request_line_id and l.material_request_line_id.approval_id not in requests)
+        present = (self.line_ids - dropped).material_request_line_id
+        # sudo: the purchaser need not see the request's lines by their own rules
+        missing = requests.sudo().line_ids.filtered(lambda l: l not in present)
+        lines = self.line_ids - dropped
+        for vals in self._material_request_line_vals(missing):
+            lines |= lines.new(vals)
+        self.line_ids = lines
+
+    def _sync_material_request_lines(self):
+        """Server side (whatever the client sent): the lines of the selected
+        requests are there once, those of removed requests are gone."""
+        Line = self.env['purchase.requisition.line']
+        for requisition in self:
+            requests = requisition.material_request_ids
+            lines = requisition.line_ids
+            gone = lines.filtered(lambda l: l.material_request_line_id
+                                  and l.material_request_line_id.approval_id not in requests)
+            if gone:
+                gone.unlink()
+            present = (lines - gone).material_request_line_id
+            missing = requests.sudo().line_ids.filtered(lambda l: l not in present)
+            vals = requisition._material_request_line_vals(missing)
+            if vals:
+                Line.create([dict(v, requisition_id=requisition.id) for v in vals])
+
+    def _check_material_requests(self):
+        """Only approved requests with a shortage, each on one open Purchase
+        Request; chosen while the Purchase Request is a draft."""
+        for requisition in self:
+            for request in requisition.material_request_ids.sudo():
+                if not request.has_shortage or request.state not in ('pending', 'purchase_request', 'done'):
+                    raise ValidationError(_('%s has no shortage to purchase (only approved requests with a '
+                                            'shortage are selected).', request.name))
+                others = request.purchase_requisition_ids.filtered(
+                    lambda r: r != requisition and r.state != 'cancel')
+                if others and requisition.state != 'cancel':
+                    raise ValidationError(_('The shortage of %(request)s is already on Purchase Request %(pr)s.',
+                                            request=request.name, pr=', '.join(others.mapped('name'))))
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        requisitions = super().create(vals_list)
+        with_requests = requisitions.filtered('material_request_ids')
+        with_requests._check_material_requests()
+        with_requests._sync_material_request_lines()
+        return requisitions
+
+    def write(self, vals):
+        if 'material_request_ids' in vals:
+            for requisition in self:
+                if requisition.state != 'draft':
+                    raise ValidationError(_('The Material Requests of %s are chosen while it is a draft.',
+                                            requisition.name))
+        res = super().write(vals)
+        if 'material_request_ids' in vals:
+            self._check_material_requests()
+            self._sync_material_request_lines()
+        return res
+
+    def action_view_material_requests(self):
+        """The Material Requests of this request"""
         self.ensure_one()
-        if not self.material_request_id:
-            raise ValidationError(_('No source Material Request found.'))
-        # sudo: the Material Request record rule hides requests the user didn't create.
-        return self.material_request_id.sudo().action_view_purchase_requisitions()
-    
+        return {
+            'type': 'ir.actions.act_window', 'name': _('Material Requests of %s', self.name),
+            'res_model': 'material.request', 'view_mode': 'tree,form',
+            'domain': [('id', 'in', self.material_request_ids.ids)], 'context': {'create': False},
+        }
 
-    
     def _can_create_rfqs(self):
         """Whether RFQs can be created on this Purchase Request now (the vendor
         selection wizard checks it). Base flow: an open request; the procurement
@@ -64,120 +148,6 @@ class PurchaseRequisition(models.Model):
                 'default_source_requisition_id': self.id,
             },
         }
-    def _get_ordered_quantities(self, domain):
-        """{product id: quantity on the confirmed Purchase Orders matching
-        ``domain``}, in the product's own unit of measure."""
-        ordered = defaultdict(float)
-        # sudo: whoever opens the requisition need not be a purchase user.
-        orders = self.env['purchase.order'].sudo().search(
-            domain + [('state', 'in', ('purchase', 'done'))])
-        for order_line in orders.order_line:
-            ordered[order_line.product_id.id] += order_line.product_uom_qty
-        return ordered
-
-    def _get_request_reference(self):
-        """{product: [quantity in the product's unit, description]}: what the
-        source Material Request needs purchased, whatever was taken off or
-        lowered on a requisition afterwards.
-
-        A purchase-type request is bought as a whole, so its own lines say it.
-        An internal request only buys what was short in stock: that is kept on
-        its stock-shortage transfer, created together with its first
-        requisition - whose own lines can be edited, and so cannot be relied on
-        alone."""
-        self.ensure_one()
-        # sudo: the Material Request record rule hides requests the user didn't create.
-        request = self.material_request_id.sudo()
-        reference = {}
-
-        def add(target, product, quantity, description):
-            entry = target.setdefault(product, [0.0, description])
-            entry[0] += quantity
-            entry[1] = entry[1] or description
-
-        if request.purchase_request_id:
-            for line in request.line_ids:
-                add(reference, line.product_id, line.quantity, line.description)
-            return reference
-
-        transfers = request.shortage_picking_id
-        while transfers.backorder_ids - transfers:
-            transfers |= transfers.backorder_ids
-        for move in transfers.move_ids.filtered(lambda move: move.state != 'cancel'):
-            add(reference, move.product_id, move.product_qty, move.description_picking)
-        # The first requisition's lines count where they ask for more than the
-        # transfer does, or where the transfer has been cancelled.
-        on_lines = {}
-        for line in request.auto_purchase_request_id.line_ids:
-            uom = line.product_id.uom_id
-            add(on_lines, line.product_id,
-                (line.product_uom_id or uom)._compute_quantity(line.product_qty, uom),
-                line.product_description_variants)
-        for product, (quantity, description) in on_lines.items():
-            entry = reference.setdefault(product, [0.0, description])
-            entry[0] = max(entry[0], quantity)
-            entry[1] = entry[1] or description
-        return reference
-
-    def _get_request_shortfall(self):
-        """What the RFQs of the source Material Request - from all its
-        requisitions - cover, matched against what that request needs
-        purchased: {product: quantity not on an RFQ yet, in the product's
-        unit}. See _get_rfq_covered_quantities for what a requisition covers."""
-        self.ensure_one()
-        if not self.material_request_id:
-            return {}
-        covered = defaultdict(float)
-        # sudo: requisitions the user may not all be allowed to read.
-        requisitions = self.sudo().search([('material_request_id', '=', self.material_request_id.id)])
-        for requisition in requisitions:
-            for product_id, quantity in requisition._get_rfq_covered_quantities().items():
-                covered[product_id] += quantity
-        shortfall = {}
-        for product, (quantity, _description) in self._get_request_reference().items():
-            missing = quantity - covered[product.id]
-            if float_compare(missing, 0.0, precision_rounding=product.uom_id.rounding) > 0:
-                shortfall[product] = missing
-        return shortfall
-
-    def _get_rfq_covered_quantities(self):
-        """{product id: quantity this requisition covers, in the product's
-        unit}. What its confirmed Purchase Orders order, and on an open
-        requisition what its other RFQs quote for: the RFQs of several vendors
-        quote for the same quantities, so the largest one counts, not their
-        sum. An open requisition without any RFQ yet covers what its lines ask
-        for. A closed or cancelled requisition no longer asks for what it did
-        not order."""
-        self.ensure_one()
-        covered = self._get_ordered_quantities([('requisition_id', '=', self.id)])
-        if self.state in ('done', 'cancel'):
-            return covered
-        # sudo: whoever opens the requisition need not be a purchase user.
-        rfqs = self.sudo().purchase_ids.filtered(lambda rfq: rfq.state != 'cancel')
-        if not rfqs:
-            for line in self.line_ids:
-                uom = line.product_id.uom_id
-                covered[line.product_id.id] += (line.product_uom_id or uom)._compute_quantity(line.product_qty, uom)
-            return covered
-        for rfq in rfqs.filtered(lambda rfq: rfq.state not in ('purchase', 'done')):
-            quoted = defaultdict(float)
-            for order_line in rfq.order_line:
-                quoted[order_line.product_id.id] += order_line.product_uom_qty
-            for product_id, quantity in quoted.items():
-                covered[product_id] = max(covered[product_id], quantity)
-        return covered
-
-    def _has_newer_request(self):
-        """Whether the source Material Request has a more recent requisition
-        than this one (a cancelled one does not count)."""
-        self.ensure_one()
-        # sudo: a count across requisitions the user may not all be allowed to read.
-        return bool(self.sudo().search_count([
-            ('material_request_id', '=', self.material_request_id.id),
-            ('state', '!=', 'cancel'),
-            ('id', '>', self._origin.id),
-        ], limit=1))
-
     deleted_line_count = fields.Integer(
         string='Deleted Lines', compute='_compute_deleted_line_count',
         help='How many of this Purchase Request\'s lines were deleted, and by whom - see the deletion log.')
@@ -271,19 +241,6 @@ class PurchaseRequisition(models.Model):
             if requisition.line_ids and all(line.is_locked for line in requisition.line_ids):
                 requisition.state = 'done'
 
-    def action_view_material_request(self):
-        """View the source Material Request"""
-        self.ensure_one()
-        if not self.material_request_id:
-            raise ValidationError(_('No source Material Request found.'))
-        return {
-            'type': 'ir.actions.act_window',
-            'name': _('Material Request'),
-            'res_model': 'material.request',
-            'res_id': self.material_request_id.id,
-            'view_mode': 'form',
-            'target': 'current',
-        }
 
 
 class PurchaseRequisitionLine(models.Model):
@@ -291,6 +248,13 @@ class PurchaseRequisitionLine(models.Model):
     _inherit = ['purchase.requisition.line', 'line.change.log.mixin']
     _line_log_parent = 'requisition_id'
     _line_log_fields = ['product_id', 'product_qty', 'product_uom_id', 'product_description_variants']
+
+    # the Material Request line whose shortage this line buys
+    material_request_line_id = fields.Many2one(
+        'material.request.line', string='Material Request Line', readonly=True, copy=False, index=True,
+        ondelete='set null')
+    material_request_ref_id = fields.Many2one(
+        related='material_request_line_id.approval_id', string='Material Request')
 
     # Set by VendorSelectionWizard.action_create_rfqs once a quantity of this
     # line has gone out on a consolidated RFQ. A line can be locked a little

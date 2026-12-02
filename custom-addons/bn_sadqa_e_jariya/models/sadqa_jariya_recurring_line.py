@@ -37,6 +37,18 @@ class SadqaJariyaRecurringLine(models.Model):
     collection_date = fields.Date('Collection Date', default=fields.Date.context_today)
 
     quantity = fields.Float('Quantity', default=1.0)
+    on_hand_qty = fields.Float(
+        string='On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        help="On hand in the warehouse of the line's Branch / Site.")
+    stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
+
+    @api.depends('product_id', 'node_id')
+    def _compute_on_hand_qty(self):
+        # in the warehouse of the line's Branch / Site
+        Warehouse = self.env['stock.warehouse']
+        for rec in self:
+            rec.on_hand_qty = Warehouse._on_hand_for_branch(rec.product_id, rec.node_id)
+
     amount = fields.Monetary('Amount', currency_field='currency_id')
     state = fields.Selection(state_selection, string='State', default='draft')
     bill_id = fields.Many2one('account.move', string='Bill', readonly=True)

@@ -185,16 +185,22 @@ class PurchaseOrder(models.Model):
         }
 
     @api.depends_context('uid')
-    @api.depends('designated_cxo_approver_id', 'material_request_id.hod_approved_by')
+    @api.depends('designated_cxo_approver_id', 'requisition_id.material_request_ids.hod_approved_by')
     def _compute_is_cxo_approver_allowed(self):
         for order in self:
             if order.designated_cxo_approver_id:
                 # If an approver is assigned, ONLY they can approve
                 order.is_cxo_approver_allowed = (order.designated_cxo_approver_id.user_id == self.env.user)
             else:
-                # Fallback to the original HOD rule
-                hod_user = order.material_request_id.sudo().hod_approved_by
-                order.is_cxo_approver_allowed = not hod_user or hod_user == self.env.user
+                # Fallback to the HOD rule: the HOD of one of its Material Requests
+                hod_users = order._material_request_hods()
+                order.is_cxo_approver_allowed = not hod_users or self.env.user in hod_users
+
+    def _material_request_hods(self):
+        """Who gave HOD approval to the Material Requests of its Purchase Request."""
+        self.ensure_one()
+        # sudo: the approver need not see the Material Requests
+        return self.requisition_id.sudo().material_request_ids.hod_approved_by
 
     @api.depends('is_selected_quote', 'requisition_id.state', 'requisition_id.selected_rfq_id')
     def _compute_awaiting_quote_selection(self):
@@ -220,8 +226,9 @@ class PurchaseOrder(models.Model):
     # ------------------------------------------------------------------
     def _get_accounting_budget_rows(self):
         self.ensure_one()
-        request = self.material_request_id
-        if not request:
+        # the Material Requests of its Purchase Request (one or several)
+        requests = self.requisition_id.sudo().material_request_ids
+        if not requests:
             return []
         today = fields.Date.context_today(self)
         line_model = self.env['material.request.line']
@@ -232,7 +239,7 @@ class PurchaseOrder(models.Model):
             analytic = self._get_product_segment(line.product_id)
             if not analytic:
                 continue
-            request_line = request.sudo().line_ids.filtered(lambda l: l.product_id == line.product_id)[:1]
+            request_line = requests.line_ids.filtered(lambda l: l.product_id == line.product_id)[:1]
             budget = request_line.budget_id.sudo(False) or line_model._get_default_budget_for_analytic(analytic)
             totals[(analytic, budget)] += line.price_subtotal
         rows = []
@@ -250,7 +257,7 @@ class PurchaseOrder(models.Model):
     def _get_budget_check_summary(self):
         self.ensure_one()
         lines = []
-        if not self.material_request_id:
+        if not self.requisition_id.material_request_ids:
             lines.append(_('Accounting budget: not checked (no source Material Request).'))
         for analytic, budget, required, available in self._get_accounting_budget_rows():
             lines.append(_('Accounting budget %(budget)s / %(segment)s: RFQ %(required).2f, available %(available).2f') % {
@@ -447,13 +454,14 @@ class PurchaseOrder(models.Model):
                     ) % order.designated_cxo_approver_id.user_id.name)
             else:
                 # 2. Fallback to the original HOD rule if no one is specifically assigned
-                request = order.material_request_id.sudo()
-                hod_user = request.hod_approved_by
-                if hod_user and hod_user != self.env.user:
+                requests = order.requisition_id.sudo().material_request_ids
+                hod_users = order._material_request_hods()
+                if hod_users and self.env.user not in hod_users:
                     raise UserError(_(
                         'Only %(user)s, who gave HOD approval to Material Request %(request)s, '
                         'can give CXO approval to this RFQ.'
-                    ) % {'user': hod_user.display_name, 'request': request.name})
+                    ) % {'user': ', '.join(hod_users.mapped('display_name')),
+                         'request': ', '.join(requests.mapped('name'))})
                     
         res = super().action_cxo_approve_po()
         for order in self:
@@ -514,7 +522,7 @@ class PurchaseOrder(models.Model):
             if not requisition or requisition.state in ('done', 'cancel'):
                 continue
             if requisition.state == 'ongoing' or (
-                    requisition.type_id.quantity_copy == 'none' and requisition.vendor_id):
+                    requisition._is_blanket_order() and requisition.vendor_id):
                 continue
             other_rfqs = requisition._cancel_other_rfqs(order, _(
                 'Cancelled - %(order)s was confirmed for Purchase Request %(request)s.'

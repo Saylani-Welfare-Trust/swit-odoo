@@ -16,6 +16,7 @@
                 <field name="dest_location_id"/>
                 <field name="total_amount" groups="bn_material_request.menu_group_material_request_coo,bn_material_request.menu_group_material_request_cfo"/>
                 <field name="is_in_budget"/>
+                <field name="has_shortage" optional="show" widget="boolean_toggle" readonly="1"/>
                 <field name="state" widget="badge"
                        decoration-info="state == 'draft'"
                        decoration-warning="state in ['hod_approval', 'pending', 'committee_approval']"
@@ -53,12 +54,32 @@
                             invisible="state not in ['hod_approval', 'committee_approval']"
                             class="btn-secondary"
                             confirm="Are you sure you want to revert this request?" groups="bn_material_request.menu_group_user"/>
+                    <field name="has_remaining" invisible="1"/>
+                    <button string="Transfer Remaining" name="action_transfer_remaining" type="object"
+                            class="oe_highlight" invisible="not has_remaining" groups="bn_material_request.menu_group_user"
+                            help="Transfer what was short at approval, now that it is available at the source location"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,hod_approval,committee_approval,pending,done"/>
                 </header>
+                <field name="shortage_warning" invisible="1"/>
+                <field name="has_shortage" invisible="1"/>
+                <div class="alert alert-warning mb-0" role="alert" invisible="not shortage_warning">
+                    <strong>Not enough stock at the source location</strong> for some products (see Short Now on the lines).
+                    On approval, what is available is transferred; the shortage is to be purchased: a purchaser selects this
+                    request on a Purchase Request.
+                </div>
+                <div class="alert alert-info mb-0" role="alert" invisible="not has_shortage or state not in ('pending', 'purchase_request')">
+                    <strong>Shortage to purchase</strong> (see Shortage on the lines). It is selected on a Purchase Request;
+                    once the goods arrive at the source location, use <em>Transfer Remaining</em>.
+                </div>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
+                        <button name="action_view_transfers" type="object" class="oe_stat_button" icon="fa-truck"
+                                invisible="not picking_ids">
+                            <div class="o_stat_info"><span class="o_stat_text">Transfers</span></div>
+                        </button>
+                        <field name="picking_ids" invisible="1"/>
                         <button name="action_view_picking" type="object" class="oe_stat_button" icon="fa-truck"
-                                invisible="not picking_id">
+                                invisible="1">
                             <field name="picking_id" widget="statinfo" string="Transfer"/>
                         </button>
                         <button name="action_view_shortage_picking" type="object" class="oe_stat_button" icon="fa-truck"
@@ -139,6 +160,15 @@
                                     <field name="product_packaging_id" options="{'no_create': True}" optional="show"/>
                                     <field name="quantity" readonly="0"/>
                                     <field name="product_uom_id" />
+                                    <field name="on_hand_qty" optional="show"/>
+                                    <field name="free_qty" optional="show"/>
+                                    <field name="live_shortage_qty" optional="show" column_invisible="parent.state not in ('draft', 'hod_approval', 'committee_approval', 'shariah_hold')"
+                                           decoration-danger="live_shortage_qty &gt; 0"/>
+                                    <field name="shortage_qty" optional="show" column_invisible="parent.state in ('draft', 'hod_approval', 'committee_approval', 'shariah_hold')"
+                                           decoration-warning="shortage_qty &gt; 0"/>
+                                    <field name="transferred_qty" optional="hide" column_invisible="parent.state not in ('pending', 'done')"/>
+                                    <field name="remaining_qty" optional="show" column_invisible="parent.state not in ('pending', 'done')"
+                                           decoration-warning="remaining_qty &gt; 0"/>
                                     <field name="unit_price" readonly="0" groups="bn_material_request.menu_group_material_request_coo,bn_material_request.menu_group_material_request_cfo"/>
                                     <field name="subtotal" groups="bn_material_request.menu_group_material_request_coo,bn_material_request.menu_group_material_request_cfo"/>
                                 </tree>
@@ -191,6 +221,10 @@
                 <filter string="Committee Approval" name="filter_committee" domain="[('state', '=', 'committee_approval')]"/>
                 <filter string="Done" name="filter_done" domain="[('state', '=', 'done')]"/>
                 <filter string="Rejected" name="filter_rejected" domain="[('state', '=', 'rejected')]"/>
+                <separator/>
+                <filter string="Shortage" name="filter_shortage" domain="[('has_shortage', '=', True)]"/>
+                <filter string="Shortage not on a Purchase Request" name="filter_shortage_free"
+                        domain="[('has_shortage', '=', True), ('is_requisition_free', '=', True), ('state', 'in', ('pending', 'purchase_request'))]"/>
                 <separator/>
                 <filter string="In Budget" name="filter_in_budget" domain="[('is_in_budget', '=', True)]"/>
                 <filter string="Out of Budget" name="filter_out_budget" domain="[('is_in_budget', '=', False), ('state', '!=', 'draft')]"/>

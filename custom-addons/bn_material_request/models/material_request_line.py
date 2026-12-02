@@ -42,9 +42,23 @@ class MemberApprovalLine(models.Model):
     )
 
     on_hand_qty = fields.Float(
-        string='On Hand',
-        compute='_compute_on_hand_qty'
-    )
+        string='On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        help='On hand at the source location.')
+    free_qty = fields.Float(
+        string='Available', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        help='On hand at the source location and not reserved by other transfers.')
+    live_shortage_qty = fields.Float(
+        string='Short Now', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        help='What is missing at the source location now for the quantity requested.')
+    shortage_qty = fields.Float(
+        string='Shortage', readonly=True, copy=False, digits='Product Unit of Measure',
+        help='What was not available at the source location at approval: to be purchased.')
+    transferred_qty = fields.Float(
+        string='On Transfers', compute='_compute_transferred_qty', digits='Product Unit of Measure',
+        help='Quantity on the transfers of the request (not cancelled).')
+    remaining_qty = fields.Float(
+        string='Remaining', compute='_compute_transferred_qty', digits='Product Unit of Measure',
+        help='Requested and not on a transfer yet.')
 
     # ------------------------------------------------------------------
     # Computes
@@ -77,15 +91,28 @@ class MemberApprovalLine(models.Model):
                     request=line.approval_id.name,
                 ))
 
-    @api.depends('product_id', 'approval_id.source_location_id')
+    @api.depends('product_id', 'quantity', 'approval_id.source_location_id')
     def _compute_on_hand_qty(self):
         for line in self:
-            if line.product_id and line.approval_id.source_location_id:
-                line.on_hand_qty = line.product_id.with_context(
-                    location=line.approval_id.source_location_id.id
-                ).qty_available
+            location = line.approval_id.source_location_id
+            if line.product_id and location:
+                product = line.product_id.with_context(location=location.id)
+                line.on_hand_qty = product.qty_available
+                line.free_qty = max(product.free_qty, 0.0)
             else:
-                line.on_hand_qty = 0.0
+                line.on_hand_qty = line.free_qty = 0.0
+            line.live_shortage_qty = max(line.quantity - line.free_qty, 0.0)
+
+    @api.depends('approval_id.picking_ids.move_ids.product_uom_qty', 'approval_id.picking_ids.move_ids.state',
+                 'approval_id.shortage_picking_id.move_ids.state', 'quantity')
+    def _compute_transferred_qty(self):
+        for line in self:
+            request = line.approval_id
+            moves = (request.picking_ids | request.shortage_picking_id).move_ids.filtered(
+                lambda m: m.product_id == line.product_id and m.state != 'cancel')
+            line.transferred_qty = sum(moves.mapped('product_qty'))
+            line.remaining_qty = max(line.quantity - line.transferred_qty, 0.0) \
+                if request.request_type == 'internal' and request.state in ('pending', 'done') else 0.0
 
     # ------------------------------------------------------------------
     # Helpers

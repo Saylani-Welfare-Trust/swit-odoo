@@ -31,16 +31,10 @@
                 <attribute name="invisible">1</attribute>
             </xpath>
             <xpath expr="//div[@name='button_box']" position="inside">
-                <button name="action_view_material_request" type="object"
+                <button name="action_view_material_requests" type="object"
                         class="oe_stat_button" icon="fa-file-text-o"
-                        invisible="not material_request_id">
-                    <field name="material_request_id" widget="statinfo" string="Source MR"/>
-                </button>
-                <!-- The other Purchase Requests made for the same Material Request -->
-                <button name="action_view_material_request_requisitions" type="object"
-                        class="oe_stat_button" icon="fa-list"
-                        invisible="material_request_requisition_count &lt; 2">
-                    <field name="material_request_requisition_count" widget="statinfo" string="PRs on this MR"/>
+                        invisible="not material_request_count">
+                    <field name="material_request_count" widget="statinfo" string="Material Requests"/>
                 </button>
                 <!-- Who deleted which of this PR's lines, and when -->
                 <button name="action_view_deleted_lines" type="object"
@@ -65,36 +59,22 @@
         </field>
     </record>
 
-    <!-- Purchase Requests are created from a Material Request only, never directly -->
-    <record id="view_purchase_requisition_form_no_create" model="ir.ui.view">
-        <field name="name">purchase.requisition.form.no.create</field>
+    <!-- The Material Requests whose shortage the request buys (an approved request
+         with a shortage, on no other open Purchase Request): their lines come with them -->
+    <record id="view_purchase_requisition_form_material_requests" model="ir.ui.view">
+        <field name="name">purchase.requisition.form.material.requests</field>
         <field name="model">purchase.requisition</field>
         <field name="inherit_id" ref="purchase_requisition.view_purchase_requisition_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//form" position="attributes">
-                <attribute name="create">0</attribute>
+            <xpath expr="//field[@name='vendor_id']" position="before">
+                <field name="material_request_ids" widget="many2many_tags"
+                       options="{'no_create': True}" readonly="state != 'draft'"
+                       invisible="is_blanket_order"
+                       placeholder="Approved requests with a shortage"/>
             </xpath>
-        </field>
-    </record>
-
-    <record id="view_purchase_requisition_list_no_create" model="ir.ui.view">
-        <field name="name">purchase.requisition.list.no.create</field>
-        <field name="model">purchase.requisition</field>
-        <field name="inherit_id" ref="purchase_requisition.view_purchase_requisition_tree"/>
-        <field name="arch" type="xml">
-            <xpath expr="//tree" position="attributes">
-                <attribute name="create">0</attribute>
-            </xpath>
-        </field>
-    </record>
-
-    <record id="view_purchase_requisition_kanban_no_create" model="ir.ui.view">
-        <field name="name">purchase.requisition.kanban.no.create</field>
-        <field name="model">purchase.requisition</field>
-        <field name="inherit_id" ref="purchase_requisition.view_purchase_requisition_kanban"/>
-        <field name="arch" type="xml">
-            <xpath expr="//kanban" position="attributes">
-                <attribute name="create">0</attribute>
+            <xpath expr="//field[@name='line_ids']/tree/field[@name='product_id']" position="after">
+                <field name="material_request_line_id" column_invisible="1"/>
+                <field name="material_request_ref_id" optional="show" readonly="1" column_invisible="parent.is_blanket_order"/>
             </xpath>
         </field>
     </record>

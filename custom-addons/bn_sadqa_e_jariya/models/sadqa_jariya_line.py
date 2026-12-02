@@ -40,7 +40,9 @@ class SadqaJariyaLine(models.Model):
     disbursement_category_id = fields.Many2one('sadqa.jariya.disbursement.category', string='Disbursement Category')
     product_id = fields.Many2one('product.product', string='Product')
     product_domain = fields.Char('Product Domain', compute='_compute_product_domain', default="[]", store=True)
-    on_hand_qty = fields.Float(string='On Hand Quantity', compute='_compute_on_hand_qty')
+    on_hand_qty = fields.Float(string='On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+                               help="On hand in the warehouse of the line's Branch / Site.")
+    stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
     is_hod = fields.Boolean('Is HOD', readonly=True, help="Line added automatically at HOD Approval.")
 
     collection_point = fields.Selection(collection_point_selection, string='Collection Point')
@@ -73,10 +75,12 @@ class SadqaJariyaLine(models.Model):
     )
     media_count = fields.Integer(compute='_compute_media_count', string='Media Count')
 
-    @api.depends('product_id')
+    @api.depends('product_id', 'node_id')
     def _compute_on_hand_qty(self):
+        # in the warehouse of the line's Branch / Site
+        Warehouse = self.env['stock.warehouse']
         for rec in self:
-            rec.on_hand_qty = rec.product_id.qty_available if rec.product_id else 0.0
+            rec.on_hand_qty = Warehouse._on_hand_for_branch(rec.product_id, rec.node_id)
 
     @api.depends('media_ids')
     def _compute_media_count(self):

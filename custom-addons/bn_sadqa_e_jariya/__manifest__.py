@@ -1,6 +1,6 @@
 {
     'name': 'Sadqa e Jariya',
-    'version': '17.0.2.28',
+    'version': '17.0.2.29',
     'author': 'BytesNode',
     'website': 'https://bytesnode.com/',
     'license': 'LGPL-3',
@@ -37,6 +37,7 @@
         'reports/donee_profile_report.xml',
 
         'views/sadqa_jariya.xml',
+        'views/on_hand_views.xml',
         'views/sadqa_jariya_line.xml',
         'views/sadqa_jariya_fetch_log.xml',
         'views/configuration_search_views.xml',

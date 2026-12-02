@@ -86,14 +86,16 @@ class WelfareLine(models.Model):
     
 
     on_hand_qty = fields.Float(
-        string='On Hand Quantity',
-        compute='_compute_on_hand_qty'
-    )
+        string='On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        help="On hand in the warehouse of the line's Branch / Site.")
+    stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 
-    @api.depends('product_id')
+    @api.depends('product_id', 'node_id')
     def _compute_on_hand_qty(self):
+        # in the warehouse of the line's Branch / Site
+        Warehouse = self.env['stock.warehouse']
         for rec in self:
-            rec.on_hand_qty = rec.product_id.qty_available if rec.product_id else 0.0
+            rec.on_hand_qty = Warehouse._on_hand_for_branch(rec.product_id, rec.node_id)
     
     company_id = fields.Many2one(
         'res.company',

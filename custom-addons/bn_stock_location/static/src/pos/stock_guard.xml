@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <t t-name="bn_stock_location.ProductCard" t-inherit="point_of_sale.ProductCard" t-inherit-mode="extension">
+        <xpath expr="//article" position="attributes">
+            <attribute name="t-att-class">{'bn-out-of-stock opacity-50 pe-none': props.bnStock and props.bnStock.disabled}</attribute>
+            <attribute name="t-att-aria-disabled">props.bnStock and props.bnStock.disabled ? 'true' : undefined</attribute>
+        </xpath>
+        <xpath expr="//span[hasclass('price-tag')]" position="after">
+            <span t-if="props.bnStock" class="bn-on-hand small py-1"
+                  t-att-class="props.bnStock.disabled ? 'text-danger fw-bold' : 'text-muted'">
+                On hand: <t t-esc="props.bnStock.text"/>
+            </span>
+        </xpath>
+    </t>
+    <t t-name="bn_stock_location.ProductsWidget" t-inherit="point_of_sale.ProductsWidget" t-inherit-mode="extension">
+        <xpath expr="//ProductCard" position="attributes">
+            <attribute name="bnStock">pos.bnStockInfo(product)</attribute>
+        </xpath>
+    </t>
+</templates>
