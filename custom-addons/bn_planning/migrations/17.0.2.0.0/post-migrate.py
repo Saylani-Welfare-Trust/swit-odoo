@@ -49,7 +49,7 @@ def migrate(cr, version):
     # the Branch / Site of a plan is its warehouse's now
     env.add_to_compute(Plan._fields['node_id'], plans)
     plans.flush_recordset(['node_id'])
-    deleted = env['bn.deleted.record']._deleted_ids('monthly.planning')
+    deleted = set()  # Delete with Remarks is gone: no hidden plans
     for plan in plans.filtered(lambda p: not p.node_id):
         _logger.warning('Planning: plan %s (%s): its warehouse %s has no Branch / Site; set it on the warehouse.',
                         plan.display_name, plan.id, plan.warehouse_id.display_name)

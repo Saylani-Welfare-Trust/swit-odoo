@@ -146,9 +146,11 @@ class TestPlans(PlanningCase):
         self.assertFalse(self._line_of(welfare.welfare_line_ids).plan_id)
 
     def test_only_draft_plans_are_deleted(self):
+        draft = self._plan('weekly')
+        draft.with_user(self.planner).unlink()  # who creates a plan deletes it while it is a Draft
+        self.assertFalse(draft.exists())
+        self.env.transaction.clear()
         plan = self._plan('weekly')
-        with self.assertRaises(AccessError):
-            plan.with_user(self.planner).unlink()  # a Planning User never deletes plans
         plan.with_user(self.planner).action_submit()
         with self.assertRaisesRegex(UserError, 'Draft'):
             plan.with_user(self.head).unlink()
@@ -376,16 +378,13 @@ class TestSources(PlanningCase):
         line = self._line_of(welfare.welfare_line_ids)
         self.assertEqual((line.quantity, line.status), (9, 'planned'))
 
-    def test_soft_deleted_application_leaves_the_plan(self):
+    def test_deleted_application_leaves_the_plan(self):
         welfare = self._welfare(self.d(3))
         welfare.state = 'reject'  # Welfare deletes Draft or Rejected applications only
         line = self._line_of(welfare.welfare_line_ids)
         self.assertEqual(line.status, 'cancelled')
-        welfare.bn_soft_delete('test')
+        welfare.unlink()
         self.assertFalse(line.exists())
-        entry = self.env['bn.deleted.record'].search([('res_model', '=', 'welfare'), ('res_id', '=', welfare.id)])
-        entry.action_restore()
-        self.assertTrue(self._line_of(welfare.welfare_line_ids))
 
 
 @tagged('post_install', '-at_install')
@@ -693,7 +692,7 @@ class TestAccess(PlanningCase):
         with self.assertRaises(AccessError):
             self._plan('weekly', self.d(40), user=self.auditor)
 
-    def test_soft_delete_plan(self):
+    def test_delete_draft_plan(self):
         month = self._plan('monthly', self.d(1))
         week = self._plan('weekly', self.d(1))
         manual = self._manual(week)
@@ -701,10 +700,6 @@ class TestAccess(PlanningCase):
         welfare.state = 'approve'
         auto = self._line_of(welfare.welfare_line_ids)
         self.assertEqual(auto.plan_id, week)
-        week.with_user(self.head).bn_soft_delete('wrong week')
+        week.with_user(self.head).unlink()
         self.assertEqual(auto.plan_id, month, 'its program lines go to the next plan covering them')
-        self.assertFalse(manual.active, 'its manual lines are hidden with it')
-        entry = self.env['bn.deleted.record'].search([('res_model', '=', 'monthly.planning'), ('res_id', '=', week.id)])
-        entry.action_restore()
-        self.assertTrue(manual.active)
-        self.assertEqual(auto.plan_id, week)
+        self.assertFalse(manual.exists(), 'its manual lines are deleted with it')

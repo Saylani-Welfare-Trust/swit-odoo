@@ -1,2 +1,0 @@
-id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
-access_bn_deleted_record_restore,bn.deleted.record restore,model_bn_deleted_record,group_restore_deleted,1,1,0,0

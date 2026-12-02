@@ -4,7 +4,6 @@ from datetime import datetime, time, timedelta
 import pytz
 
 from odoo import _, api, fields, models, tools
-from odoo.addons.bn_soft_delete.models.base import not_deleted_sql
 from odoo.exceptions import UserError
 from odoo.osv import expression
 
@@ -200,7 +199,7 @@ class PosDdReport(models.Model):
             LEFT JOIN product_template pt ON pt.id = pp.product_tmpl_id
             LEFT JOIN loc_tree lt ON lt.id = dd.analytic_account_id
             WHERE %s
-        """ % not_deleted_sql('direct.deposit', 'dd'))
+        """ % 'TRUE')
 
     # ------------------------------------------------------------------
     # ACCESS HELPERS

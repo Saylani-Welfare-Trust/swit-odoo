@@ -66,9 +66,9 @@ class LivestockSlaugtherWizard(models.TransientModel):
 
         records_by_location = defaultdict(lambda: self.env['livestock.slaugther'])
         for rec in records:
-            # the source location: the POS location the animal was sold at
-            # (Order Transfer brings it there, Bulk Transfer sends it from there)
-            site_loc = rec._slaughter_source_location()
+            # Order Transfer brings the animal to where it waits for slaughter;
+            # Bulk Transfer sends it from where Slaughtered put it
+            site_loc = rec._bulk_source_location() if self.is_bulk else rec._slaughter_source_location()
             if site_loc == self.dest_location_id:
                 raise ValidationError(_('%s: %s is where the animal already is (or goes). Please select another location.')
                                       % (rec.name, site_loc.display_name))
@@ -148,20 +148,7 @@ class LivestockSlaugtherWizard(models.TransientModel):
                 'company_id': self.env.company.id,
             })
 
-        # Confirm, assign, set done quantities and validate
-        picking.action_confirm()
-        try:
-            picking.action_assign()
-        except Exception:
-            # Some configurations need force_assign
-            picking._action_assign()  # fallback - in many Odoo versions this reserves or raises
-
-        # Set done qtys on moves
-        for mv in picking.move_ids:
-            mv.quantity = mv.product_uom_qty
-
-        # Validate (this will create stock.move.line if needed and finish the picking)
-        picking.button_validate()
+        self.env['livestock.slaugther']._validate_livestock_picking(picking)
 
         if self.is_bulk:
             # the source location stays the POS location the record was made with
