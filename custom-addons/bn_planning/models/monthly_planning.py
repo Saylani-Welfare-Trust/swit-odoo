@@ -411,7 +411,8 @@ class MonthlyPlanning(models.Model):
         lines = self.line_ids.filtered(lambda l: l.kind == 'goods' and l.status == 'planned' and l.product_id)
         if not lines:
             raise UserError(_('No planned goods in %s.', self.display_name))
-        mode = 'difference' if lines.filtered('purchase_requisition_ids') else 'full'
+        mode = 'difference' if lines.filtered(lambda l: l.purchase_requisition_ids or l._open_supply_pickings()) \
+            else 'full'
         return lines._open_pr_wizard(mode)
 
     def action_open_lines(self):

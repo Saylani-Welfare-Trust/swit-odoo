@@ -523,6 +523,71 @@ class TestOutputs(PlanningCase):
         wizard.action_confirm()
         self.assertEqual(len(a.purchase_requisition_ids), 2)
 
+    def test_own_stock_first_then_transfer_then_purchase(self):
+        """Gulshan needs 50 and has 10; Lahore has 70 free with 25 planned:
+        45 spare. Gulshan's own 10 first, 40 transferred from Lahore, nothing
+        bought; with Transfer Qty lowered to 30, 10 are bought."""
+        Quant = self.env['stock.quant']
+        Quant._update_available_quantity(self.rice, self.wh_gulshan.lot_stock_id, 10)
+        Quant._update_available_quantity(self.rice, self.wh_lahore.lot_stock_id, 70)
+        lahore_plan = self._plan('weekly', self.d(1), warehouse=self.wh_lahore)
+        self._manual(lahore_plan, qty=25)
+        plan = self._plan('weekly', self.d(1))
+        line = self._manual(plan, qty=50)
+        self.assertEqual((line.covered_qty, line.short_qty), (10, 40))
+        action = plan.with_user(self.planner).action_shortfall()
+        wizard = self.env['monthly.planning.pr.wizard'].with_user(self.buyer).with_context(action['context']).create({})
+        wline = wizard.line_ids
+        self.assertEqual(wline.warehouse_id, self.wh_gulshan)
+        self.assertEqual((wline.on_hand_qty, wline.need_qty, wline.available_elsewhere_qty,
+                          wline.transfer_qty, wline.order_qty), (10, 40, 45, 40, 0))
+        result = wizard.action_confirm()
+        self.assertEqual(result['res_model'], 'stock.picking', 'only a transfer: nothing to buy')
+        picking = line.supply_picking_ids
+        self.assertEqual(len(picking), 1)
+        self.assertEqual(picking.location_id, self.wh_lahore.lot_stock_id)
+        self.assertEqual(picking.location_dest_id, self.wh_gulshan.lot_stock_id)
+        self.assertEqual(picking.move_ids.product_uom_qty, 40)
+        self.assertEqual(picking.state, 'assigned', 'reserved at once at Lahore')
+        self.assertFalse(line.purchase_requisition_ids)
+        # Lahore's spare is now reserved: a second wizard finds only 5 there
+        other = self._plan('daily', self.d(1), warehouse=self.wh_gulshan, programs=self.p_ration)
+        line2 = self._manual(other, qty=12, program=self.p_ration)
+        wizard = self.env['monthly.planning.pr.wizard'].with_user(self.buyer).with_context(
+            planning_line_ids=line2.ids, default_mode='full').create({})
+        self.assertEqual((wizard.line_ids.need_qty, wizard.line_ids.available_elsewhere_qty,
+                          wizard.line_ids.transfer_qty, wizard.line_ids.order_qty), (12, 5, 5, 7))
+        wizard.line_ids.transfer_qty = 3
+        wizard.line_ids._onchange_transfer_qty()
+        self.assertEqual(wizard.line_ids.order_qty, 9)
+        result = wizard.action_confirm()
+        pr = self.env['purchase.requisition'].browse(result['res_id'])
+        self.assertEqual(pr.line_ids.product_qty, 9)
+        self.assertEqual(pr.line_ids.product_uom_id, self.rice.uom_id)
+        self.assertEqual(line2.supply_picking_ids.move_ids.product_uom_qty, 3)
+
+    def test_transfer_refused_when_spare_is_gone(self):
+        Quant = self.env['stock.quant']
+        Quant._update_available_quantity(self.rice, self.wh_lahore.lot_stock_id, 20)
+        plan = self._plan('weekly', self.d(1))
+        line = self._manual(plan, qty=20)
+        wizard = self.env['monthly.planning.pr.wizard'].with_user(self.buyer).with_context(
+            planning_line_ids=line.ids, default_mode='full').create({})
+        self.assertEqual(wizard.line_ids.transfer_qty, 20)
+        Quant._update_available_quantity(self.rice, self.wh_lahore.lot_stock_id, -15)  # used meanwhile
+        self.env.invalidate_all()
+        with self.assertRaisesRegex(ValidationError, 'only 5'):
+            wizard.action_confirm()
+
+    def test_two_lines_never_count_the_same_stock(self):
+        self.env['stock.quant']._update_available_quantity(self.rice, self.wh_gulshan.lot_stock_id, 8)
+        plan = self._plan('weekly', self.d(1))
+        first = self._manual(plan, qty=5, date=self.d(1))
+        second = self._manual(plan, qty=5, date=self.d(2))
+        self.assertEqual((first.covered_qty, first.short_qty), (5, 0))
+        self.assertEqual((second.covered_qty, second.short_qty), (3, 2))
+        self.assertEqual(first.on_hand_qty, second.on_hand_qty, 'on hand is the same figure on both')
+
     def test_tentative_never_purchased(self):
         plan = self._plan('monthly', self.d(1))
         welfare = self._welfare(self.d(3), product=self.rice, qty=5)

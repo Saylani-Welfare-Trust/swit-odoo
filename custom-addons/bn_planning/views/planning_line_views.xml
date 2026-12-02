@@ -16,7 +16,10 @@
                 <field name="partner_id" optional="hide"/>
                 <field name="product_id" optional="show"/>
                 <field name="quantity" sum="Quantity" optional="show"/>
+                <field name="uom_id" optional="show"/>
                 <field name="on_hand_qty" optional="hide"/>
+                <field name="covered_qty" optional="hide"/>
+                <field name="short_qty" optional="show" decoration-danger="short_qty &gt; 0"/>
                 <field name="direction" optional="show"/>
                 <field name="kind" optional="hide"/>
                 <field name="payment_channel" optional="hide"/>
@@ -66,6 +69,9 @@
                             <field name="quantity"/>
                             <field name="uom_id"/>
                             <field name="on_hand_qty"/>
+                            <field name="covered_qty" invisible="kind != 'goods'"/>
+                            <field name="short_qty" invisible="kind != 'goods'"/>
+                            <field name="supply_picking_ids" widget="many2many_tags" invisible="not supply_picking_ids"/>
                             <field name="amount"/>
                             <field name="direction"/>
                             <field name="kind"/>

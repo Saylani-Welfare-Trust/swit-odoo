@@ -18,7 +18,7 @@
                      invisible="mode != 'difference'">
                     <p class="mb-0">
                         <strong>Difference mode:</strong>
-                        Order Qty = Demand − Already Ordered − On Hand.
+                        Short = Demand − Already Ordered − Free Here.
                         If a product shows 0 in "Already Ordered", no
                         previous requisition is linked to those plan
                         lines yet: use Full mode to raise the first one.
@@ -29,10 +29,19 @@
                      invisible="mode != 'full'">
                     <p class="mb-0">
                         <strong>Full mode:</strong>
-                        Order Qty = Demand − On Hand (in the warehouses of the
-                        lines). Every selected line must be free of any
+                        Short = Demand − Free Here (free stock of each line's
+                        warehouse, used first). Every selected line must be free of any
                         previous requisition. Only planned goods lines count:
                         tentative, done and cancelled lines never do.
+                    </p>
+                </div>
+
+                <div class="alert alert-light border" role="status">
+                    <p class="mb-0">
+                        What is short is first <strong>transferred</strong> from the
+                        other warehouses that have spare stock (free stock less their
+                        own planned demand), then <strong>purchased</strong>:
+                        Order Qty = Short − Transfer Qty. Lower Transfer Qty to buy more.
                     </p>
                 </div>
 
@@ -44,12 +53,15 @@
 
                         <field name="product_id" readonly="1" force_save="1"
                                options="{'no_create': True, 'no_open': True}"/>
-                        <field name="uom_id"
-                               options="{'no_create': True, 'no_open': True}"/>
+                        <field name="warehouse_id" readonly="1" force_save="1" options="{'no_open': True}"/>
+                        <field name="uom_id" readonly="1" force_save="1" options="{'no_open': True}"/>
                         <field name="demand_qty" readonly="1" force_save="1"/>
                         <field name="already_ordered_qty" readonly="1" force_save="1"
                                column_invisible="parent.mode != 'difference'"/>
                         <field name="on_hand_qty" readonly="1" force_save="1"/>
+                        <field name="need_qty" readonly="1" force_save="1"/>
+                        <field name="available_elsewhere_qty" readonly="1" force_save="1"/>
+                        <field name="transfer_qty"/>
                         <field name="order_qty"/>
                         <field name="date_required"/>
                         <field name="price_unit"/>
@@ -60,7 +72,7 @@
                 <footer>
                     <button name="action_confirm"
                             type="object"
-                            string="Generate PR"
+                            string="Transfer and Order"
                             class="btn-primary"/>
                     <button string="Cancel"
                             special="cancel"
