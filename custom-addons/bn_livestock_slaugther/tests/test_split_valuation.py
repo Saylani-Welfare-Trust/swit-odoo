@@ -68,5 +68,10 @@ class TestSplitValuation(LivestockCase):
     def test_animal_must_be_there(self):
         goat, _meat, _skin, cut_at, split = self._setup_split()
         self.env['stock.quant']._update_available_quantity(goat, cut_at, -1)
+        self.env.company.stop_negative_stock = True
         with self.assertRaisesRegex(ValidationError, 'Not enough'):
             split.with_user(self.manager).action_update_inventory()
+        # Stop Negative Stock off: the split goes through, the animal's stock below zero
+        self.env.company.stop_negative_stock = False
+        split.with_user(self.manager).action_update_inventory()
+        self.assertLess(goat.with_context(location=cut_at.id).qty_available, 0)

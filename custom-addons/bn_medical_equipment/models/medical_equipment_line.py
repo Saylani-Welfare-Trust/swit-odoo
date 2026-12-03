@@ -102,6 +102,9 @@ class DonationHomeServiceLine(models.Model):
         Validate that entered quantity does not exceed available stock
         in the source location (e.g., WH/Stock) for internal transfers.
         """
+        # only with Stop Negative Stock: otherwise stock may go below zero
+        if not self.env.company.stop_negative_stock:
+            return
         if self.product_id and self.product_id.detailed_type != 'service':
             # the location the equipment is shipped from
             source_location = self._source_location()

@@ -449,9 +449,14 @@ class TestMicrofinance(TransactionCase):
         loan.product_line_ids.filtered(lambda l: l.product_id == battery).quantity = 2   # only 1 in stock
         loan.sudo().warehouse_location_id = self.warehouse.lot_stock_id
         self.assertFalse(loan.product_line_ids.filtered(lambda l: l.product_id == battery).on_hand_qty >= 2)
-        loan.sudo().write({'state': 'approve'})
+        loan.sudo().write({'state': 'approve', 'delivery_date': fields.Date.today()})
+        self.env.company.stop_negative_stock = True
         with self.assertRaisesRegex(ValidationError, 'Battery T'):
             loan.sudo()._create_microfinance_sale_order()
+        # Stop Negative Stock off: delivered all the same (the stock may go below zero)
+        self.env.company.stop_negative_stock = False
+        loan.sudo()._create_microfinance_sale_order()
+        self.assertTrue(loan.sudo().sale_order_id)
 
     def test_form_locked_after_its_step(self):
         """One state rule on every program form: the application is filled in
