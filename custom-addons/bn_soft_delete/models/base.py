@@ -112,7 +112,7 @@ class Base(models.AbstractModel):
                 if (field is not None and field.type == 'one2many' and isinstance(value, (list, tuple))
                         and self.env[field.comodel_name]._bn_is_bn_model()
                         and any(isinstance(cmd, (list, tuple)) and cmd and cmd[0] in (2, 3, 5) for cmd in value)):
-                    # self._bn_check_lines_editable()
+                    self._bn_check_lines_editable()
                     break
         return super().write(vals)
 
