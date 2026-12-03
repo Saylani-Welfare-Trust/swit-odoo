@@ -24,6 +24,8 @@ class RiderCollectionNode(models.Model):
     """A collection belongs to its box: the Branch / Site of the box's
     registration, before the POS it was paid at."""
     _inherit = 'rider.collection'
+    # its rider is filtered in the picker but not checked on save: collections are
+    # made at the POS from the key issuance, whose rider was checked when issued
 
     @api.model
     def _node_sources(self):

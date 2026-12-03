@@ -39,7 +39,8 @@ class SadqaJariyaLine(models.Model):
     application_type_id = fields.Many2one('sadqa.jariya.application.type', string='Disbursement Application Type')
     disbursement_category_id = fields.Many2one('sadqa.jariya.disbursement.category', string='Disbursement Category')
     product_id = fields.Many2one('product.product', string='Product')
-    product_domain = fields.Char('Product Domain', compute='_compute_product_domain', default="[]", store=True)
+    # computed live (not saved): a saved filter kept the old rule on older lines
+    product_domain = fields.Char('Product Domain', compute='_compute_product_domain')
     on_hand_qty = fields.Float(string='On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
                                help="On hand in the warehouse of the line's Branch / Site.")
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')

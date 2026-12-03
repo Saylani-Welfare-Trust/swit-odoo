@@ -111,7 +111,7 @@
                                    options="{'no_create': True}"
                                    readonly="state not in ['draft', 'completed']" required="1"/>
                             <!-- Picked any time before Send for Inquiry -->
-                            <field name="employee_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="state not in ['draft', 'completed', 'form_sent', 'form_filled']"/>
+                            <field name="employee_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="state not in ['draft', 'completed', 'form_sent', 'form_filled']" context="{'employee_node': node_id}" />
                             <field name="institution_category" widget="radio" readonly="state not in ['draft', 'completed']" required="state == 'completed'"/>
                             <field name="institution_type" invisible="1"/>
                             <field name="subcategory" readonly="state not in ['draft', 'completed']"/>

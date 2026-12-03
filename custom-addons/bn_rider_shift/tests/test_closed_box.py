@@ -28,9 +28,11 @@ class BoxFlowCase(TransactionCase):
                                              'zone_id': cls.zone.id, 'sub_zone_id': cls.sub_zone.id})
         cls.installer = env['hr.employee'].create({
             'name': 'Installer I', 'cnic_no': '42101-9876501-1',
+            'analytic_account_id': cls.zone.id,  # works in the boxes' City (Karachi)
             'category_ids': [(6, 0, ref('bn_donation_box.installer_hr_employee_category').ids)]})
         cls.rider = env['hr.employee'].create({
             'name': 'Rider R', 'cnic_no': '42101-9876502-1',
+            'analytic_account_id': cls.zone.id,  # works in the boxes' City (Karachi)
             'category_ids': [(6, 0, ref('bn_donation_box.donation_box_rider_hr_employee_category').ids)]})
         cls.product = env['product.template'].create({
             'name': 'Steel Box', 'type': 'product', 'tracking': 'serial', 'is_donation_box': True,

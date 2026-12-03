@@ -9,6 +9,7 @@ class SadqaJariyaOfficerWizard(models.TransientModel):
     application_id = fields.Many2one('sadqa.jariya', string='Application', required=True, readonly=True)
     mode = fields.Selection([('reopen', 'Reopen Inquiry'), ('change', 'Change Inquiry Officer')], required=True, readonly=True)
     employee_category_id = fields.Many2one(related='application_id.employee_category_id')
+    node_id = fields.Many2one(related='application_id.node_id')
     employee_id = fields.Many2one('hr.employee', string='Inquiry Officer', required=True,
                                   domain="[('category_ids', 'in', [employee_category_id])]")
 

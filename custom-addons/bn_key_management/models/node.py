@@ -15,6 +15,10 @@ class KeyIssuanceNode(models.Model):
     _inherit = ['key.issuance', 'node.document.mixin']
 
     @api.model
+    def _node_employee_fields(self):
+        return super()._node_employee_fields() + ['rider_id']
+
+    @api.model
     def _node_sources(self):
         # the Branch / Site of the box the key opens, before the POS and a Zone / City
         return (['donation_box_registration_installation_id', 'donation_box_request_id', 'key_id']

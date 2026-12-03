@@ -24,7 +24,7 @@
                         <group name="donation_box_request_col_1">
                             <field name="employee_category_id" invisible="1" />
                             <field name="company_id" invisible="1" />
-                            <field name="rider_id" string="Installer" options="{'no_create': True, 'no_edit': True, 'no_open': True}" domain="[('category_ids', 'in', [employee_category_id])]" required="1" readonly="status != 'draft'" />
+                            <field name="rider_id" string="Installer" options="{'no_create': True, 'no_edit': True, 'no_open': True}" domain="[('category_ids', 'in', [employee_category_id])]" required="1" readonly="status != 'draft'" context="{'employee_node': node_id}" />
                             <field name="request_date" required="1" readonly="status != 'draft'" />
                         </group>
                         <group name="donation_box_request_col_2">

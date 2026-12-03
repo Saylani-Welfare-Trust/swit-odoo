@@ -6,6 +6,10 @@ class SadqaJariyaNode(models.Model):
     _inherit = ['sadqa.jariya', 'node.document.mixin']
 
     @api.model
+    def _node_employee_fields(self):
+        return super()._node_employee_fields() + ['employee_id']
+
+    @api.model
     def _node_sources(self):
         return super()._node_sources() + []
 

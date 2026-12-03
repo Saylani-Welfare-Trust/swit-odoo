@@ -30,7 +30,10 @@ class SadqaJariyaRecurringLine(models.Model):
 
     application_type_id = fields.Many2one('sadqa.jariya.application.type', string='Disbursement Application Type')
     disbursement_category_id = fields.Many2one('sadqa.jariya.disbursement.category', string='Disbursement Category')
-    product_id = fields.Many2one('product.product', string='Product')
+    # the products of its line: Is Sadqa-e-Jaria, or the HOD products added at HOD Approval
+    product_id = fields.Many2one('product.product', string='Product',
+                                 domain="['|', ('product_tmpl_id.is_sadqa_jariya', '=', True), "
+                                        "('product_tmpl_id.is_sadqa_jariya_hod', '=', True)]")
 
     collection_point = fields.Selection(collection_point_selection, string='Collection Point')
     analytic_account_id = fields.Many2one('account.analytic.account', string='Branch', index='btree_not_null')

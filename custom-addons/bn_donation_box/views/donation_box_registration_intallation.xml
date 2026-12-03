@@ -34,7 +34,7 @@
                             <field name="street" required="1" readonly="status in ['available', 'change_request', 'close']" />
                             <field name="landmark" required="1" readonly="status in ['available', 'change_request', 'close']" />
                             <field name="block_floor_office_no" required="1" readonly="status in ['available', 'change_request', 'close']" />
-                            <field name="installer_id" string="Installer" domain="[('category_ids', 'in', [employee_category_2_id])]" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="1" />
+                            <field name="installer_id" string="Installer" domain="[('category_ids', 'in', [employee_category_2_id])]" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="1" context="{'employee_node': node_id}" />
                             <field name="product_id" string="Box Category" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="1" />
                             <field name="lot_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" string="Box No." readonly="1" />
                             <field name="lock_no" readonly="1" />
