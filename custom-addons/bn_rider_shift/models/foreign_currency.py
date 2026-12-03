@@ -94,7 +94,8 @@ class ForeignCurrency(models.Model):
             raise UserError('Could not find a donation box registration for the selected box.')
 
         # Create rider collection with FCB remarks
-        rider_collection = self.env['rider.collection'].create({
+        # recorded under the "Foreign Currency" placeholder rider, which works in no City
+        rider_collection = self.env['rider.collection'].with_context(skip_node_employee_check=True).create({
             'rider_id': fc_rider.id,
             'date': fields.Date.today(),
             'donation_box_registration_installation_id': box.id,
@@ -140,7 +141,7 @@ class ForeignCurrency(models.Model):
                 'is_fcb': True,
                 'rider_collection_id': rider_collection.id,
             }
-            self.env['key.issuance'].sudo().create(key_issuance_vals)
+            self.env['key.issuance'].sudo().with_context(skip_node_employee_check=True).create(key_issuance_vals)
 
         # CHANGE STATE TO PAYMENT_RECEIVED
         self.write({'state': 'payment_received'})

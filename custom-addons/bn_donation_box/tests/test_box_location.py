@@ -1,3 +1,4 @@
+from odoo.exceptions import ValidationError
 from odoo.tests import TransactionCase, tagged
 
 
@@ -124,3 +125,75 @@ class TestBoxCity(TransactionCase):
         self.assertEqual(counts['donation.box.registration.installation'], 1)
         registration.invalidate_recordset(['node_id'])
         self.assertEqual(registration.node_id, self.gulberg)
+
+    def _employee(self, name, branch):
+        return self.env['hr.employee'].create({
+            'name': name, 'analytic_account_id': branch.id if branch else False,
+            'category_ids': [(4, self.env.ref('bn_donation_box.installer_hr_employee_category').id)]})
+
+    def test_installer_of_the_requests_city(self):
+        """The Installer picker of a request offers only the employees of its
+        Branch / Site's City, and the server refuses another City's employee."""
+        lahore_installer = self._employee('Lahore Installer', self.gulberg)
+        karachi_installer = self._employee('Karachi Installer', self.gulshan)
+        no_branch = self._employee('Installer Without Branch', False)
+        Employee = self.env['hr.employee'].with_context(employee_node=self.gulberg.id)
+        offered = Employee.browse([i for i, _n in Employee.name_search('Installer', limit=None)])
+        self.assertIn(lahore_installer, offered)
+        self.assertNotIn(karachi_installer, offered)
+        self.assertNotIn(no_branch, offered)
+        # a City node itself (no Branch below): its own City
+        offered = self.env['hr.employee'].with_context(employee_node=self.lahore.id).search([('name', 'ilike', 'Installer')])
+        self.assertEqual(offered, lahore_installer)
+        # no Branch / Site yet: nothing filtered
+        self.assertIn(karachi_installer, self.env['hr.employee'].with_context(employee_node=False).search([]))
+
+        Request = self.env['donation.box.request'].sudo()
+        request = Request.create({'warehouse_id': self.warehouse.id, 'picking_type_id': False,
+                                  'rider_id': lahore_installer.id})
+        with self.assertRaisesRegex(ValidationError, 'Lahore'):
+            request.rider_id = karachi_installer
+        with self.assertRaisesRegex(ValidationError, 'none'):
+            Request.create({'warehouse_id': self.warehouse.id, 'picking_type_id': False, 'rider_id': no_branch.id})
+        # the request moving to Karachi later does not block it; its next installer is a Karachi one
+        other = self.env['stock.warehouse'].create({'name': 'Box City WH 3', 'code': 'BXE', 'node_id': self.gulshan.id})
+        request.warehouse_id = other
+        request.rider_id = karachi_installer
+
+        # the picker passes the request's Branch / Site
+        from lxml import etree
+        arch = etree.fromstring(self.env['donation.box.request'].get_view(view_type='form')['arch'])
+        self.assertIn("'employee_node': node_id", arch.xpath("//field[@name='rider_id']")[0].get('context'))
+
+    def test_registration_installer_city(self):
+        request = self.env['donation.box.request'].sudo().create({'warehouse_id': self.warehouse.id, 'picking_type_id': False})
+        with self.assertRaises(ValidationError):
+            self._registration(request, installer_id=self._employee('KHI', self.gulshan).id)
+        self.assertTrue(self._registration(request, installer_id=self._employee('LHR', self.gulberg).id))
+
+    def test_every_employee_picker_filters_by_city(self):
+        """Each employee field a document checks against its City has a picker
+        that passes the document's Branch / Site (unless it is read-only)."""
+        from lxml import etree
+        checked = 0
+        for name in self.env.registry:
+            Model = self.env[name]
+            if not hasattr(Model, '_node_employee_fields') or Model._abstract or Model._transient:
+                continue
+            fields_ = Model._node_employee_fields()
+            if not fields_:
+                continue
+            view = Model.get_view(view_type='form')
+            if not view.get('id'):
+                continue  # no form of its own (edited in its document's list)
+            arch = etree.fromstring(view['arch'])
+            if arch.get('edit') == '0':
+                continue  # a read-only form (the line is edited in its document)
+            for field in fields_:
+                for node in arch.xpath("//field[@name='%s']" % field):
+                    if node.get('readonly') == '1':
+                        continue
+                    checked += 1
+                    self.assertIn('employee_node', node.get('context') or '',
+                                  '%s.%s: its picker does not filter by City' % (name, field))
+        self.assertGreater(checked, 0)

@@ -15,8 +15,9 @@
                     Each open inquiry moves to this officer, who completes the same report.
                 </div>
                 <group>
+                    <field name="node_id" invisible="1"/>
                     <field name="welfare_ids" widget="many2many_tags"/>
-                    <field name="employee_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
+                    <field name="employee_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" context="{'employee_node': node_id}" />
                 </group>
                 <footer>
                     <button string="Confirm" name="action_confirm" type="object" class="oe_highlight"/>

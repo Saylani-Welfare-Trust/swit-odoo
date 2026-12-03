@@ -8,3 +8,11 @@ class MedicalSecurityDepositNode(models.Model):
     @api.model
     def _node_sources(self):
         return super()._node_sources() + ['medical_equipment_id']
+
+
+class MedicalEquipmentNode(models.Model):
+    _inherit = 'medical.equipment'
+
+    @api.model
+    def _node_employee_fields(self):
+        return super()._node_employee_fields() + ['employee_id']
