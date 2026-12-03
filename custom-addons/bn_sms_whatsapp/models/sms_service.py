@@ -1,3 +1,5 @@
+from urllib.parse import parse_qsl
+
 import requests
 from odoo import models
 
@@ -20,6 +22,12 @@ class SmsService(models.Model):
             "msg": message,
             "mobileno": mobile
         }
+        # In plain SMS encoding @ is a zero byte, which networks / phones show as a blank space.
+        # Sent as Unicode it arrives: the gateway's Unicode flag (e.g. type=unicode) goes in this
+        # system parameter, only messages with an @ use it (Unicode parts hold 70 characters, not 160)
+        unicode_params = params_model.get_param('bn_sms_whatsapp.sms_unicode_params')
+        if unicode_params and '@' in message:
+            params.update(parse_qsl(unicode_params.strip().lstrip('?&')))
 
         response = requests.get(params_model.get_param('bn_sms_whatsapp.sms_url') or SMS_URL, params=params, timeout=30)
 
