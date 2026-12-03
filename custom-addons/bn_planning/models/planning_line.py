@@ -129,7 +129,7 @@ class PlanningLine(models.Model):
         'Covered', compute='_compute_stock_cover', digits='Product Unit of Measure',
         help="What the free stock of the line's warehouse covers, shared out over the planned goods lines "
              "of the product by date (earliest first).")
-    short_qty = fields.Float('Short', compute='_compute_stock_cover', digits='Product Unit of Measure',
+    short_qty = fields.Float('Forecast', compute='_compute_stock_cover', digits='Product Unit of Measure',
                              help='Quantity not covered by the free stock of its warehouse.')
     supply_picking_ids = fields.Many2many(
         'stock.picking', 'planning_line_supply_picking_rel', 'line_id', 'picking_id',
