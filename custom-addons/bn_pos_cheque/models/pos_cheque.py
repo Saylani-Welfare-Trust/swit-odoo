@@ -212,11 +212,20 @@ class POSCheque(models.Model):
         })
         move.action_post()
         self.move_id = move.id
+        self._reconcile_clearing(order, clearing_account)
 
-        # Reconcile with the receivable line of the same donor and amount, if
-        # the clearing account allows it and such a line exists.
-        if clearing_account.reconcile:
-            clearing_line = move.line_ids.filtered(lambda l: l.account_id == clearing_account)
+    def _reconcile_clearing(self, order, clearing_account):
+        """Match the deposit's clearing line with the receivable line of the
+        same donor and amount: of the session's closing entry first. That
+        entry may still be a draft (Accounts post it after checking it): the
+        match is then made when they post it (pos.session)."""
+        self.ensure_one()
+        move = self.move_id
+        partner_id = self.donor_id.id or False
+        if move and clearing_account.reconcile:
+            clearing_line = move.line_ids.filtered(lambda l: l.account_id == clearing_account and not l.reconciled)
+            if not clearing_line:
+                return
             domain = [
                 ('account_id', '=', clearing_account.id),
                 ('partner_id', '=', partner_id),

@@ -57,6 +57,8 @@ class TestUnbalancedClose(PosSessionCase):
         self.assertEqual(result, {'successful': True})
         self.assertEqual(self.session.state, 'closed')
         move = self.session.move_id
+        self.assertEqual(move.state, 'draft', 'left for Accounts to check and post')
+        move.action_post()
         self.assertEqual(move.state, 'posted')
         line = move.line_ids.filtered(lambda l: l.account_id == difference_account)
         self.assertEqual((line.debit, line.credit), (100, 0), "the 100 of sales without payment")

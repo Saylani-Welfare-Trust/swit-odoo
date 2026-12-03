@@ -1,6 +1,7 @@
 from odoo.exceptions import AccessError, UserError
 from odoo.tools import float_is_zero, formatLang
-from odoo import models, fields, _
+from odoo import api, models, fields, _
+import json
 import logging
 
 from markupsafe import Markup
@@ -10,6 +11,28 @@ _logger = logging.getLogger(__name__)
 
 class PosSession(models.Model):
     _inherit = 'pos.session'
+
+    # Matches (journal item ids) the closing would have reconciled: made when
+    # Accounts post the session's entry. Kept, so a reposted entry is matched again.
+    closing_reconcile_pending = fields.Text(copy=False, readonly=True)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        # no new session of a counter while one of its closed sessions has its
+        # entry in draft (Accounts post it after checking it)
+        configs = self.env['pos.config'].browse([vals.get('config_id') for vals in vals_list if vals.get('config_id')])
+        configs._check_closing_entries_posted()
+        return super().create(vals_list)
+
+    def _after_closing_entry_posted(self):
+        """The session's entry was posted: the reconciliations of its closing."""
+        Line = self.env['account.move.line'].sudo()
+        for session in self.sudo():
+            for ids in json.loads(session.closing_reconcile_pending or '[]'):
+                lines = Line.browse(ids).exists().filtered(lambda l: not l.reconciled)
+                if len(lines) > 1 and all(state == 'posted' for state in lines.mapped('parent_state')) \
+                        and len(lines.account_id) == 1:
+                    lines.with_company(session.company_id).reconcile()
 
     # ------------------------------------------------------------
     # CUSTOM FIELDS
@@ -354,7 +377,9 @@ class PosSession(models.Model):
             self.sudo()._post_statement_difference(cash_difference_before, False)
 
             if self.move_id.line_ids:
-                self.move_id.sudo().with_company(self.company_id)._post()
+                # The entry stays in draft: Accounts check it (analytic
+                # distribution ...) and post it. The next session of the
+                # counter cannot open until they have.
                 for dummy, amount_data in data.get('sales', {}).items():
                     self.env['account.move.line'].browse(amount_data['move_line_id']).sudo().with_company(self.company_id).write({
                         'price_subtotal': abs(amount_data['amount_converted']),
@@ -363,7 +388,12 @@ class PosSession(models.Model):
                 self.sudo().order_ids.filtered(lambda o: o.state == 'paid').write({'state': 'done'})
             else:
                 self.move_id.sudo().unlink()
-            self.sudo().with_company(self.company_id)._reconcile_account_move_lines(data)
+            # a draft entry cannot be reconciled: the matches are recorded, and
+            # made when the entry is posted (_after_closing_entry_posted)
+            pending = []
+            self.sudo().with_company(self.company_id).with_context(
+                bn_defer_reconcile=pending if self.move_id else None)._reconcile_account_move_lines(data)
+            self.sudo().closing_reconcile_pending = json.dumps(pending) if pending else False
         else:
             self.sudo()._post_statement_difference(self.cash_register_difference, False)
 
