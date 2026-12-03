@@ -95,3 +95,57 @@ class TestRfqCreation(TransactionCase):
         other.assigned_employee_ids |= self.officer
         offered = self._wizard(request).procurement_line_ids.requisition_line_id.requisition_id
         self.assertIn(other, offered)
+
+    def test_other_requests_on_the_rfq_keep_their_workflow(self):
+        """A request whose lines go on another request's RFQs (Procurement Manager
+        Approval page) moves on to RFQ Sent like the source one, not Closed."""
+        request = self._request('procurement_approval')
+        other = self._request('procurement_approval')
+        wizard = self._wizard(request)
+        picked = wizard.procurement_line_ids.filtered(lambda e: e.requisition_id == other)
+        self.assertEqual(len(picked), 2)
+        picked.write({'selected': True})
+        wizard.action_create_rfqs()
+        self.assertEqual((request.state, other.state), ('rfq_sent', 'rfq_sent'))
+        self.assertTrue(all(other.line_ids.mapped('is_locked')))
+
+    def test_units_of_one_product_are_added_up_right(self):
+        """2 Dozen on one request and 6 Units on another: one RFQ line of 30 Units."""
+        dozen, unit = self.env.ref('uom.product_uom_dozen'), self.env.ref('uom.product_uom_unit')
+        request = self._request('procurement_approval')
+        request.line_ids.filtered(lambda l: l.product_id == self.rice).write(
+            {'product_uom_id': dozen.id, 'product_qty': 2})
+        other = self._request('procurement_approval')
+        other.line_ids.filtered(lambda l: l.product_id == self.rice).write(
+            {'product_uom_id': unit.id, 'product_qty': 6})
+        wizard = self._wizard(request)
+        wizard.procurement_line_ids.filtered(
+            lambda e: e.requisition_id == other and e.product_id == self.rice).write({'selected': True})
+        wizard.action_create_rfqs()
+        rfq_line = request.purchase_ids.order_line.filtered(lambda l: l.product_id == self.rice)
+        self.assertEqual((rfq_line.product_qty, rfq_line.product_uom), (30, unit))
+        # one unit throughout: kept as it is
+        request2 = self._request('procurement_approval')
+        request2.line_ids.filtered(lambda l: l.product_id == self.rice).write(
+            {'product_uom_id': dozen.id, 'product_qty': 2})
+        self._wizard(request2).action_create_rfqs()
+        rfq_line = request2.purchase_ids.order_line.filtered(lambda l: l.product_id == self.rice)
+        self.assertEqual((rfq_line.product_qty, rfq_line.product_uom), (2, dozen))
+
+    def test_nothing_left_to_order(self):
+        request = self._request('procurement_approval')
+        self._wizard(request).action_create_rfqs()
+        self.assertEqual(request.state, 'rfq_sent')
+        request.state = 'procurement_approval'
+        with self.assertRaises(ValidationError):
+            request.action_create_multi_vendor_rfqs()
+
+    def test_wizard_takes_the_request_of_its_button(self):
+        request = self._request('procurement_approval')
+        action = request.action_create_multi_vendor_rfqs()
+        # opened from elsewhere: another model's active_id is not the request
+        wizard = self.env['vendor.selection.wizard'].with_context(
+            action['context'], active_model='res.partner', active_id=self.vendor.id).create(
+            {'vendor_ids': [(6, 0, self.vendor.ids)]})
+        self.assertEqual(wizard.source_requisition_id, request)
+        self.assertEqual(wizard.source_line_ids.requisition_line_id, request.line_ids)

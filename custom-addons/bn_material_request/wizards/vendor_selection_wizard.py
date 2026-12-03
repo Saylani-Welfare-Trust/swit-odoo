@@ -61,7 +61,11 @@ class VendorSelectionWizard(models.TransientModel):
         other PRs for the same product(s) in any other (non-final) state."""
         res = super().default_get(fields_list)
 
-        active_id = self.env.context.get('active_id')
+        # the request whose button opened the wizard; active_id only when it is
+        # a Purchase Request's (another model's active_id is another record)
+        context = self.env.context
+        active_id = context.get('default_source_requisition_id') or (
+            context.get('active_model') == 'purchase.requisition' and context.get('active_id'))
         if not active_id:
             return res
         res['source_requisition_id'] = active_id
@@ -122,6 +126,15 @@ class VendorSelectionWizard(models.TransientModel):
         return categ
 
     def action_create_rfqs(self):
+        """Create one consolidated RFQ (Purchase Order) per selected vendor
+        from every selected line across all three pages. Lines for the same
+        product are summed into a single RFQ line (in one unit of measure); the
+        RFQ is tagged with every Purchase Request that contributed a line; every
+        consumed line is locked for that quantity (and fully locked once nothing
+        is left on it); and any Purchase Request left with every line locked is
+        closed.
+        """
+        self.ensure_one()
         # only when the Purchase Request's own flow allows it (as its buttons show)
         if self.source_requisition_id and not self.source_requisition_id._can_create_rfqs():
             raise ValidationError(_(
@@ -129,14 +142,6 @@ class VendorSelectionWizard(models.TransientModel):
                 request=self.source_requisition_id.display_name,
                 state=dict(self.source_requisition_id._fields['state']._description_selection(self.env)).get(
                     self.source_requisition_id.state, self.source_requisition_id.state)))
-        """Create one consolidated RFQ (Purchase Order) per selected vendor
-        from every selected line across all three pages. Lines for the same
-        product are summed into a single RFQ line; the RFQ is tagged with
-        every Purchase Request that contributed a line; every consumed line
-        is locked for that quantity (and fully locked once nothing is left on
-        it); and any Purchase Request left with every line locked is closed.
-        """
-        self.ensure_one()
 
         if not self.vendor_ids:
             raise ValidationError(_('Please select at least one vendor.'))
@@ -175,11 +180,20 @@ class VendorSelectionWizard(models.TransientModel):
 
         # Sum quantities per product across every selected line (regardless of
         # which PR it came from) - each vendor's RFQ gets one line per product.
-        product_qty_map = defaultdict(float)
-        product_uom_map = {}
+        # Lines of one product in different units (2 Dozen here, 5 Units there)
+        # are added up in the product's purchase unit, not as 2 + 5.
+        entries_by_product = defaultdict(list)
         for entry in selected:
-            product_qty_map[entry.product_id.id] += entry.qty_to_order
-            product_uom_map[entry.product_id.id] = entry.product_uom_id.id or entry.product_id.uom_id.id
+            entries_by_product[entry.product_id].append(entry)
+        product_qty_map = {}
+        product_uom_map = {}
+        for product, entries in entries_by_product.items():
+            uoms = {entry.product_uom_id or product.uom_id for entry in entries}
+            uom = uoms.pop() if len(uoms) == 1 else product.uom_po_id
+            product_uom_map[product.id] = uom.id
+            product_qty_map[product.id] = sum(
+                (entry.product_uom_id or product.uom_id)._compute_quantity(entry.qty_to_order, uom)
+                for entry in entries)
 
         contributing_requisitions = self.env['purchase.requisition']
         for entry in selected:

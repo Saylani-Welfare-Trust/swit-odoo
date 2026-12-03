@@ -134,10 +134,12 @@ class PurchaseRequisition(models.Model):
     def action_create_multi_vendor_rfqs(self):
         """Open wizard to create RFQs (Purchase Orders) for multiple vendors"""
         self.ensure_one()
-        
         if not self.line_ids:
             raise ValidationError(_('Please add product lines before creating RFQs for vendors.'))
-        
+        if all(line.is_locked for line in self.line_ids):
+            raise ValidationError(_('Every product of %s is already on an RFQ: there is nothing left to order.',
+                                    self.name or self.display_name))
+
         return {
             'type': 'ir.actions.act_window',
             'name': _('Select Vendors for RFQs'),

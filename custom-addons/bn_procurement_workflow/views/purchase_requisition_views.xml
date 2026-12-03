@@ -52,7 +52,7 @@
                  lines not yet on an RFQ, through "Create RFQs for Remaining Products".
                  Once someone is assigned to the request, only they see either button. -->
             <xpath expr="//button[@name='action_create_multi_vendor_rfqs']" position="attributes">
-                <attribute name="invisible">state not in ('procurement_approval') or not is_rfq_creator_allowed</attribute>
+                <attribute name="invisible">state != 'procurement_approval' or not is_rfq_creator_allowed or not has_lines_to_rfq</attribute>
             </xpath>
 
             <xpath expr="//field[@name='user_id']" position="after">

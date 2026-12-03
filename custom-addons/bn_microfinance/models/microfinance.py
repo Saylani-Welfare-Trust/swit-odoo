@@ -712,6 +712,8 @@ class Microfinance(models.Model):
         if not self.in_recovery:
             if not self.warehouse_location_id:
                 raise ValidationError(_('Please select the Warehouse Location the asset is delivered from.'))
+        # the stock check is Stop Negative Stock's: without it the delivery may go below zero
+        if not self.in_recovery and (self.warehouse_location_id.company_id or self.env.company).stop_negative_stock:
             Quant = self.env['stock.quant'].sudo()
             short = [line for line in lines
                      if Quant._get_available_quantity(line.product_id, self.warehouse_location_id) < line.quantity]

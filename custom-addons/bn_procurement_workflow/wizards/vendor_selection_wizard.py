@@ -33,7 +33,11 @@ class VendorSelectionWizard(models.TransientModel):
         # RFQs can be created on the same Purchase Request more than once (a
         # batch at a time): the first batch in Procurement Manager Approval,
         # later ones in RFQ Sent or further along.
-        state_before = requisition.state
+        # every request contributing lines (this one, and those of the
+        # "Procurement Manager Approval" page) keeps its own workflow
+        contributing = requisition | self.procurement_line_ids.filtered(
+            lambda entry: entry.selected and entry.qty_to_order).requisition_line_id.requisition_id
+        states_before = {request: request.state for request in contributing}
         result = super().action_create_rfqs()
 
         # super() returns the RFQ's form action when it created exactly one
@@ -49,11 +53,13 @@ class VendorSelectionWizard(models.TransientModel):
         # It only moves on to RFQ Sent once every line is on an RFQ: until then it
         # stays in Procurement Manager Approval, so the RFQs for the remaining
         # products are created from the same button.
-        if requisition:
-            if state_before == 'procurement_approval' and not requisition._get_lines_to_rfq():
-                requisition.state = 'rfq_sent'
+        # The same for the other requests whose lines went on these RFQs: not
+        # closed (super()), they go on to RFQ Sent once all their lines are out.
+        for request, state_before in states_before.items():
+            if state_before == 'procurement_approval' and not request._get_lines_to_rfq():
+                request.state = 'rfq_sent'
             else:
-                requisition.state = state_before
+                request.state = state_before
         # After the state: in RFQ Sent the new RFQs await selection, so the
         # approver's email is held back until then.
         rfqs.write({'designated_cxo_approver_id': self.designated_cxo_approver_id.id})

@@ -166,6 +166,9 @@ class DonationBoxRequestLine(models.Model):
             if source.usage != 'internal':
                 # e.g. a Receipt: the boxes come from outside, there is no stock to check.
                 continue
+            if not (source.company_id or self.env.company).stop_negative_stock:
+                # the stock check is Stop Negative Stock's
+                continue
             lot = line.lot_id if line.product_id.tracking != 'none' else None
             available = Quant._get_available_quantity(line.product_id, source, lot_id=lot, strict=False)
             if float_compare(available, 1.0, precision_digits=2) < 0:
