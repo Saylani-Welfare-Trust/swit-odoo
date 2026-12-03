@@ -162,7 +162,7 @@
                                     <field name="free_qty" optional="hide"/>
                                     <field name="live_shortage_qty" optional="show" column_invisible="parent.state not in ('draft', 'hod_approval', 'committee_approval', 'shariah_hold')"
                                            decoration-danger="live_shortage_qty &gt; 0"/>
-                                    <field name="shortage_qty" optional="show" column_invisible="parent.state in ('draft', 'hod_approval', 'committee_approval', 'shariah_hold')"
+                                    <field name="shortage_qty" string="Forecast" optional="show" column_invisible="parent.state in ('draft', 'hod_approval', 'committee_approval', 'shariah_hold')"
                                            decoration-warning="shortage_qty &gt; 0"/>
                                     <field name="transferred_qty" optional="hide" column_invisible="parent.state not in ('pending', 'done')"/>
                                     <field name="remaining_qty" optional="hide" column_invisible="parent.state not in ('pending', 'done')"

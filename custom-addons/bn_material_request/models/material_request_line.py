@@ -52,10 +52,10 @@ class MemberApprovalLine(models.Model):
         string='Available', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
         help='On hand at the source location and not reserved by other transfers.')
     live_shortage_qty = fields.Float(
-        string='Short Now', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        string='Forecast', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
         help='What is missing at the source location now for the quantity requested.')
     shortage_qty = fields.Float(
-        string='Shortage', readonly=True, copy=False, digits='Product Unit of Measure',
+        string='Forecast at Approval', readonly=True, copy=False, digits='Product Unit of Measure',
         help='What was not available at the source location at approval: to be purchased.')
     transferred_qty = fields.Float(
         string='On Transfers', compute='_compute_transferred_qty', digits='Product Unit of Measure',
