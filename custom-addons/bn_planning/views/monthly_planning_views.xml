@@ -125,6 +125,7 @@
                             <field name="period" widget="radio" options="{'horizontal': true}" readonly="state != 'draft'"/>
                             <field name="from_date" readonly="state != 'draft'"/>
                             <field name="to_date"/>
+                            <field name="schedule_id" invisible="not schedule_id" options="{'no_open': False}"/>
                         </group>
                         <group string="Where and what">
                             <field name="warehouse_id" options="{'no_create': True}" readonly="state != 'draft'"/>
