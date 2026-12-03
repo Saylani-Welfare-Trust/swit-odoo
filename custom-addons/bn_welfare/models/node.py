@@ -17,7 +17,8 @@ class WelfareLineNode(models.Model):
 
     @api.model
     def _node_sources(self):
-        return super()._node_sources() + ['analytic_account_id']
+        # its own branch, else its application's Branch / Site
+        return super()._node_sources() + ['analytic_account_id', 'welfare_id']
 
 
 class WelfareRecurringLineNode(models.Model):
@@ -27,4 +28,5 @@ class WelfareRecurringLineNode(models.Model):
 
     @api.model
     def _node_sources(self):
-        return super()._node_sources() + ['analytic_account_id']
+        # its own branch, else its application's Branch / Site
+        return super()._node_sources() + ['analytic_account_id', 'welfare_id']

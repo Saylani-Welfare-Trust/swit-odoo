@@ -79,7 +79,48 @@ class TestBoxCity(TransactionCase):
         self.assertEqual(self.user.city_access_ids, self.lahore | self.karachi)
 
     def test_registration_city_is_the_requests(self):
-        request = self.env['donation.box.request'].with_user(self.user).sudo().create({'warehouse_id': self.warehouse.id})
+        request = self.env['donation.box.request'].with_user(self.user).sudo().create({'warehouse_id': self.warehouse.id, 'picking_type_id': False})
         self.assertEqual(request.node_id, self.gulberg)
         self.assertEqual(request._registration_city(), self.lahore,
                          'the City of its Branch, though the requester also has Karachi')
+
+    def _registration(self, request, **vals):
+        return self.env['donation.box.registration.installation'].sudo().create(dict({
+            'donation_box_request_id': request.id, 'city_id': self.karachi.id}, **vals))
+
+    def test_registration_node_is_the_requests(self):
+        """The Branch / Site of a registration is its request's, not the City /
+        Zone it is in nor its creator's, and follows a correction of the request."""
+        request = self.env['donation.box.request'].sudo().create({'warehouse_id': self.warehouse.id, 'picking_type_id': False})
+        registration = self._registration(request, zone_id=self.gulshan.id)
+        self.assertEqual(registration.node_id, self.gulberg)
+        other = self.env['stock.warehouse'].create({'name': 'Box City WH 2', 'code': 'BXD',
+                                                     'node_id': self.gulshan.id})
+        request.warehouse_id = other
+        self.assertEqual(request.node_id, self.gulshan)
+        self.assertEqual(registration.node_id, self.gulshan, 'follows its request')
+
+    def test_registration_without_request(self):
+        registration = self.env['donation.box.registration.installation'].sudo().create(
+            {'city_id': self.lahore.id})
+        self.assertEqual(registration.node_id, self.lahore, 'no request: its City')
+
+    def test_complaint_node_is_the_boxs(self):
+        request = self.env['donation.box.request'].sudo().create({'warehouse_id': self.warehouse.id, 'picking_type_id': False})
+        registration = self._registration(request)
+        complaint = self.env['donation.box.complain.center'].sudo().new({
+            'donation_box_registration_installation_id': registration.id, 'city_id': self.karachi.id})
+        self.assertEqual(complaint._node_from_sources(), self.gulberg)
+
+    def test_correct_existing_documents(self):
+        """The upgrade corrects registrations that got another Branch / Site."""
+        request = self.env['donation.box.request'].sudo().create({'warehouse_id': self.warehouse.id, 'picking_type_id': False})
+        registration = self._registration(request)
+        self.env.cr.execute('UPDATE donation_box_registration_installation SET node_id = %s WHERE id = %s',
+                            (self.karachi.id, registration.id))
+        registration.invalidate_recordset(['node_id'])
+        self.assertEqual(registration.node_id, self.karachi)
+        counts = self.env['node.document.mixin']._correct_documents(['donation.box.registration.installation'])
+        self.assertEqual(counts['donation.box.registration.installation'], 1)
+        registration.invalidate_recordset(['node_id'])
+        self.assertEqual(registration.node_id, self.gulberg)

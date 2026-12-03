@@ -16,7 +16,9 @@ class DonationBoxComplainCenterNode(models.Model):
 
     @api.model
     def _node_sources(self):
-        return super()._node_sources() + ['zone_id', 'city_id']
+        # the Branch / Site of its box (its request), a Zone / City only without one
+        return super()._node_sources() + ['donation_box_registration_installation_id', 'donation_box_request_id',
+                                          'zone_id', 'city_id']
 
 
 class DonationBoxInstallationNode(models.Model):
@@ -25,5 +27,6 @@ class DonationBoxInstallationNode(models.Model):
 
     @api.model
     def _node_sources(self):
-        # the Branch / Site of its request first: a City is coarser
+        # the Branch / Site of its request (kept in step with it); a Zone / City
+        # only for a box registered without a request
         return super()._node_sources() + ['donation_box_request_id', 'zone_id', 'city_id']

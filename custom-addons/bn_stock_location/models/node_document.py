@@ -19,7 +19,9 @@ class NodeDocumentMixin(models.AbstractModel):
 
     Kept as it was when the document was made: a later change of a
     warehouse's Branch / Site does not move the old documents (the set-up
-    check's *Update documents* does, after a correction)."""
+    check's *Update documents* does, after a correction). A document whose
+    source is another document (a box registration and its request, a key and
+    its box, a line and its header) follows that document's Branch / Site."""
     _name = 'node.document.mixin'
     _description = 'Document of a Branch / Site'
 
@@ -37,7 +39,25 @@ class NodeDocumentMixin(models.AbstractModel):
         return []
 
     def _node_depends(self):
-        return [path for path in self._node_sources() if path.split('.')[0] in self._fields]
+        """The sources, plus the Branch / Site of the sources that are documents
+        themselves (a registration's request, a key's box, a line's header): a
+        document follows its parent document when the parent's Branch / Site
+        is set or corrected."""
+        depends = []
+        for path in self._node_sources():
+            name = path.split('.')[0]
+            if name not in self._fields:
+                continue
+            depends.append(path)
+            field = self._fields[name]
+            if '.' not in path and field.type == 'many2one' and self._node_is_document_model(field.comodel_name):
+                depends.append('%s.node_id' % path)
+        return depends
+
+    def _node_is_document_model(self, model_name):
+        model = self.pool.get(model_name)
+        return bool(model is not None and model._name != 'node.document.mixin'
+                    and issubclass(model, self.pool['node.document.mixin']))
 
     @api.model
     def _node_is_location_account(self, account):
@@ -140,6 +160,32 @@ class NodeDocumentMixin(models.AbstractModel):
                 self.env.invalidate_all()
             counts[name] = len(ids)
         _logger.info("Branch / Site of the documents updated: %s", counts)
+        return counts
+
+
+    @api.model
+    def _correct_documents(self, models, batch=1000):
+        """Give the documents of these models the Branch / Site their sources
+        give now (e.g. after a source was put first, such as a box registration's
+        request). Only documents whose Branch / Site changes are written.
+        Returns the number of corrected documents per model."""
+        counts = {}
+        for name in models:
+            if name not in self.env:
+                continue
+            Model = self.env[name].sudo().with_context(active_test=False, tracking_disable=True)
+            ids = Model.search([]).ids
+            fixed = 0
+            for start in range(0, len(ids), batch):
+                records = Model.browse(ids[start:start + batch])
+                wrong = records.filtered(lambda rec: (rec._node_from_sources() or rec.node_id) != rec.node_id)
+                if wrong:
+                    self.env.add_to_compute(Model._fields['node_id'], wrong)
+                    wrong.flush_recordset(['node_id'])
+                    fixed += len(wrong)
+                self.env.invalidate_all()
+            counts[name] = fixed
+        _logger.info("Branch / Site corrected from the documents' sources: %s", counts)
         return counts
 
 

@@ -16,7 +16,7 @@ class DistributionScheduleNode(models.Model):
 
     @api.model
     def _node_sources(self):
-        return super()._node_sources() + ['location_id', 'slaughter_location_id']
+        return super()._node_sources() + ['location_id', 'slaughter_location_id', 'slaughter_schedule_id']
 
 
 class SlaughterScheduleNode(models.Model):

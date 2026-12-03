@@ -464,6 +464,8 @@ class MemberApproval(models.Model):
         
         if not self.rejection_reason:
             raise ValidationError(_('Please provide a rejection reason.'))
+        # who decides at this step rejects (the button shows only to them)
+        self._check_decider(_('reject'))
 
         self.state = 'rejected'
         
@@ -712,14 +714,25 @@ class MemberApproval(models.Model):
             raise ValidationError(_('A request in "%(state)s" cannot be reverted to "%(target)s".') % {
                 'state': dict(self._fields['state'].selection).get(self.state),
                 'target': dict(self._fields['state'].selection).get(target_state, target_state)})
+        self._check_decider(_('revert'))
+
+    def _check_decider(self, action):
+        """Only who decides at the current step: the HOD in HOD Approval, the
+        CFO or the COO in Budget Approval, the CFO in Shariah Hold."""
+        self.ensure_one()
         if self.env.su or self.env.user.has_group('base.group_system'):
             return
+        user = self.env.user
         if self.state == 'hod_approval':
-            if self.department_id and self.department_id.manager_id != self.env.user.employee_id:
-                raise AccessError(_('Only the HOD of the department can revert this request.'))
-        elif not (self.env.user.has_group('bn_material_request.menu_group_material_request_cfo')
-                  or self.env.user.has_group('bn_material_request.menu_group_material_request_coo')):
-            raise AccessError(_('Only the CFO or the COO can revert a request in Budget Approval.'))
+            if not self.is_current_user_hod:
+                raise AccessError(_('Only the HOD of the department can %s this request.') % action)
+        elif self.state == 'committee_approval':
+            if not (user.has_group('bn_material_request.menu_group_material_request_cfo')
+                    or user.has_group('bn_material_request.menu_group_material_request_coo')):
+                raise AccessError(_('Only the CFO or the COO can %s a request in Budget Approval.') % action)
+        elif self.state == 'shariah_hold':
+            if not user.has_group('bn_material_request.menu_group_material_request_cfo'):
+                raise AccessError(_('Only the CFO can %s a request on Shariah Hold.') % action)
 
     def action_process_revert(self, reason, target_state):
         """Process the revert action based on the selected target state."""

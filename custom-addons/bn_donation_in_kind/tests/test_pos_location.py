@@ -65,3 +65,17 @@ class TestPosLocation(TransactionCase):
             self.env['donation.in.kind'].with_user(cashier).create_din_record({'order_lines': [{}]})
         cashier.groups_id = [(4, self.env.ref('bn_donation_in_kind.donation_in_kind_pos_action_group').id)]
         self.assertTrue(self.env['donation.in.kind'].with_user(cashier)._check_din_pos_access() is None)
+
+    def test_draft_transfer(self):
+        """A Draft donation moves on by its Transfer: a button on the form, and the
+        Action menu entry (which was called on no record and always refused)."""
+        din = self.env['donation.in.kind'].browse(self._create(self.warehouse)['id'])
+        self.assertEqual(din.state, 'draft')
+        self.env.user.groups_id |= self.env.ref('bn_donation_in_kind.donation_in_kind_user_group')
+        arch = din.get_views([(False, 'form')])['views']['form']['arch']
+        self.assertIn('action_open_transfer_wizard', arch)
+        server_action = self.env.ref('bn_donation_in_kind.transfer_din_records_server_action')
+        action = server_action.with_context(active_model='donation.in.kind', active_ids=din.ids,
+                                            active_id=din.id).run()
+        self.assertEqual(action['res_model'], 'donation.in.kind.transfer.wizard')
+        self.assertEqual(action['context']['active_ids'], din.ids)
