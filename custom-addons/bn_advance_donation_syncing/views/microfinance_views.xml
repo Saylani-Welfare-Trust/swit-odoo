@@ -1,22 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <odoo>
     <data>
-        <!-- Welfare Line Tree View - Add advance donation fields to inline tree -->
+        <!-- Microfinance: each product line can be funded by its own donor's advance donation -->
         <record id="view_microfinance_form_line_sync" model="ir.ui.view">
             <field name="name">microfinance.form.sync</field>
             <field name="model">microfinance</field>
             <field name="inherit_id" ref="bn_microfinance.microfinance_view_form"/>
             <field name="arch" type="xml">
-            <xpath expr="//form/header" position="inside">
-
-                <field name="advance_donation_line_id" invisible="1"/>
-                <button name="action_select_advance_donation"
-                        string="Select from Advance Donation"
-                        type="object"
-                        class="btn-primary"
-                        invisible="state not in ['draft', 'hod_approve','mem_approve'] "
-                        />
-            </xpath>
+                <xpath expr="//field[@name='product_line_ids']/tree/field[@name='combo_id']" position="after">
+                    <field name="advance_donation_line_id" column_invisible="1"/>
+                    <button name="action_select_advance_donation" string="Advance Donation" type="object" icon="fa-heart"
+                            invisible="advance_donation_id or state not in ('draft', 'hod_approve', 'mem_approve')"
+                            groups="bn_microfinance.microfinance_user_group,bn_microfinance.microfinance_hod_group"/>
+                    <button name="action_remove_advance_donation" string="Remove Donation" type="object" icon="fa-times"
+                            invisible="not advance_donation_id or state not in ('draft', 'hod_approve', 'mem_approve')"
+                            groups="bn_microfinance.microfinance_user_group,bn_microfinance.microfinance_hod_group"/>
+                </xpath>
             </field>
         </record>
     </data>

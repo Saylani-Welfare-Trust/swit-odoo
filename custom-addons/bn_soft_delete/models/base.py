@@ -83,14 +83,23 @@ class Base(models.AbstractModel):
         # a line: only while its document is in its first state too
         for link in self._bn_parent_links():
             parents = self.mapped(link)
-            parents._bn_check_lines_editable()
+            parents._bn_check_lines_editable(self._name)
 
-    def _bn_check_lines_editable(self):
+    def _bn_lines_editable_states(self, line_model):
+        """States in which lines of `line_model` can still be removed from these
+        documents: their first state; a document may add others for one kind of
+        line (e.g. the products of a Microfinance application, varied by the HOD
+        in HOD Approval)."""
+        state, first = self._bn_first_state()
+        return (first,)
+
+    def _bn_check_lines_editable(self, line_model=None):
         """The lines of these documents can be removed only in their first state."""
         state, first = self._bn_first_state()
         if not state or self.env.su:
             return
-        others = self.filtered(lambda r: r[state] != first)
+        allowed = self._bn_lines_editable_states(line_model)
+        others = self.filtered(lambda r: r[state] not in allowed)
         if others:
             label = dict(self._fields[state]._description_selection(self.env)).get(first, first)
             raise UserError(_(
@@ -112,8 +121,7 @@ class Base(models.AbstractModel):
                 if (field is not None and field.type == 'one2many' and isinstance(value, (list, tuple))
                         and self.env[field.comodel_name]._bn_is_bn_model()
                         and any(isinstance(cmd, (list, tuple)) and cmd and cmd[0] in (2, 3, 5) for cmd in value)):
-                    self._bn_check_lines_editable()
-                    break
+                    self._bn_check_lines_editable(field.comodel_name)
         return super().write(vals)
 
     # ── who deletes: who may create it ─────────────────────────────────────

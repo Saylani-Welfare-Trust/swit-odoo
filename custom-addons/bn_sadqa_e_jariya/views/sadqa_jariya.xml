@@ -184,7 +184,7 @@
                             </field>
                         </page>
                         <page name="documents" string="Documents">
-                            <field name="document_ids" nolabel="1">
+                            <field name="document_ids" nolabel="1" readonly="state not in ['draft', 'completed', 'form_sent', 'form_filled', 'send_for_inquiry', 'inquiry']">
                                 <!-- portal photos come in here too: viewed, removed and added to like any document -->
                                 <tree default_group_by="document_type">
                                     <field name="document_type"/>

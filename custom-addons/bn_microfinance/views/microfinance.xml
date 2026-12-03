@@ -107,10 +107,12 @@
                             <field name="microfinance_scheme_line_id" string="Application For" domain="[('id', 'in', microfinance_scheme_line_ids)]" options="{'no_create': True, 'no_edit': True, 'no_open': True}" required="1" readonly="state != 'draft'" />
                             <field name="asset_type" options="{'horizontal': True}" widget="radio" />
                             <field name="donee_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" required="1" readonly="state != 'draft'" />
-                            <field name="product_id" domain="[('is_microfinance', '=', True), ('id', 'in', product_domain)]" options="{'no_create': True, 'no_edit': True, 'no_open': True}" required="1" readonly="state != 'draft'" />
+                            <!-- products: varied by the officer in Draft and the HOD in HOD Approval -->
+                            <field name="combo_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"
+                                   readonly="state not in ('draft', 'hod_approve')" invisible="not microfinance_scheme_line_id"/>
                             <field name="product_amount" readonly="1" />
                             <field name="security_deposit" readonly="1" />
-                            <field name="advance_donation_id" readonly="1"  />
+                            <field name="advance_donation_ids" widget="many2many_tags" readonly="1" invisible="not advance_donation_ids"/>
                             <field name="advance_donation_amount" readonly="1" />
                             <field name="total_amount" />
                             <field name="amount" readonly="1" />
@@ -142,15 +144,37 @@
                             <field name="guarantor_2" filename="guarantor_2_name" readonly="state != 'draft'" required="1"/>
                             <field name="sd_slip_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" domain="[('payment_type', '=', 'security'), ('state', '=', 'paid'), ('microfinance_id', '=', id)]" required="state == 'wfd'" invisible="asset_type == 'cash' or state in ['draft','hod_approve','mem_approve','reject'] or in_recovery" readonly="state == 'done'" />
                             
-                            <field name="hod_remarks" invisible="state not in ['hod_approve','reject']" />
-                            <field name="mem_remarks" invisible="state not in ['hod_approve','mem_approve','reject']" />
+                            <field name="hod_remarks" invisible="state not in ['hod_approve','reject']" readonly="state != 'hod_approve'"/>
+                            <field name="mem_remarks" invisible="state not in ['hod_approve','mem_approve','reject']" readonly="state != 'mem_approve'"/>
                             <field name="remarks" invisible="not in_recovery" readonly="state == 'done'" />
-                            <field name="recovery_remarks" invisible="not in_recovery" />
-                            <field name="member_right_of_remarks" invisible=" not in_recovery" required="state == 'right_of_approval_1' and in_recovery" />
-                            <field name="cfo_right_of_remarks" invisible="not in_recovery" required="state == 'right_of_approval_2' and in_recovery"/>
-                            <field name="board_approval_document" invisible="not in_recovery" required="state == 'right_of_approval_2' and in_recovery"/>
+                            <field name="recovery_remarks" invisible="not in_recovery" readonly="state not in ('in_recovery', 'recover', 'fully_recover')"/>
+                            <field name="member_right_of_remarks" invisible="not in_recovery" required="state == 'right_of_approval_1' and in_recovery" readonly="state != 'right_of_approval_1'"/>
+                            <field name="cfo_right_of_remarks" invisible="not in_recovery" required="state == 'right_of_approval_2' and in_recovery" readonly="state != 'right_of_approval_2'"/>
+                            <field name="board_approval_document" invisible="not in_recovery" required="state == 'right_of_approval_2' and in_recovery" readonly="state != 'right_of_approval_2'"/>
                         </group>
                     </group>
+
+                    <separator string="Products"/>
+                    <field name="product_line_ids" readonly="state not in ('draft', 'hod_approve')"
+                           context="{'default_microfinance_id': id}">
+                        <tree editable="bottom">
+                            <field name="sequence" widget="handle"/>
+                            <field name="state" column_invisible="1"/>
+                            <field name="currency_id" column_invisible="1"/>
+                            <field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"
+                                   readonly="advance_donation_id"/>
+                            <field name="quantity"/>
+                            <field name="uom_id" groups="uom.group_uom" optional="show"/>
+                            <field name="on_hand_qty" optional="show" decoration-danger="on_hand_qty &lt; quantity"/>
+                            <field name="price_unit" optional="show"/>
+                            <field name="subtotal" sum="Products"/>
+                            <field name="sd_amount" sum="Security Deposit" optional="show"/>
+                            <field name="inst_amount" sum="Installment" optional="hide"/>
+                            <field name="advance_donation_id" optional="show"/>
+                            <field name="advance_donation_amount" sum="Contribution" optional="show"/>
+                            <field name="combo_id" optional="hide"/>
+                        </tree>
+                    </field>
 
                     <notebook>
                         <page name="installment" string="Installments" invisible="state not in ['done', 'reject'] or in_recovery">

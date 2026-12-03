@@ -16,6 +16,9 @@ status_selection = [
 
 class DonationHomeService(models.Model):
     _name = 'donation.home.service'
+    # the application is filled in these states; its form is read-only after
+    # them, except the fields each later step fills (bn_master_setup)
+    _bn_edit_states = ('draft',)
     _inherit = ["mail.thread", "mail.activity.mixin", 'pos.link.mixin']
     _description = "Donation Home Service"
 

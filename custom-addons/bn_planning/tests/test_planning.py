@@ -367,6 +367,33 @@ class TestSources(PlanningCase):
         self.assertEqual(self._line_of(inst[1]).status, 'cancelled', 'written off: the unpaid instalment is not due')
         self.assertEqual(self._line_of(inst[0]).status, 'done')
 
+    def test_microfinance_one_plan_line_per_product(self):
+        env = self.env
+        scheme = env['microfinance.scheme'].create({'name': 'PL Scheme 2', 'prefix': 'PLS2/', 'installment_type': 'monthly'})
+        scheme_line = env['microfinance.scheme.line'].create(
+            {'microfinance_scheme_id': scheme.id, 'name': 'Solar', 'asset_type': 'movable_asset'})
+        Product = env['product.product']
+        plate = Product.create({'name': 'PL Plate', 'type': 'product', 'list_price': 30000, 'is_microfinance': True})
+        battery = Product.create({'name': 'PL Battery', 'type': 'product', 'list_price': 40000, 'is_microfinance': True})
+        loan = env['microfinance'].create({
+            'donee_id': self.donee.id, 'microfinance_scheme_id': scheme.id, 'microfinance_scheme_line_id': scheme_line.id,
+            'warehouse_location_id': self.wh_gulshan.lot_stock_id.id, 'delivery_date': self.d(5),
+            'product_line_ids': [(0, 0, {'product_id': plate.id, 'quantity': 2}),
+                                 (0, 0, {'product_id': battery.id, 'quantity': 1})]})
+        loan.state = 'hod_approve'
+        lines = env['planning.line'].search([('source_model', '=', 'microfinance'), ('source_id', '=', loan.id)])
+        self.assertEqual(sorted(lines.mapped(lambda l: (l.product_id.name, l.quantity))),
+                         [('PL Battery', 1.0), ('PL Plate', 2.0)], 'each product is planned out')
+        self.assertEqual(set(lines.mapped('direction')), {'out'})
+        # the HOD varies the products: the plan follows
+        loan.product_line_ids.filtered(lambda l: l.product_id == plate).sudo().quantity = 3
+        lines = env['planning.line'].search([('source_model', '=', 'microfinance'), ('source_id', '=', loan.id)])
+        self.assertEqual(lines.filtered(lambda l: l.product_id == plate).quantity, 3)
+        loan.product_line_ids.filtered(lambda l: l.product_id == battery).sudo().unlink()
+        lines = env['planning.line'].search([('source_model', '=', 'microfinance'), ('source_id', '=', loan.id),
+                                             ('status', '!=', 'cancelled')])
+        self.assertEqual(lines.product_id, plate)
+
     def test_resync_repairs_missed_updates(self):
         welfare = self._welfare(self.d(3))
         welfare.state = 'approve'

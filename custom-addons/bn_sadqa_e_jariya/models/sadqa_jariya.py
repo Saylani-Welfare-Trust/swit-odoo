@@ -55,6 +55,9 @@ FORM_KINDS = {
 
 class SadqaJariya(models.Model):
     _name = 'sadqa.jariya'
+    # the application is filled in these states; its form is read-only after
+    # them, except the fields each later step fills (bn_master_setup)
+    _bn_edit_states = ('draft', 'completed')
     _description = 'Sadqa e Jariya Application'
     _inherit = ['step.activity.mixin', 'mail.thread', 'mail.activity.mixin']
     _order = 'id desc'

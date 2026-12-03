@@ -101,6 +101,9 @@ order_type_selection = [
 
 class Welfare(models.Model):
     _name = 'welfare'
+    # the application is filled in these states; its form is read-only after
+    # them, except the fields each later step fills (bn_master_setup)
+    _bn_edit_states = ('draft', 'completed', 'send_for_inquiry', 'inquiry')
     _description = "Welfare"
     _inherit = ['step.activity.mixin', "mail.thread", "mail.activity.mixin"]
 
