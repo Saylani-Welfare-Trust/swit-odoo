@@ -1,5 +1,6 @@
 from . import res_partner
 from . import microfinance
+from . import microfinance_product_line
 from . import microfinance_line
 from . import microfinance_recovery_line
 from . import microfinance_education

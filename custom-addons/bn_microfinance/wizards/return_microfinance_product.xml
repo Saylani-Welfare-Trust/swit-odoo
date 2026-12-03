@@ -9,12 +9,12 @@
                 <sheet>
                     <group>
                         <group name="return_microfinance_product_col_1">
-                            <field name="product_domain" invisible="1"/>
                             <field name="donee_id" invisible="1"/>
                             <field name="microfinance_id" invisible="1"/>
                             <field name="source_document" invisible="1"/>
                             
-                            <field name="product_id" options="{'no_create': True, 'no_open': True}" required="1" domain="[('id', 'in', product_domain)]"/>
+                            <!-- every product of the loan is taken back, at its quantity -->
+                            <field name="product_domain" string="Products taken back" widget="many2many_tags" readonly="1"/>
                             <field name="destination_location_id" options="{'no_create': True, 'no_open': True}" domain="[('usage', '=', 'internal'),('replenish_location', '=', True)]" required="1"/>
                         </group>
                         <group name="return_microfinance_product_col_2">

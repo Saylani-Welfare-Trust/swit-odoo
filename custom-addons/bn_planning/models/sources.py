@@ -377,22 +377,30 @@ class MicrofinancePlanning(models.Model):
     _inherit = 'microfinance'
 
     def _planning_values(self):
-        """The asset (or cash) given."""
+        """The assets given, one plan line per product (the first keeps the
+        'main' role it always had); a cash loan: its amount."""
         self.ensure_one()
-        if self.state == 'draft' or not self.product_id:
+        lines = self.product_line_ids.sorted(lambda l: (l.sequence, l.id))
+        if self.state == 'draft' or not lines:
             return []
         state = self.state
         status = ('tentative' if state in MF_TENTATIVE else 'planned' if state in MF_PLANNED
                   else 'cancelled' if state == 'reject' else 'done')
-        kind = 'cash' if self.asset_type == 'cash' else _kind(self.env, self.product_id)
-        return [{
-            'program': 'microfinance', 'source_role': 'main',
-            'date': self.delivery_date or _existing_date(self) or fields.Date.context_today(self),
-            'source_node_id': self.node_id, 'product_id': self.product_id, 'quantity': 1.0,
-            'amount': self.product_amount, 'kind': kind, 'status': status,
-            'payment_channel': _channel(kind), 'partner_id': self.donee_id,
-            'source_name': '%s · %s' % (self.name, self.product_id.display_name or ''),
-        }]
+        date = self.delivery_date or _existing_date(self) or fields.Date.context_today(self)
+        common = {'program': 'microfinance', 'date': date, 'source_node_id': self.node_id, 'status': status,
+                  'partner_id': self.donee_id}
+        if self.asset_type == 'cash':
+            return [dict(common, source_role='main', product_id=self.product_id, quantity=1.0,
+                         amount=self.product_amount, kind='cash', payment_channel=_channel('cash'),
+                         source_name='%s · %s' % (self.name, self.product_id.display_name or ''))]
+        values = []
+        for index, line in enumerate(lines):
+            kind = _kind(self.env, line.product_id)
+            values.append(dict(common, source_role='main' if index == 0 else 'product_%s' % line.id,
+                               product_id=line.product_id, quantity=line.quantity, amount=line.subtotal,
+                               kind=kind, payment_channel=_channel(kind),
+                               source_name='%s · %s' % (self.name, line.product_id.display_name or '')))
+        return values
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -408,6 +416,30 @@ class MicrofinancePlanning(models.Model):
     def unlink(self):
         self.env['planning.line']._planning_drop_parents(self)
         return super().unlink()
+
+
+class MicrofinanceProductLinePlanning(models.Model):
+    """The products of an application changed (added, quantity...): its plan
+    lines follow."""
+    _inherit = 'microfinance.product.line'
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        lines = super().create(vals_list)
+        self.env['planning.line']._planning_sync(lines.microfinance_id)
+        return lines
+
+    def write(self, vals):
+        res = super().write(vals)
+        if {'product_id', 'quantity', 'sequence'} & set(vals):
+            self.env['planning.line']._planning_sync(self.microfinance_id)
+        return res
+
+    def unlink(self):
+        applications = self.microfinance_id
+        res = super().unlink()
+        self.env['planning.line']._planning_sync(applications.exists())
+        return res
 
 
 class MicrofinanceLinePlanning(models.Model):

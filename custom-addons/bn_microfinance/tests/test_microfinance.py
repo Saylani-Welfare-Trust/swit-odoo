@@ -323,3 +323,150 @@ class TestMicrofinance(TransactionCase):
         self.assertEqual(loan.sd_slip_id.id, result['deposit_id'])
         self.assertEqual(loan.sd_slip_id.state, 'paid')
         loan._mf_security_deposit_paid()
+
+    # ------------------------------------------------------------------
+    # Several products on one application (2 solar plates + a battery), combos
+    # ------------------------------------------------------------------
+    def _solar_setup(self):
+        Product = self.env['product.product']
+        plate = Product.create({'name': 'Solar Plate T', 'type': 'product', 'list_price': 30000, 'is_microfinance': True})
+        battery = Product.create({'name': 'Battery T', 'type': 'product', 'list_price': 40000, 'is_microfinance': True})
+        for product, qty in ((plate, 4), (battery, 1)):
+            self.env['stock.quant']._update_available_quantity(product, self.warehouse.lot_stock_id, qty)
+        line = self.env['microfinance.scheme.line'].create({
+            'microfinance_scheme_id': self.scheme.id, 'name': 'Solar', 'asset_type': 'movable_asset'})
+        Setup = self.env['loan.product.line']
+        Setup.create({'microfinance_scheme_line_id': line.id, 'product_id': plate.id, 'sd_amount': 3000,
+                      'inst_amount': 2700, 'installment_ids': [(0, 0, {'no_of_installment': 10}),
+                                                               (0, 0, {'no_of_installment': 12})]})
+        Setup.create({'microfinance_scheme_line_id': line.id, 'product_id': battery.id, 'sd_amount': 4000,
+                      'inst_amount': 3000, 'installment_ids': [(0, 0, {'no_of_installment': 12})]})
+        return line, plate, battery
+
+    def _solar_loan(self, line, plate, battery):
+        return self.env['microfinance'].with_user(self.user).create({
+            'donee_id': self.donee.id, 'microfinance_scheme_id': self.scheme.id,
+            'microfinance_scheme_line_id': line.id,
+            'product_line_ids': [(0, 0, {'product_id': plate.id, 'quantity': 2}),
+                                 (0, 0, {'product_id': battery.id, 'quantity': 1})]})
+
+    def test_several_products_add_up(self):
+        line, plate, battery = self._solar_setup()
+        loan = self._solar_loan(line, plate, battery)
+        plates = loan.product_line_ids.filtered(lambda l: l.product_id == plate)
+        self.assertEqual((plates.subtotal, plates.sd_amount, plates.inst_amount), (60000, 6000, 5400))
+        self.assertEqual(loan.product_amount, 100000)
+        self.assertEqual(loan.security_deposit, 10000, '2 x 3000 + 4000')
+        self.assertEqual(loan.amount, 8400, '2 x 2700 + 3000: the scheme setup x quantity')
+        self.assertEqual(loan.product_id, plate, 'the first product line')
+        # only the installment counts every product offers (12; plates alone also offer 10)
+        self.assertEqual(loan.installment_domain.mapped('no_of_installment'), [12])
+        loan.no_of_installment_id = loan.installment_domain
+        self.assertAlmostEqual(loan.installment_amount, loan.total_amount / 12, 2)
+        with self.assertRaises(ValidationError):   # one line per product
+            loan.write({'product_line_ids': [(0, 0, {'product_id': plate.id, 'quantity': 1})]})
+        with self.assertRaises(Exception):          # quantity must be positive
+            with self.env.cr.savepoint():
+                loan.product_line_ids[0].quantity = 0
+
+    def test_combo_fills_products_and_price_is_sum(self):
+        line, plate, battery = self._solar_setup()
+        combo = self.env['microfinance.combo'].create({
+            'name': 'Solar Kit T', 'microfinance_scheme_line_id': line.id,
+            'line_ids': [(0, 0, {'product_id': plate.id, 'quantity': 2}), (0, 0, {'product_id': battery.id})]})
+        self.assertEqual(combo.total_amount, 100000)
+        loan = self.env['microfinance'].with_user(self.user).create({
+            'donee_id': self.donee.id, 'microfinance_scheme_id': self.scheme.id,
+            'microfinance_scheme_line_id': line.id, 'combo_id': combo.id})
+        self.assertEqual(sorted(loan.product_line_ids.mapped(lambda l: (l.product_id.name, l.quantity))),
+                         [('Battery T', 1.0), ('Solar Plate T', 2.0)])
+        self.assertEqual(loan.product_amount, combo.total_amount)
+        # the combo can be varied on the application: 3 plates
+        loan.product_line_ids.filtered(lambda l: l.product_id == plate).quantity = 3
+        self.assertEqual(loan.product_amount, 130000)
+        # a combo's products must be set up on its scheme line (SD, installment)
+        with self.assertRaises(ValidationError):
+            self.env['microfinance.combo'].create({
+                'name': 'Bad T', 'microfinance_scheme_line_id': line.id,
+                'line_ids': [(0, 0, {'product_id': self.bike.id})]})
+
+    def test_products_editable_by_officer_then_hod_only(self):
+        line, plate, battery = self._solar_setup()
+        loan = self._solar_loan(line, plate, battery)
+        loan.no_of_installment_id = line.loan_product_line_ids[1].installment_ids
+        loan.action_move_to_hod()
+        plates = loan.product_line_ids.filtered(lambda l: l.product_id == plate)
+        with self.assertRaises(UserError):
+            plates.with_user(self.user).quantity = 3
+        plates.with_user(self.hod).quantity = 3          # the HOD can vary it during approval
+        self.assertEqual(loan.product_amount, 130000)
+        self.assertTrue(any('Product line changed' in (m.body or '') for m in loan.message_ids))
+        loan.with_user(self.hod).action_move_to_member()
+        with self.assertRaises(UserError):
+            plates.with_user(self.hod).quantity = 1
+        with self.assertRaises(UserError):
+            loan.product_line_ids.with_user(self.hod).unlink()
+
+    def test_several_products_delivered_and_taken_back(self):
+        line, plate, battery = self._solar_setup()
+        loan = self._solar_loan(line, plate, battery)
+        loan.no_of_installment_id = line.loan_product_line_ids[1].installment_ids
+        loan.action_move_to_hod()
+        loan.with_user(self.hod).action_move_to_member()
+        loan.with_user(self.member).action_approve()
+        loan.action_sd_slip()
+        result = self.env['microfinance.installment'].with_user(self.cashier).create_microfinance_security_deposit(
+            {'microfinance_request_no': loan.name, 'amount': loan.security_deposit})
+        self.assertEqual(result['status'], 'success')
+        loan.write({'sd_slip_id': result['deposit_id'], 'delivery_date': fields.Date.today()})
+        loan.sudo().warehouse_location_id = self.warehouse.lot_stock_id
+        self.assertTrue(all(l.on_hand_qty >= l.quantity for l in loan.product_line_ids))
+        loan.action_proceed()
+        picking = loan.sudo().picking_ids
+        self.assertEqual(sorted(picking.move_ids.mapped(lambda m: (m.product_id.name, m.product_uom_qty))),
+                         [('Battery T', 1.0), ('Solar Plate T', 2.0)])
+        for move in picking.move_ids:
+            move.write({'quantity': move.product_uom_qty, 'picked': True})
+        picking.with_user(self.storekeeper).with_context(skip_sms=True).button_validate()
+        self.assertEqual(loan.state, 'done')
+        self.assertEqual(len(loan.microfinance_line_ids), 12)
+        self.assertAlmostEqual(sum(loan.microfinance_line_ids.mapped('amount')), loan.total_amount)
+
+        self._set_overdue(loan.microfinance_line_ids[-1], 61)
+        loan.action_send_to_recovery()
+        action = loan.with_user(self.recovery).action_temp_recovered()
+        self.assertEqual(set(action['context']['default_product_domain']), {plate.id, battery.id})
+        self.env['return.microfinance.product'].with_user(self.recovery).with_context(action['context']).create({
+            'destination_location_id': self.warehouse.lot_stock_id.id,
+        }).action_recovery_done()
+        receipt = loan.sudo().picking_ids.filtered(lambda p: p.picking_type_code == 'incoming')
+        self.assertEqual(sorted(receipt.move_ids.mapped(lambda m: (m.product_id.name, m.product_uom_qty))),
+                         [('Battery T', 1.0), ('Solar Plate T', 2.0)], 'every product comes back')
+
+    def test_not_enough_stock_of_one_product(self):
+        line, plate, battery = self._solar_setup()
+        loan = self._solar_loan(line, plate, battery)
+        loan.product_line_ids.filtered(lambda l: l.product_id == battery).quantity = 2   # only 1 in stock
+        loan.sudo().warehouse_location_id = self.warehouse.lot_stock_id
+        self.assertFalse(loan.product_line_ids.filtered(lambda l: l.product_id == battery).on_hand_qty >= 2)
+        loan.sudo().write({'state': 'approve'})
+        with self.assertRaisesRegex(ValidationError, 'Battery T'):
+            loan.sudo()._create_microfinance_sale_order()
+
+    def test_form_locked_after_its_step(self):
+        """One state rule on every program form: the application is filled in
+        Draft; later only each step's own fields can be changed."""
+        from lxml import etree
+        arch = etree.fromstring(self.env['microfinance'].get_view(view_type='form')['arch'])
+
+        def readonly(name):
+            return arch.xpath("//sheet//field[@name='%s']" % name)[0].get('readonly')
+        self.assertEqual(readonly('company_name'), "state not in ['draft']")
+        self.assertEqual(readonly('monthly_income'), "state not in ['draft']")
+        self.assertEqual(readonly('hod_remarks'), "state != 'hod_approve'", "the HOD writes remarks in HOD Approval")
+        self.assertEqual(readonly('product_line_ids'), "state not in ('draft', 'hod_approve')")
+        # the lines' own columns follow the line rules, not the form's
+        self.assertFalse(arch.xpath("//field[@name='product_line_ids']//field[@name='quantity']")[0].get('readonly'))
+        for model in ('welfare', 'sadqa.jariya', 'medical.equipment', 'donation.home.service'):
+            if model in self.env:
+                self.assertTrue(self.env[model]._bn_edit_states, model)

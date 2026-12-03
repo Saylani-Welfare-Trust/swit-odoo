@@ -8,6 +8,7 @@ from odoo.tools import float_compare
 # and to one donation only: relinking would leave the first one reserved forever
 TARGET_OPEN_STATES = {
     'microfinance': ('draft', 'hod_approve', 'mem_approve'),
+    'microfinance.product.line': ('draft', 'hod_approve', 'mem_approve'),
     'livestock.slaugther': ('not_received',),
 }
 TARGET_CLOSED_STATES = {
@@ -49,6 +50,7 @@ class AdvanceDonationWizard(models.TransientModel):
     welfare_line_id = fields.Many2one('welfare.line', string="Welfare Line")
     recurring_line_id = fields.Many2one('welfare.recurring.line', string="Recurring Line")
     microfinance_id = fields.Many2one('microfinance', string="Microfinance")
+    microfinance_product_line_id = fields.Many2one('microfinance.product.line', string="Microfinance Product")
     livestock_slaughter_id = fields.Many2one(                                     # ← NEW
         'livestock.slaugther', string="Livestock Slaughter")                     # ← NEW
 
@@ -63,6 +65,18 @@ class AdvanceDonationWizard(models.TransientModel):
                 rec.advance_donation_domain = str([('id', 'in', matching_donations.ids)])
             else:
                 rec.advance_donation_domain = str([('id', 'in', [])])
+
+    def _microfinance_target(self):
+        """The product line the donation funds: the given one, else the
+        application's line of the wizard's product without a donation yet."""
+        if self.microfinance_product_line_id:
+            return self.microfinance_product_line_id
+        line = self.microfinance_id.product_line_ids.filtered(
+            lambda l: l.product_id == self.product_id and not l.advance_donation_id)[:1]
+        if not line:
+            raise UserError(_("%(loan)s has no product %(product)s left to fund.") % {
+                'loan': self.microfinance_id.display_name, 'product': self.product_id.display_name})
+        return line
 
     def _check_approved_donation(self):
         if self.advance_donation_id.state != 'approved':
@@ -91,9 +105,10 @@ class AdvanceDonationWizard(models.TransientModel):
         elif self.recurring_line_id:
             target_model = self.recurring_line_id
             limit_amount = target_model.amount
-        elif self.microfinance_id:
-            target_model = self.microfinance_id
-            limit_amount = target_model.total_amount
+        elif self.microfinance_product_line_id or self.microfinance_id:
+            target_model = self._microfinance_target()
+            # a donor funds at most the product's price less its Security Deposit
+            limit_amount = max(target_model.subtotal - target_model.sd_amount, 0.0)
         elif self.livestock_slaughter_id:                                        # ← NEW
             target_model = self.livestock_slaughter_id                           # ← NEW
             limit_amount = target_model.price or 0.0                             # ← NEW
@@ -172,6 +187,7 @@ class AdvanceDonationLineSelectionWizard(models.TransientModel):
     welfare_line_id = fields.Many2one('welfare.line', string="Welfare Line")
     recurring_line_id = fields.Many2one('welfare.recurring.line', string="Recurring Line")
     microfinance_id = fields.Many2one('microfinance', string="Microfinance")
+    microfinance_product_line_id = fields.Many2one('microfinance.product.line', string="Microfinance Product")
     livestock_slaughter_id = fields.Many2one(                                     # ← NEW
         'livestock.slaugther', string="Livestock Slaughter")                     # ← NEW
 
@@ -186,6 +202,18 @@ class AdvanceDonationLineSelectionWizard(models.TransientModel):
                 rec.advance_donation_domain = str([('id', 'in', matching_donations.ids)])
             else:
                 rec.advance_donation_domain = str([('id', 'in', [])])
+
+    def _microfinance_target(self):
+        """The product line the donation funds: the given one, else the
+        application's line of the wizard's product without a donation yet."""
+        if self.microfinance_product_line_id:
+            return self.microfinance_product_line_id
+        line = self.microfinance_id.product_line_ids.filtered(
+            lambda l: l.product_id == self.product_id and not l.advance_donation_id)[:1]
+        if not line:
+            raise UserError(_("%(loan)s has no product %(product)s left to fund.") % {
+                'loan': self.microfinance_id.display_name, 'product': self.product_id.display_name})
+        return line
 
     def action_confirm(self):
         """Confirm selected donation line"""
@@ -209,8 +237,8 @@ class AdvanceDonationLineSelectionWizard(models.TransientModel):
             target_model = self.welfare_line_id
         elif self.recurring_line_id:
             target_model = self.recurring_line_id
-        elif self.microfinance_id:
-            target_model = self.microfinance_id
+        elif self.microfinance_product_line_id or self.microfinance_id:
+            target_model = self._microfinance_target()
         elif self.livestock_slaughter_id:                                        # ← NEW
             target_model = self.livestock_slaughter_id                           # ← NEW
         else:

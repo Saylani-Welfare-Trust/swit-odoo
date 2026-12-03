@@ -73,6 +73,9 @@ secuirty_offered_selection = [
 class Microfinance(models.Model):
 
     _name = 'microfinance'
+    # the application is filled in these states; its form is read-only after
+    # them, except the fields each later step fills (bn_master_setup)
+    _bn_edit_states = ('draft',)
     _description = "Microfinance"
     _inherit = ['step.activity.mixin', 'mail.thread', 'mail.activity.mixin']
 
@@ -81,7 +84,16 @@ class Microfinance(models.Model):
     old_system_record = fields.Char('Old System Record')
     microfinance_pdc_line_ids = fields.One2many('microfinance.pdc.line', 'microfinance_id', string="PDC Lines")
     donee_id = fields.Many2one('res.partner', string="Donee", domain=tag_domain('donee', 'individual', 'microfinance', registered=True))
-    product_id = fields.Many2one('product.product', string="Product")
+    # the products given (several, each with its quantity; a combo fills them)
+    product_line_ids = fields.One2many('microfinance.product.line', 'microfinance_id', string='Products', copy=True)
+    combo_id = fields.Many2one('microfinance.combo', string='Combo',
+                               domain="[('microfinance_scheme_line_id', '=', microfinance_scheme_line_id)]",
+                               help="Fills the products with the combo's items; they can then be varied.")
+    # the first product: kept for the lists, filters and older reports
+    product_id = fields.Many2one('product.product', string="Main Product", compute='_compute_product_id',
+                                 inverse='_inverse_product_id', store=True, readonly=True,
+                                 help="The first product line. Setting it (single-product callers) fills or "
+                                      "replaces the only product line.")
     microfinance_scheme_id = fields.Many2one('microfinance.scheme', string="Microfinance Scheme")
     microfinance_scheme_line_id = fields.Many2one('microfinance.scheme.line', string="Microfinance Scheme Line")
     currency_id = fields.Many2one('res.currency', 'Currency', default=lambda self: self.env.company.currency_id.id)
@@ -106,16 +118,14 @@ class Microfinance(models.Model):
     amount = fields.Monetary('Scheme Installment Amount', currency_field='currency_id', compute="_set_amount_and_sd", default=0, store=True)
     product_amount = fields.Monetary('Product Amount', currency_field='currency_id', compute="_set_amount_and_sd", default=0, store=True)
     security_deposit = fields.Monetary('Security Deposit', currency_field='currency_id', compute="_set_amount_and_sd", default=0, store=True)
+    # donors' advance donations, one per product line (each line its own donor)
     advance_donation_id = fields.Many2one(
-        'advance.donation',
-        string='Advance Donation',
-        domain="[('state','=','approved'), ('product_id','=',product_id)]"
-    )
+        'advance.donation', string='Advance Donation', compute='_compute_advance_donation', store=True,
+        help="The first donation funding the products (see each product line).")
+    advance_donation_ids = fields.Many2many(
+        'advance.donation', string='Advance Donations', compute='_compute_advance_donation_ids')
     advance_donation_amount = fields.Monetary(
-        'Contribution by Donor',
-        currency_field='currency_id',
-        store=True
-    )
+        'Contribution by Donors', currency_field='currency_id', compute='_compute_advance_donation', store=True)
     
     on_hand_qty = fields.Float(
         string='On Hand Quantity',
@@ -286,13 +296,13 @@ class Microfinance(models.Model):
         }
 
   
-    @api.depends('state', 'asset_type', 'product_id', 'in_recovery', 'asset_availability')
+    @api.depends('state', 'asset_type', 'product_line_ids', 'in_recovery', 'asset_availability')
     def _compute_show_warehouse_location(self):
         for rec in self:
             rec.show_warehouse_location = (
                 rec.state in ['approve', 'done', 'in_recovery', 'recover']
                 and rec.asset_type == 'movable_asset'
-                and rec.product_id
+                and rec.product_line_ids
                 and not rec.in_recovery
             )
 
@@ -331,69 +341,81 @@ class Microfinance(models.Model):
             # Set Many2many properly
             rec.product_domain = [(6, 0, product_ids)]
 
-    @api.depends('microfinance_scheme_line_id', 'product_id')
-    def _compute_installment_domain(self):
+    @api.depends('product_line_ids.sequence', 'product_line_ids.product_id')
+    def _compute_product_id(self):
         for rec in self:
-            if not rec.microfinance_scheme_line_id or not rec.product_id:
-                rec.installment_domain = [(5, 0, 0)]
-                continue
+            rec.product_id = rec.product_line_ids.sorted(lambda l: (l.sequence, l.id))[:1].product_id
 
-            # Fetch the No. of Installments configured for the selected product
-            line = self.env['loan.product.line'].search([
-                ('microfinance_scheme_line_id', '=', rec.microfinance_scheme_line_id.id),
-                ('product_id', '=', rec.product_id.id)
-            ], limit=1)
-
-            rec.installment_domain = [(6, 0, line.installment_ids.ids)]
-
-    @api.depends('microfinance_scheme_line_id', 'product_id')
-    def _compute_no_of_installment_id(self):
+    def _inverse_product_id(self):
+        Line = self.env['microfinance.product.line']
         for rec in self:
-            # Clear the selection when it does not belong to the selected product
-            if rec.no_of_installment_id not in rec.installment_domain:
-                rec.no_of_installment_id = False
-
-    @api.depends('product_id')
-    def _set_amount_and_sd(self):
-        for rec in self:
+            lines = rec.product_line_ids
             if not rec.product_id:
                 continue
+            if not lines:
+                Line.create({'microfinance_id': rec.id, 'product_id': rec.product_id.id, 'quantity': 1})
+            elif len(lines) == 1 and lines.product_id != rec.product_id:
+                lines.write({'product_id': rec.product_id.id})
+            elif rec.product_id not in lines.product_id:
+                raise UserError(_('%s has several products: change them in its product lines.') % rec.display_name)
 
+    @api.depends('product_line_ids.advance_donation_id', 'product_line_ids.advance_donation_amount')
+    def _compute_advance_donation(self):
+        for rec in self:
+            lines = rec.product_line_ids.filtered('advance_donation_id')
+            rec.advance_donation_id = lines[:1].advance_donation_id
+            rec.advance_donation_amount = sum(lines.mapped('advance_donation_amount'))
 
-            # Fetch lines related to selected scheme line
-            line = self.env['loan.product.line'].search([
-                ('microfinance_scheme_line_id', '=', rec.microfinance_scheme_line_id.id),
-                ('product_id', '=', rec.product_id.id)
-            ], limit=1)
+    @api.depends('product_line_ids.advance_donation_id')
+    def _compute_advance_donation_ids(self):
+        for rec in self:
+            rec.advance_donation_ids = rec.product_line_ids.advance_donation_id
 
-            rec.amount = line.inst_amount
-            rec.security_deposit = line.sd_amount
-            rec.product_amount = rec.product_id.lst_price
+    @api.depends('product_line_ids.loan_product_line_id.installment_ids.no_of_installment')
+    def _compute_installment_domain(self):
+        """The No. of Installments every product of the application allows (the
+        options of its first product, kept when all the others offer them too)."""
+        for rec in self:
+            setups = rec.product_line_ids.loan_product_line_id
+            if not setups or len(setups) < len(rec.product_line_ids):
+                rec.installment_domain = [(5, 0, 0)]
+                continue
+            common = set.intersection(*[set(s.installment_ids.mapped('no_of_installment')) for s in setups])
+            first = rec.product_line_ids.sorted(lambda l: (l.sequence, l.id))[:1].loan_product_line_id
+            rec.installment_domain = [(6, 0, first.installment_ids.filtered(
+                lambda i: i.no_of_installment in common).ids)]
+
+    @api.depends('product_line_ids.loan_product_line_id', 'product_line_ids.sequence')
+    def _compute_no_of_installment_id(self):
+        for rec in self:
+            # the same number from the options still offered (the products changed),
+            # else cleared: it is chosen again
+            if rec.no_of_installment_id not in rec.installment_domain:
+                number = rec.no_of_installment_id.no_of_installment
+                rec.no_of_installment_id = rec.installment_domain.filtered(
+                    lambda i: i.no_of_installment == number)[:1] if number else False
+
+    @api.depends('product_line_ids.subtotal', 'product_line_ids.sd_amount', 'product_line_ids.inst_amount')
+    def _set_amount_and_sd(self):
+        """The sum of the products: their price, their Security Deposit and their
+        installment, each from the scheme's product setup x the quantity."""
+        for rec in self:
+            lines = rec.product_line_ids
+            rec.product_amount = sum(lines.mapped('subtotal'))
+            rec.security_deposit = sum(lines.mapped('sd_amount'))
+            rec.amount = sum(lines.mapped('inst_amount'))
 
     @api.depends('product_amount', 'security_deposit', 'advance_donation_amount')
     def _set_total_amount(self):
         for rec in self:
             rec.total_amount = rec.product_amount - rec.security_deposit - rec.advance_donation_amount
     
-    @api.depends('product_id', 'no_of_installment_id', 'total_amount')
+    @api.depends('amount', 'no_of_installment_id', 'total_amount')
     def _set_installment_amount(self):
         for rec in self:
-            rec.installment_amount = 0
-
-            if rec.product_id:
-                record = self.env['loan.product.line'].search([
-                    ('microfinance_scheme_line_id', '=', rec.microfinance_scheme_line_id.id),
-                    ('product_id', '=', rec.product_id.id)
-                ], limit=1)
-
-                if record:
-                    rec.installment_amount = record.inst_amount
-                    rec.security_deposit = record.sd_amount
-                else:
-                    rec.installment_amount = 0
-                    rec.security_deposit = 0
-
-            # Selected No. of Installments splits the total amount equally
+            # the sum of the products' installments; a selected No. of
+            # Installments splits the total amount equally
+            rec.installment_amount = rec.amount
             if rec.no_of_installment_id.no_of_installment > 0:
                 rec.installment_amount = rec.total_amount / rec.no_of_installment_id.no_of_installment
 
@@ -407,14 +429,14 @@ class Microfinance(models.Model):
             elif rec.installment_amount > 0:
                 rec.installment_period = math.ceil(rec.total_amount / rec.installment_amount)
     
-    @api.depends('product_id')
+    @api.depends('product_line_ids.on_hand_qty', 'product_line_ids.quantity', 'warehouse_location_id')
     def _compute_asset_availablity(self):
+        """Available when every product is on hand in its quantity at the
+        application's warehouse location (company-wide before one is chosen)."""
         for rec in self:
-            rec.asset_availability = 'not_available'
-
-            if rec.product_id:
-                if rec.product_id.sudo().qty_available > 0:
-                    rec.asset_availability = 'available'
+            lines = rec.product_line_ids
+            rec.asset_availability = 'available' if lines and all(
+                line.on_hand_qty >= line.quantity for line in lines) else 'not_available'
 
 
     @api.constrains('landlord_cnic_no')
@@ -466,7 +488,13 @@ class Microfinance(models.Model):
     def write(self, vals):
         if 'state' in vals and not self.env.su and not self.env.context.get('mf_state_change'):
             raise UserError(_('The status of a loan can only be changed with its buttons.'))
-        return super().write(vals)
+        if {'combo_id', 'no_of_installment_id'} & set(vals):
+            # varied with the products: by the officer in Draft, the HOD in HOD Approval
+            self.env['microfinance.product.line']._check_editable(self)
+        res = super().write(vals)
+        if vals.get('combo_id') and 'product_line_ids' not in vals:
+            self._apply_combo()
+        return res
 
     def _mf_security_deposit_paid(self):
         """Raise unless the security deposit (if any) was received."""
@@ -475,22 +503,61 @@ class Microfinance(models.Model):
                 raise ValidationError(_('%s: the Security Deposit has not been received yet '
                                         '(select its paid SD slip).') % rec.name)
 
+    def _bn_lines_editable_states(self, line_model):
+        # the products are also varied by the HOD in HOD Approval (Delete in First State)
+        states = super()._bn_lines_editable_states(line_model)
+        if line_model == 'microfinance.product.line':
+            states = tuple(states) + ('hod_approve',)
+        return states
+
+    @api.onchange('combo_id')
+    def _onchange_combo_id(self):
+        """The combo's items become the products (they can then be varied)."""
+        if self.combo_id:
+            self.product_line_ids = [(5, 0, 0)] + self.combo_id._line_vals()
+
+    def _apply_combo(self):
+        for rec in self.filtered('combo_id'):
+            rec.product_line_ids.unlink()
+            rec.write({'product_line_ids': rec.combo_id._line_vals()})
+
+    def _message_product_change(self, what, lines):
+        for rec in self:
+            if rec.env.context.get('mf_migration') or (
+                    rec.state == 'draft' and not rec.env.context.get('mf_log_draft_changes')):
+                continue   # prepared by the officer: logged once approval has started
+            rec.message_post(body=_('Products %(what)s by %(user)s: %(lines)s') % {
+                'what': what, 'user': self.env.user.name,
+                'lines': ', '.join('%s x %s' % (l.product_id.display_name, l.quantity) for l in lines)})
+
+    def _check_product_lines(self):
+        """Every product is set up on the scheme line (Security Deposit, installment)."""
+        for rec in self:
+            if not rec.product_line_ids:
+                raise ValidationError(_('%s: please add the products given (or choose a combo).') % rec.name)
+            missing = rec.product_line_ids.filtered(lambda l: not l.loan_product_line_id)
+            if missing:
+                raise ValidationError(_('%(loan)s: %(products)s are not set up on %(line)s (Security Deposit, '
+                                        'installment): add them to the scheme first.') % {
+                    'loan': rec.name, 'products': ', '.join(missing.mapped('product_id.display_name')),
+                    'line': rec.microfinance_scheme_line_id.display_name})
+
     def action_move_to_hod(self):
         self._mf_check(_('Move to HOD'), ('draft',), USER)
         for rec in self:
-            missing = [rec._fields[f].string for f in ('donee_id', 'microfinance_scheme_id', 'microfinance_scheme_line_id', 'product_id') if not rec[f]]
+            missing = [rec._fields[f].string for f in ('donee_id', 'microfinance_scheme_id', 'microfinance_scheme_line_id') if not rec[f]]
             if missing:
                 raise ValidationError(_('%(loan)s: please fill in %(fields)s.') % {'loan': rec.name, 'fields': ', '.join(missing)})
+            rec._check_product_lines()
             if rec.installment_domain and not rec.no_of_installment_id:
                 raise ValidationError(_('%s: please select the No. of Installments.') % rec.name)
             if rec.total_amount <= 0:
                 # the product's price is the loan: with no price (or one below the security
                 # deposit and advance donation) the loan and its installments would be negative
                 raise ValidationError(_(
-                    '%(loan)s: the Total Amount is %(total)s. The price of %(product)s (%(price)s) must be '
-                    'more than the Security Deposit and Advance Donation: set the product\'s sales price.') % {
-                        'loan': rec.name, 'total': rec.total_amount, 'product': rec.product_id.display_name,
-                        'price': rec.product_amount})
+                    '%(loan)s: the Total Amount is %(total)s. The price of its products (%(price)s) must be '
+                    'more than the Security Deposit and Advance Donations: check the products\' sales prices.') % {
+                        'loan': rec.name, 'total': rec.total_amount, 'price': rec.product_amount})
         self._mf_set_state('hod_approve')
 
     @api.depends_context('tz')
@@ -539,6 +606,14 @@ class Microfinance(models.Model):
 
     def action_move_to_member(self):
         self._mf_check(_('Move to Member'), ('hod_approve',), HOD)
+        # the HOD may have varied the products: checked again
+        self._check_product_lines()
+        for rec in self:
+            if rec.installment_domain and not rec.no_of_installment_id:
+                raise ValidationError(_('%s: please select the No. of Installments.') % rec.name)
+            if rec.total_amount <= 0:
+                raise ValidationError(_('%(loan)s: the Total Amount is %(total)s: it must be more than zero.') % {
+                    'loan': rec.name, 'total': rec.total_amount})
         self._mf_set_state('mem_approve')
 
     def _mf_check_approver(self, action):
@@ -629,21 +704,23 @@ class Microfinance(models.Model):
         self._mf_set_state('wfd')
 
     def _create_microfinance_sale_order(self):
-        """Create and confirm a Sale Order; delivery picking auto-generates from it."""
+        """Create and confirm a Sale Order of the products; the delivery picking
+        auto-generates from it. Each product is checked on hand in its quantity."""
+        lines = self.product_line_ids
+        if not lines:
+            raise ValidationError(_('%s has no products to deliver.') % self.name)
         if not self.in_recovery:
-            product_quantity = self.product_id.sudo().qty_available
-            
-            if product_quantity <= 0:
-                self.asset_availability = 'not_available'
-                raise ValidationError('Not enough stock available.')
-            
             if not self.warehouse_location_id:
                 raise ValidationError(_('Please select the Warehouse Location the asset is delivered from.'))
-            available = self.env['stock.quant'].sudo()._get_available_quantity(
-                self.product_id, self.warehouse_location_id)
-
-            if available < 1:
-                raise ValidationError('The requested stock is unavailable at the moment. Kindly initiate a purchase request to replenish it.')
+            Quant = self.env['stock.quant'].sudo()
+            short = [line for line in lines
+                     if Quant._get_available_quantity(line.product_id, self.warehouse_location_id) < line.quantity]
+            if short:
+                self.asset_availability = 'not_available'
+                raise ValidationError(_('Not enough stock at %(location)s for: %(products)s. Kindly initiate a '
+                                        'purchase request to replenish it.') % {
+                    'location': self.warehouse_location_id.display_name,
+                    'products': ', '.join('%s (%s needed)' % (l.product_id.display_name, l.quantity) for l in short)})
 
         # Sale order and delivery created as superuser: the Microfinance group
         # checked by the calling action is the gate.
@@ -657,12 +734,12 @@ class Microfinance(models.Model):
             'date_order': fields.Datetime.now(),
             'commitment_date': datetime.combine(self.delivery_date, time(0, 0, 0)),
             'order_line': [(0, 0, {
-                'product_id': self.product_id.id,
-                'name': self.product_id.name,
-                'product_uom_qty': 1,
-                'product_uom': self.product_id.uom_id.id,
-                'price_unit': self.product_id.lst_price or 0.0,
-            })],
+                'product_id': line.product_id.id,
+                'name': line.product_id.name,
+                'product_uom_qty': line.quantity,
+                'product_uom': line.product_id.uom_id.id,
+                'price_unit': line.price_unit or 0.0,
+            }) for line in lines],
         })
 
         # Confirm SO — this auto-generates the delivery picking
@@ -873,35 +950,33 @@ class Microfinance(models.Model):
 
                 vals['name'] = "MF/"
                 vals['name'] += self.env['ir.sequence'].next_by_code(sequence_code) or _('New')
-        return super().create(vals_list)
+            # single-product callers: the product becomes the only product line
+            if vals.get('product_id') and not vals.get('product_line_ids'):
+                vals['product_line_ids'] = [(0, 0, {'product_id': vals['product_id'], 'quantity': 1})]
+            vals.pop('product_id', None)
+        records = super().create(vals_list)
+        # a combo chosen without products given (imports, RPC): its items become the products
+        records.filtered(lambda r: r.combo_id and not r.product_line_ids)._apply_combo()
+        return records
     
     # --- Recovery Process: New Methods and State Flow ---
     def action_temp_recovered(self):
+        """A movable asset is taken back from the donee: the return wizard
+        (every product delivered, at its quantity); other loans go on at once."""
         self._mf_check(_('Temporary Recovered'), ('in_recovery',), RECOVERY)
-        product_line = self.env['loan.product.line']
-        if self.asset_type == 'movable_asset':
-            if self.microfinance_scheme_line_id:
-                microfinance_scheme_line = self.env['microfinance.scheme.line'].browse(self.microfinance_scheme_line_id.id)
-                product_line = self.env['loan.product.line'].search([
-                    ('microfinance_scheme_line_id', '=', microfinance_scheme_line.id),
-                    ('product_id', '=', self.product_id.id)
-                ], limit=1)
-
-            action = self.env['ir.actions.actions']._for_xml_id('bn_microfinance.return_microfinance_product_action')
-            form_view_id = self.env.ref('bn_microfinance.return_microfinance_product_view_form').id
-            action['views'] = [
-                [form_view_id, 'form']
-            ]
-            if product_line and product_line.product_id:
-                action['context'] = {
-                    'default_donee_id': self.donee_id.id,
-                    'default_product_domain': self.product_domain.ids,
-                    'default_source_document': self.name,
-                    'default_microfinance_id': self.id
-                }
-            return action
-        else:
+        if self.asset_type != 'movable_asset':
             self._mf_set_state('recover')
+            return True
+        action = self.env['ir.actions.actions']._for_xml_id('bn_microfinance.return_microfinance_product_action')
+        action['views'] = [[self.env.ref('bn_microfinance.return_microfinance_product_view_form').id, 'form']]
+        action['context'] = {
+            'default_donee_id': self.donee_id.id,
+            'default_product_domain': self.product_line_ids.product_id.ids,
+            'default_product_id': self.product_id.id,
+            'default_source_document': self.name,
+            'default_microfinance_id': self.id,
+        }
+        return action
 
     def action_fully_recovered(self):
         self._mf_check(_('Fully Recovered'), ('recover',), RECOVERY)

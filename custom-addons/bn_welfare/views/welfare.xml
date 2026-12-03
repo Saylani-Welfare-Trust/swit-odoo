@@ -48,7 +48,7 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button string="mark as Completed" name="action_complete" type="object" class="oe_highlight" invisible="state != 'draft'" groups = "bn_welfare.group_bn_welfare_user"/>
+                    <button string="Mark as Completed" name="action_complete" type="object" class="oe_highlight" invisible="state != 'draft'" groups = "bn_welfare.group_bn_welfare_user"/>
                     <button string="View Most Recent Disbursement" name="action_view_previous_disbursement" type="object" 
                             class="btn btn-sm btn-info"
                             invisible="state not in ['draft', 'hod_approve', 'mem_approve'] or not previous_disbursement_id"/>
@@ -65,9 +65,7 @@
                     <button string="Move to Member" name="action_move_to_member" type="object" class="oe_highlight" invisible="state != 'hod_approve'" groups = "bn_welfare.group_welfare_hod"/>
                     <button string="Approve" name="action_approve" type="object" class="oe_highlight" invisible="state != 'mem_approve'" groups = "bn_welfare.group_welfare_member"/>
                     <button string="Create Recurring Orders" name="action_create_recurring_order" type="object" class="oe_highlight" invisible="state != 'approve' or order_type != 'recurring'" groups = "bn_welfare.group_bn_welfare_user"/>
-                    <button string="Disburse" name="action_disburse" type="object" class="oe_highlight" invisible="1" groups="bn_welfare.group_welfare_member"/>
-                    <button string="Revert" name="action_reverse_state" type="object" class="oe_highlight" invisible="state in ['draft','disbursed','reject','recurring','approve']" groups="bn_welfare.group_bn_welfare_user,bn_welfare.group_bn_welfare_committee,bn_welfare.group_welfare_hod,bn_welfare.group_welfare_member"/>
-                    <button string="Return" name="action_return_to_pos" type="object" class="oe_highlight"  invisible='1' groups = "bn_welfare.group_bn_welfare_user"/>
+                    <button string="Revert" name="action_reverse_state" type="object" class="btn-secondary" invisible="state in ['draft','disbursed','reject','recurring','approve']" groups="bn_welfare.group_bn_welfare_user,bn_welfare.group_bn_welfare_committee,bn_welfare.group_welfare_hod,bn_welfare.group_welfare_member"/>
                     <button string="Reject and Close" name="action_reject" type="object" invisible="state in ['disbursed','draft']" groups="bn_welfare.group_bn_welfare_user,bn_welfare.group_bn_welfare_committee,bn_welfare.group_welfare_hod,bn_welfare.group_welfare_member"/>
                     <button string="Print Info" name="action_print_info" type="object" class="btn-secondary"/>
                     <button string="Approval Certificate" name="action_print_approval_certificate" type="object" class="btn-secondary" invisible="state not in ('mem_approve', 'approve', 'recurring', 'disbursed')"/>
@@ -112,7 +110,7 @@
                             <field name="committee_remarks" readonly="state != 'committee_approval'" required="state == 'committee_approval'"/>
                             <field name="hod_remarks" readonly="state != 'hod_approve'" required="state == 'hod_approve'"/>
                             <field name="member_remarks" readonly="state != 'mem_approve'" required="state == 'mem_approve'"/>
-                            <field name="rejection_remarks" readonly="state == 'reject'"  />
+                            <field name="rejection_remarks" readonly="state in ('draft', 'disbursed', 'reject')"/>
                             <field name="show_disburse_button" invisible="1"  />
 
                         </group>
@@ -132,7 +130,7 @@
                             <field name="portal_review_notes" readonly="1" />
                             <field name="inquiry_media" widget="html" readonly="1"/>
 
-                            <field name="applicantLocationLink" readonly="0"/>
+                            <field name="applicantLocationLink"/>
                         </group>
                     </group>
                     <notebook>
