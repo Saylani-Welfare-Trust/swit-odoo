@@ -6,4 +6,6 @@ class DirectDepositNode(models.Model):
 
     @api.model
     def _node_sources(self):
-        return super()._node_sources() + ['analytic_account_id']
+        # its own branch, else the document it pays for
+        return super()._node_sources() + ['analytic_account_id', 'microfinance_id', 'medical_security_deposit_id',
+                                          'qurbani_order_id']

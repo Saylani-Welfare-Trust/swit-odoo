@@ -27,6 +27,10 @@
         <field name="arch" type="xml">
             <form create="0" delete="0">
                 <header>
+                    <!-- Draft (not yet brought in, or marked Not Delivered): its truck transfer
+                         makes it Delivered; it was only on the list, the form had no button -->
+                    <button name="action_open_transfer_wizard" string="Transfer" type="object" class="oe_highlight"
+                            invisible="state != 'draft'" groups="bn_donation_in_kind.donation_in_kind_user_group"/>
                     <button name="action_validate" string="Validate" type="object" class="oe_highlight" invisible="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel', 'draft']" groups="bn_donation_in_kind.donation_in_kind_user_group"/>
                     <button name="action_cancel" type="object" string="Not Delivered" invisible="state in ['validate', 'box_open','valuation_committee', 'approval', 'box_validate','cancel','draft']" groups="bn_donation_in_kind.donation_in_kind_manager_group"/>
                     <button name="action_box_open" string="Open Box" type="object" class="oe_highlight" groups="bn_donation_in_kind.donation_in_kind_open_box_group" invisible="state in ['draft', 'box_open', 'valuation_committee', 'approval', 'box_validate','delivered', 'cancel']" />

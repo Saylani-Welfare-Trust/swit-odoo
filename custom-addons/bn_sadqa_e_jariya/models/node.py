@@ -17,7 +17,8 @@ class SadqaJariyaLineNode(models.Model):
 
     @api.model
     def _node_sources(self):
-        return super()._node_sources() + ['analytic_account_id']
+        # its own branch, else its application's Branch / Site
+        return super()._node_sources() + ['analytic_account_id', 'application_id']
 
 
 class SadqaJariyaRecurringLineNode(models.Model):
@@ -27,4 +28,5 @@ class SadqaJariyaRecurringLineNode(models.Model):
 
     @api.model
     def _node_sources(self):
-        return super()._node_sources() + ['analytic_account_id']
+        # its own branch, else its application's Branch / Site
+        return super()._node_sources() + ['analytic_account_id', 'application_id']
