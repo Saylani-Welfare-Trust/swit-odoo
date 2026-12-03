@@ -22,7 +22,71 @@ class PlanningProgram(models.Model):
         help='The period proposed for a new plan limited to this program.')
     active = fields.Boolean(default=True)
 
+    line_count = fields.Integer('Plan Lines', compute='_compute_counts')
+    schedule_count = fields.Integer('Schedules', compute='_compute_counts')
+    waiting_count = fields.Integer('Waiting for a Plan', compute='_compute_counts',
+                                   help='Open program lines with no plan covering their date and Branch / Site yet.')
+    how_it_works = fields.Text(compute='_compute_how_it_works')
+
     _sql_constraints = [('code_unique', 'unique(code)', 'A program code is used once.')]
+
+    def _compute_counts(self):
+        Line = self.env['planning.line']
+        lines = dict(Line._read_group([('program_id', 'in', self.ids)], ['program_id'], ['__count']))
+        waiting = dict(Line._read_group(self._waiting_domain(), ['program_id'], ['__count']))
+        Schedule = self.env['planning.schedule']
+        for program in self:
+            program.line_count = lines.get(program, 0)
+            program.waiting_count = waiting.get(program, 0)
+            # a schedule without programs covers them all
+            program.schedule_count = Schedule.search_count(
+                ['|', ('program_ids', '=', False), ('program_ids', 'in', program.ids)])
+
+    @api.depends('kind', 'name', 'default_period')
+    def _compute_how_it_works(self):
+        for program in self:
+            if program.kind == 'auto':
+                program.how_it_works = _(
+                    'Automatic: every %(name)s document of a Branch / Site makes its own plan lines, on the '
+                    'date it is due. Each line goes to the shortest open plan of that Branch / Site covering '
+                    'its date (daily, then weekly, then monthly). Without such a plan the line waits, '
+                    'unassigned, until a plan is created: a Plan Schedule creates them for you.',
+                    name=program.name)
+            else:
+                program.how_it_works = _(
+                    'Manual: planners enter the lines of %(name)s in a plan, or import them from Excel. '
+                    'A Plan Schedule can create the empty plans every period.', name=program.name)
+
+    def action_view_lines(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'name': _('Plan Lines: %s', self.name),
+                'res_model': 'planning.line', 'view_mode': 'tree,form',
+                'domain': [('program_id', '=', self.id)], 'context': {'create': False}}
+
+    def _waiting_domain(self):
+        # open program lines (not done or cancelled) no plan covers yet
+        return [('program_id', 'in', self.ids), ('plan_id', '=', False), ('is_auto', '=', True),
+                ('status', 'in', ('tentative', 'planned'))]
+
+    def action_view_waiting(self):
+        self.ensure_one()
+        action = self.action_view_lines()
+        action.update(name=_('Waiting for a Plan: %s', self.name), domain=self._waiting_domain())
+        return action
+
+    def action_view_schedules(self):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'name': _('Plan Schedules'), 'res_model': 'planning.schedule',
+                'view_mode': 'tree,form',
+                'domain': ['|', ('program_ids', '=', False), ('program_ids', 'in', self.ids)],
+                'context': {'default_program_ids': [(6, 0, self.ids)], 'default_period': self.default_period}}
+
+    def action_new_schedule(self):
+        """A new schedule for this program, at its usual period."""
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'name': _('New Plan Schedule'), 'res_model': 'planning.schedule',
+                'view_mode': 'form', 'target': 'current',
+                'context': {'default_program_ids': [(6, 0, self.ids)], 'default_period': self.default_period}}
 
     @api.ondelete(at_uninstall=False)
     def _unlink_except_used(self):

@@ -1,6 +1,6 @@
 {
     'name': 'Planning',
-    'version': '17.0.2.1.4',
+    'version': '17.0.2.2.0',
     'summary': 'Daily, weekly and monthly plans per Branch / Site: the programs plan themselves, '
                'planners add the rest; approvals, goods shortfall, cash forecast, planned vs actual',
     'author': 'Syed Owais Noor',

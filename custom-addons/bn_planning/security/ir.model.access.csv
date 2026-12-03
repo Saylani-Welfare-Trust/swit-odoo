@@ -28,3 +28,5 @@ access_planning_reset_wizard,planning.reset.wizard,model_planning_reset_wizard,g
 access_planning_dashboard_user,planning.dashboard user,model_planning_dashboard,group_planning_user,1,1,1,1
 access_planning_dashboard_audit,planning.dashboard audit,model_planning_dashboard,group_planning_audit,1,1,1,1
 access_planning_dashboard_finance,planning.dashboard finance,model_planning_dashboard,group_planning_finance,1,1,1,1
+access_planning_schedule_read,planning.schedule read,model_planning_schedule,group_planning_user,1,0,0,0
+access_planning_schedule_manager,planning.schedule manager,model_planning_schedule,group_planning_manager,1,1,1,1
