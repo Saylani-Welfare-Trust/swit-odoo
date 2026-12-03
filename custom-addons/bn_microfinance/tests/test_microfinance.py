@@ -472,6 +472,13 @@ class TestMicrofinance(TransactionCase):
         self.assertEqual(readonly('product_line_ids'), "state not in ('draft', 'hod_approve')")
         # the lines' own columns follow the line rules, not the form's
         self.assertFalse(arch.xpath("//field[@name='product_line_ids']//field[@name='quantity']")[0].get('readonly'))
+        # the products are on their own page, the first of the notebook (open by default)
+        pages = arch.xpath("//sheet/notebook/page")
+        self.assertEqual(pages[0].get('name'), 'products')
+        self.assertFalse(pages[0].get('invisible'), 'the Products page shows in every state')
+        self.assertTrue(arch.xpath("//page[@name='products']/field[@name='product_line_ids']"))
+        self.assertFalse(arch.xpath("//sheet/field[@name='product_line_ids'] | //sheet/separator[@string='Products']"),
+                         'no product list left on the sheet itself')
         for model in ('welfare', 'sadqa.jariya', 'medical.equipment', 'donation.home.service'):
             if model in self.env:
                 self.assertTrue(self.env[model]._bn_edit_states, model)
