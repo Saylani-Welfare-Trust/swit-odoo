@@ -18,6 +18,17 @@ class POSSession(models.Model):
 
         return res
 
+    def _after_closing_entry_posted(self):
+        """Cheques cleared while the session's entry was still a draft: their
+        deposit is matched with it now."""
+        super()._after_closing_entry_posted()
+        cheques = self.env['pos.cheque'].sudo().search([
+            ('pos_order_id.session_id', 'in', self.ids), ('state', '=', 'clear'), ('move_id', '!=', False)])
+        for cheque in cheques:
+            order = cheque._get_pos_order()
+            if order:
+                cheque._reconcile_clearing(order, cheque._get_clearing_account(order, cheque._cheque_payment(order)))
+
     def get_auto_slip_lines(self):
         """One deposit slip line per cheque taken in the session, with its
         number and amount (split by category as the totals are): the cashier
