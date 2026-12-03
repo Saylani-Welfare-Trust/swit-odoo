@@ -9,6 +9,13 @@ class POSOrder(models.Model):
     _inherit = 'pos.order'
 
     @api.model
+    def _pos_process_products(self):
+        """Donation Box collection: added by the Donation Box POS Action."""
+        res = super()._pos_process_products()
+        res['donation_box_product'] = ('donation_box',)
+        return res
+
+    @api.model
     def _process_order(self, order, draft, existing_order):
         """The donation box collection is closed once its POS order is saved
         (not from the POS before validation)."""

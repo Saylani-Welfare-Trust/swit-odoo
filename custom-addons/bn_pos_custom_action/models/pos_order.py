@@ -1,4 +1,5 @@
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError
 from odoo.tools import float_round
 
 
@@ -39,8 +40,67 @@ class POSOrder(models.Model):
     # when the order is saved, so two POS screens (or browsers) of the same
     # counter can never print the same number.
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # Process products: the products a program puts on its POS orders
+    # (Donation Home Service charges, Microfinance Installment, ...). They
+    # are added only by the program's POS Action, which also puts on the
+    # order the record it pays (extra_data). A cashier cannot sell them
+    # directly: the POS hides them, and the server refuses an order with
+    # one of them but without its program's record.
+    # ------------------------------------------------------------------
+    @api.model
+    def _pos_process_products(self):
+        """{company setting naming the product: extra_data keys of the POS
+        Actions that may add it}. Each program module adds its own."""
+        return {}
+
+    @api.model
+    def _pos_process_product_map(self, company):
+        """{product.product id: (POS Action label, extra_data keys)} of ``company``."""
+        company = company.sudo()
+        by_name = {}
+        for fname, keys in self._pos_process_products().items():
+            field = company._fields.get(fname)
+            if field and company[fname]:
+                by_name.setdefault(company[fname], (field.string, set()))[1].update(keys)
+        if not by_name:
+            return {}
+        products = self.env['product.product'].sudo().with_context(active_test=False).search(
+            [('name', 'in', list(by_name))])
+        return {product.id: by_name[product.name] for product in products if product.name in by_name}
+
+    @api.model
+    def _check_pos_process_products(self, data):
+        """Refuse ``data`` (a POS order as the POS sends it) when it sells a
+        process product without its program's record. Refund lines of an
+        order that had the product pass."""
+        session = self.env['pos.session'].sudo().browse(data.get('pos_session_id')).exists()
+        process = self._pos_process_product_map(session.company_id or self.env.company)
+        if not process:
+            return
+        extra_data = data.get('extra_data') or {}
+        Line = self.env['pos.order.line'].sudo()
+        refused = []
+        for line in data.get('lines') or []:
+            vals = line[2] if isinstance(line, (list, tuple)) and len(line) > 2 else line
+            if not isinstance(vals, dict) or vals.get('product_id') not in process:
+                continue
+            label, keys = process[vals['product_id']]
+            refunded = vals.get('refunded_orderline_id') and Line.browse(vals['refunded_orderline_id']).exists()
+            if refunded and refunded.product_id.id == vals['product_id']:
+                continue
+            if any(extra_data.get(key) for key in keys):
+                continue
+            refused.append(label)
+        if refused:
+            raise UserError(_(
+                '%(products)s cannot be sold directly at the Point of Sale: it is added only through the '
+                'Actions button (%(products)s), from its document.',
+                products=', '.join(sorted(set(refused)))))
+
     @api.model
     def _process_order(self, order, draft, existing_order):
+        self._check_pos_process_products(order.get('data') or {})
         order_id = super()._process_order(order, draft, existing_order)
         if not draft:
             self.browse(order_id)._assign_pos_order_seq()
