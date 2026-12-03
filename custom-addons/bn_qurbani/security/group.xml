@@ -58,6 +58,13 @@
         <field name="comment">May change the hissa names of an order.</field>
     </record>
 
+    <record id="qurbani_pos_action_group" model="res.groups">
+        <field name="name">POS Action</field>
+        <field name="category_id" ref="module_qurbani"/>
+        <field name="implied_ids" eval="[(5, 0, 0)]"/>
+        <field name="comment">Cashiers: the Qurbani button of the POS Actions (print the distribution slips of a booking).</field>
+    </record>
+
     <!-- Every internal user could work in Qurbani before the tiers: on this
          first upgrade, the users of its menu become User. -->
     <function model="res.groups" name="_move_retired_group_users" eval="[{

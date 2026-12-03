@@ -1,6 +1,6 @@
 {
     'name': 'Journal Transfer',
-    'version': '17.0.1.2.10',
+    'version': '17.0.1.2.12',
     'author': 'Syed Owais Noor',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
@@ -10,8 +10,7 @@
     ],
     'data': [
         'security/group.xml',
-        'security/ir.model.access.csv', 'security/analytic_scope_rule.xml',
-        
+        'security/ir.model.access.csv',        
         'data/sequence.xml',
         'data/schedule_action.xml',
         

@@ -64,6 +64,7 @@
                                     <field name="product_id" />
                                     <field name="on_hand_qty"/>
                                     <field name="quantity" />
+                                    <field name="stock_uom_id" optional="show"/>
                                 </tree>
                             </field>
                         </page>

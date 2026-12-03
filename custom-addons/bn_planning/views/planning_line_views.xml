@@ -1,0 +1,289 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_planning_line_tree" model="ir.ui.view">
+        <field name="name">planning.line.tree</field>
+        <field name="model">planning.line</field>
+        <field name="arch" type="xml">
+            <tree create="false" decoration-muted="status in ('cancelled', 'returned')"
+                  decoration-success="status == 'done'" decoration-warning="status == 'tentative'"
+                  decoration-danger="is_overdue">
+                <field name="date"/>
+                <field name="program_id"/>
+                <field name="node_id"/>
+                <field name="plan_id" optional="show"/>
+                <field name="source_name" optional="show"/>
+                <field name="partner_id" optional="hide"/>
+                <field name="product_id" optional="show"/>
+                <field name="quantity" sum="Quantity" optional="show"/>
+                <field name="uom_id" optional="show"/>
+                <field name="on_hand_qty" optional="hide"/>
+                <field name="covered_qty" optional="hide"/>
+                <field name="short_qty" optional="show" decoration-danger="short_qty &gt; 0"/>
+                <field name="direction" optional="show"/>
+                <field name="kind" optional="hide"/>
+                <field name="payment_channel" optional="hide"/>
+                <field name="amount" sum="Amount"/>
+                <field name="planned_amount" sum="Planned" optional="hide"/>
+                <field name="variance_amount" sum="Variance" optional="hide"/>
+                <field name="purchase_requisition_id" optional="hide"/>
+                <field name="transfer_picking_id" optional="hide"/>
+                <field name="is_auto" optional="hide"/>
+                <field name="is_overdue" column_invisible="1"/>
+                <field name="added_after_approval" optional="hide"/>
+                <field name="status" widget="badge" decoration-success="status == 'done'"
+                       decoration-info="status == 'planned'" decoration-warning="status == 'tentative'"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_planning_line_form" model="ir.ui.view">
+        <field name="name">planning.line.form</field>
+        <field name="model">planning.line</field>
+        <field name="arch" type="xml">
+            <form create="false" edit="false">
+                <header>
+                    <button name="action_open_source" type="object" string="Open Program Document"
+                            invisible="not is_auto"/>
+                    <button name="action_mark_done" type="object" string="Mark Done" class="oe_highlight"
+                            invisible="is_auto or status != 'planned'" groups="bn_planning.group_planning_user"/>
+                    <button name="action_cancel" type="object" string="Cancel"
+                            invisible="is_auto or status != 'planned'" groups="bn_planning.group_planning_user"/>
+                    <button name="action_mark_planned" type="object" string="Back to Planned"
+                            invisible="is_auto or status not in ('done', 'cancelled')"
+                            groups="bn_planning.group_planning_user"/>
+                    <field name="status" widget="statusbar" statusbar_visible="tentative,planned,done"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="display_name"/></h1>
+                    </div>
+                    <group>
+                        <group string="Line">
+                            <field name="is_auto"/>
+                            <field name="program_id"/>
+                            <field name="source_name" invisible="not is_auto"/>
+                            <field name="date"/>
+                            <field name="partner_id"/>
+                            <field name="product_id"/>
+                            <field name="quantity"/>
+                            <field name="uom_id"/>
+                            <field name="on_hand_qty"/>
+                            <field name="covered_qty" invisible="kind != 'goods'"/>
+                            <field name="short_qty" invisible="kind != 'goods'"/>
+                            <field name="supply_picking_ids" widget="many2many_tags" invisible="not supply_picking_ids"/>
+                            <field name="amount"/>
+                            <field name="direction"/>
+                            <field name="kind"/>
+                            <field name="payment_channel"/>
+                            <field name="description"/>
+                        </group>
+                        <group string="Plan">
+                            <field name="plan_id"/>
+                            <field name="plan_state"/>
+                            <field name="node_id"/>
+                            <field name="warehouse_id"/>
+                            <field name="location_id"/>
+                            <field name="frozen"/>
+                            <field name="planned_qty"/>
+                            <field name="planned_amount"/>
+                            <field name="variance_qty"/>
+                            <field name="variance_amount"/>
+                            <field name="added_after_approval"/>
+                            <field name="purchase_requisition_ids" widget="many2many_tags"/>
+                            <field name="transfer_picking_id"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_planning_line_search" model="ir.ui.view">
+        <field name="name">planning.line.search</field>
+        <field name="model">planning.line</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="source_name" string="Source"/>
+                <field name="product_id"/>
+                <field name="partner_id"/>
+                <field name="program_id"/>
+                <field name="node_id"/>
+                <field name="plan_id"/>
+                <field name="purchase_requisition_id"/>
+                <field name="transfer_picking_id"/>
+                <filter name="filter_tentative" string="Tentative" domain="[('status', '=', 'tentative')]"/>
+                <filter name="filter_planned" string="Planned" domain="[('status', '=', 'planned')]"/>
+                <filter name="filter_done" string="Done" domain="[('status', '=', 'done')]"/>
+                <filter name="filter_cancelled" string="Cancelled / Returned" domain="[('status', 'in', ('cancelled', 'returned'))]"/>
+                <separator/>
+                <filter name="filter_counted" string="Planned or Done" domain="[('status', 'in', ('planned', 'done'))]"/>
+                <filter name="filter_not_tentative" string="Not Tentative" domain="[('status', '!=', 'tentative')]"/>
+                <separator/>
+                <filter name="filter_overdue" string="Overdue" domain="[('is_overdue', '=', True)]"/>
+                <filter name="filter_next7" string="Next 7 Days"
+                        domain="[('date', '&gt;=', context_today().strftime('%Y-%m-%d')), ('date', '&lt;=', (context_today() + relativedelta(days=7)).strftime('%Y-%m-%d'))]"/>
+                <filter name="filter_next30" string="Next 30 Days"
+                        domain="[('date', '&gt;=', context_today().strftime('%Y-%m-%d')), ('date', '&lt;=', (context_today() + relativedelta(days=30)).strftime('%Y-%m-%d'))]"/>
+                <filter name="filter_date" string="Date" date="date"/>
+                <separator/>
+                <filter name="filter_auto" string="From Programs" domain="[('is_auto', '=', True)]"/>
+                <filter name="filter_manual" string="Manual" domain="[('is_auto', '=', False)]"/>
+                <separator/>
+                <filter name="filter_goods" string="Goods" domain="[('kind', '=', 'goods')]"/>
+                <filter name="filter_cash" string="Cash" domain="[('kind', '=', 'cash')]"/>
+                <separator/>
+                <filter name="filter_out" string="Out" domain="[('direction', '=', 'out')]"/>
+                <filter name="filter_in" string="In" domain="[('direction', '=', 'in')]"/>
+                <separator/>
+                <filter name="filter_unassigned" string="Waiting for a Plan" domain="[('plan_id', '=', False)]"/>
+                <filter name="filter_after_approval" string="Added after Approval" domain="[('added_after_approval', '=', True)]"/>
+                <filter name="filter_no_pr" string="No Purchase Requisition" domain="[('purchase_requisition_ids', '=', False)]"/>
+                <separator/>
+                <filter name="filter_archived" string="Archived" domain="[('active', '=', False)]"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_program" string="Program" context="{'group_by': 'program_id'}"/>
+                    <filter name="group_node" string="Branch / Site" context="{'group_by': 'node_id'}"/>
+                    <filter name="group_plan" string="Plan" context="{'group_by': 'plan_id'}"/>
+                    <filter name="group_status" string="Status" context="{'group_by': 'status'}"/>
+                    <filter name="group_product" string="Product" context="{'group_by': 'product_id'}"/>
+                    <filter name="group_direction" string="Direction" context="{'group_by': 'direction'}"/>
+                    <filter name="group_channel" string="Payment Type" context="{'group_by': 'payment_channel'}"/>
+                    <filter name="group_day" string="Day" context="{'group_by': 'date:day'}"/>
+                    <filter name="group_week" string="Week" context="{'group_by': 'date:week'}"/>
+                    <filter name="group_month" string="Month" context="{'group_by': 'date:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_planning_line_pivot" model="ir.ui.view">
+        <field name="name">planning.line.pivot</field>
+        <field name="model">planning.line</field>
+        <field name="arch" type="xml">
+            <pivot string="Plan Lines" sample="1">
+                <field name="program_id" type="row"/>
+                <field name="status" type="col"/>
+                <field name="amount" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_planning_line_graph" model="ir.ui.view">
+        <field name="name">planning.line.graph</field>
+        <field name="model">planning.line</field>
+        <field name="arch" type="xml">
+            <graph string="Plan Lines" type="bar" sample="1">
+                <field name="date" interval="week"/>
+                <field name="program_id"/>
+                <field name="amount" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <!-- cash forecast: money out by payment type, money in; by day, week or month -->
+    <record id="view_planning_line_cash_pivot" model="ir.ui.view">
+        <field name="name">planning.line.cash.pivot</field>
+        <field name="model">planning.line</field>
+        <field name="priority">20</field>
+        <field name="arch" type="xml">
+            <pivot string="Cash Forecast" disable_linking="0">
+                <field name="date" interval="week" type="row"/>
+                <field name="direction" type="col"/>
+                <field name="payment_channel" type="col"/>
+                <field name="cash_out" type="measure"/>
+                <field name="cash_in" type="measure"/>
+                <field name="net_cash" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_planning_line_cash_graph" model="ir.ui.view">
+        <field name="name">planning.line.cash.graph</field>
+        <field name="model">planning.line</field>
+        <field name="priority">20</field>
+        <field name="arch" type="xml">
+            <graph string="Cash Forecast" type="line">
+                <field name="date" interval="week"/>
+                <field name="net_cash" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <!-- ═══════════════ ACTIONS ═══════════════ -->
+    <record id="action_planning_line" model="ir.actions.act_window">
+        <field name="name">Plan Lines</field>
+        <field name="res_model">planning.line</field>
+        <field name="view_mode">tree,pivot,graph,form</field>
+        <field name="search_view_id" ref="view_planning_line_search"/>
+        <field name="context">{'search_default_filter_next30': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No plan lines.</p>
+            <p>Program lines appear here once an application is sent for approval (Tentative) and approved
+                (Planned); manual lines are added in a plan.</p>
+        </field>
+    </record>
+
+    <record id="action_planning_cash_forecast" model="ir.actions.act_window">
+        <field name="name">Cash Forecast</field>
+        <field name="res_model">planning.line</field>
+        <field name="view_mode">pivot,graph,tree</field>
+        <field name="search_view_id" ref="view_planning_line_search"/>
+        <field name="domain">[('kind', '=', 'cash')]</field>
+        <field name="context">{'search_default_filter_not_tentative': 1, 'search_default_filter_next30': 1}</field>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'pivot', 'view_id': ref('view_planning_line_cash_pivot')}),
+            (0, 0, {'view_mode': 'graph', 'view_id': ref('view_planning_line_cash_graph')}),
+            (0, 0, {'view_mode': 'tree', 'view_id': ref('view_planning_line_tree')})]"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No cash planned in these dates.</p>
+            <p>Money out by payment type and money in (Microfinance instalments, Medical Equipment deposits).
+                Group the dates by day, week or month.</p>
+        </field>
+    </record>
+
+    <!-- Inventory › Reporting › Planning Summary: the goods to buy or move -->
+    <record id="report_monthly_planning_line_action" model="ir.actions.act_window">
+        <field name="name">Planning Summary</field>
+        <field name="res_model">planning.line</field>
+        <field name="view_mode">tree,pivot,graph,form</field>
+        <field name="search_view_id" ref="view_planning_line_search"/>
+        <field name="domain">[('kind', '=', 'goods')]</field>
+        <field name="context">{'search_default_filter_planned': 1, 'search_default_group_product': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No planned goods.</p>
+            <p>Select lines, then Action › Generate Purchase Requisition.</p>
+        </field>
+    </record>
+
+    <record id="action_server_planning_pr_full" model="ir.actions.server">
+        <field name="name">Generate Purchase Requisition</field>
+        <field name="model_id" ref="model_planning_line"/>
+        <field name="binding_model_id" ref="model_planning_line"/>
+        <field name="binding_view_types">list</field>
+        <field name="groups_id" eval="[(6, 0, [ref('bn_planning.group_planning_user'), ref('bn_planning.group_planning_report_viewer'), ref('stock.group_stock_manager')])]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_generate_purchase_requisition()</field>
+    </record>
+
+    <record id="action_server_planning_pr_difference" model="ir.actions.server">
+        <field name="name">Generate Difference Purchase Requisition</field>
+        <field name="model_id" ref="model_planning_line"/>
+        <field name="binding_model_id" ref="model_planning_line"/>
+        <field name="binding_view_types">list</field>
+        <field name="groups_id" eval="[(6, 0, [ref('bn_planning.group_planning_user'), ref('bn_planning.group_planning_report_viewer'), ref('stock.group_stock_manager')])]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_generate_difference_purchase_requisition()</field>
+    </record>
+
+    <menuitem id="menu_planning_line" name="Plan Lines" action="action_planning_line" parent="planning_root_menu"
+              sequence="2"
+              groups="bn_planning.group_planning_user,bn_planning.group_planning_audit,bn_planning.group_planning_finance"/>
+    <menuitem id="menu_planning_cash_forecast" name="Cash Forecast" action="action_planning_cash_forecast"
+              parent="planning_root_menu" sequence="3"
+              groups="bn_planning.group_planning_user,bn_planning.group_planning_audit,bn_planning.group_planning_finance"/>
+    <menuitem id="menu_report_monthly_planning_lines" name="Planning Summary"
+              action="report_monthly_planning_line_action" parent="stock.menu_warehouse_report"
+              groups="bn_planning.group_planning_report_viewer,stock.group_stock_manager" sequence="96"/>
+
+</odoo>

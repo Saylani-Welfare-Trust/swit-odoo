@@ -5,6 +5,9 @@ from markupsafe import Markup
 import logging
 from odoo.addons.bn_profile_management.models.partner_tag_domain import tag_domain
 
+POS_GROUP = 'bn_donation_in_kind.donation_in_kind_pos_action_group'
+MANAGER_GROUP = 'bn_donation_in_kind.donation_in_kind_manager_group'
+
 _logger = logging.getLogger(__name__)
 
 status_selection = [
@@ -32,18 +35,28 @@ class DonationInKind(models.Model):
 
     
     def default_set_value(self, name):
-        product_stock_move_config = self.env['donation.in.kind.config'].sudo().search([], limit=1)
+        if name == 'location_id':
+            return self._din_location().id
         if name == 'picking_type_id':
-            # the Donation In Kind operation type of the configured location's warehouse
-            return self._din_picking_type(product_stock_move_config.location_id).id
-        if product_stock_move_config:
-            field_map = {
-                'location_id': product_stock_move_config.location_id.id,
-                'journal_id': product_stock_move_config.journal_id.id
-            }
-            return field_map.get(name, False)
+            # the Donation In Kind operation type of the default location's warehouse
+            return self._din_picking_type(self._din_location()).id
+        if name == 'journal_id':
+            return self.env['donation.in.kind.config'].sudo().search([], limit=1).journal_id.id
         return False
-    
+
+    @api.model
+    def _din_location(self, warehouse=None):
+        """Where a warehouse receives in-kind donations: its location marked Is
+        Donation In Kind Location, else its stock. No warehouse given: the
+        user's (of their Branch / Site)."""
+        if not warehouse:
+            try:
+                warehouse = self.env['stock.warehouse']._warehouse_for()
+            except UserError:  # no warehouse at all: nothing to propose
+                return self.env['stock.location']
+        return (self.env['stock.location']._program_location('is_donation_in_kind_location', warehouse)
+                or warehouse.lot_stock_id)
+
     donor_id = fields.Many2one('res.partner', string="Donor", domain=tag_domain('donor'), tracking=True)
     # the name the donation is registered in at the POS (Donor button): printed on the receipt instead of the donor's
     favor = fields.Char('Register Name', tracking=True)
@@ -611,8 +624,15 @@ May Allah bless you!
         
         self.remarks = "-".join(remarks)
 
+    def _check_din_pos_access(self):
+        """Donations in kind are recorded at the counter by the Donation In Kind
+        POS Action group (its managers may do it too)."""
+        if not self.env.su and not (self.env.user.has_group(POS_GROUP) or self.env.user.has_group(MANAGER_GROUP)):
+            raise AccessError(_('You are not allowed to record donations in kind at the Point of Sale.'))
+
     @api.model
     def create_din_record(self, data):
+        self._check_din_pos_access()
         # records made here carry the POS session / POS they come from
         self = self.with_context(pos_link_create=True)
         din = None
@@ -624,16 +644,15 @@ May Allah bless you!
                 "body": "No data receive."
             }
         
-        # the goods are received at this counter: its warehouse's stock, else the configured location
+        # the goods are received at this counter: its warehouse's Donation In Kind location (else stock)
         session = self._current_pos_session()
-        location = (session.config_id.warehouse_id.lot_stock_id
-                    or self.env['donation.in.kind.config'].sudo().search([], limit=1).location_id)
-        if not location:
+        warehouse = session.config_id.warehouse_id
+        if not warehouse:
             return {
                 "status": "error",
-                "body": _("This POS has no warehouse and no Donation In Kind location is configured. "
-                          "Ask your administrator to set the POS warehouse."),
+                "body": _("This POS has no warehouse. Ask your administrator to set the POS warehouse."),
             }
+        location = self._din_location(warehouse)
 
         favor = (data.get('favor') or '').strip() or False
 

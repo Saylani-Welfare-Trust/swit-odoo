@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- The programs plans cover. Automatic: their lines come from the program's
+         own documents (models/sources.py). Manual: planners enter them. -->
+    <data noupdate="1">
+        <record id="program_welfare" model="planning.program">
+            <field name="name">Welfare</field>
+            <field name="code">welfare</field>
+            <field name="kind">auto</field>
+            <field name="sequence">1</field>
+        </record>
+        <record id="program_advance_donation" model="planning.program">
+            <field name="name">Advance Donation</field>
+            <field name="code">advance_donation</field>
+            <field name="kind">auto</field>
+            <field name="sequence">2</field>
+        </record>
+        <record id="program_sadqa_jariya" model="planning.program">
+            <field name="name">Sadqa e Jariya</field>
+            <field name="code">sadqa_jariya</field>
+            <field name="kind">auto</field>
+            <field name="sequence">3</field>
+        </record>
+        <record id="program_medical_equipment" model="planning.program">
+            <field name="name">Medical Equipment</field>
+            <field name="code">medical_equipment</field>
+            <field name="kind">auto</field>
+            <field name="sequence">4</field>
+        </record>
+        <record id="program_microfinance" model="planning.program">
+            <field name="name">Microfinance</field>
+            <field name="code">microfinance</field>
+            <field name="kind">auto</field>
+            <field name="sequence">5</field>
+        </record>
+        <record id="program_kitchen" model="planning.program">
+            <field name="name">Kitchen</field>
+            <field name="code">kitchen</field>
+            <field name="kind">manual</field>
+            <field name="default_period">daily</field>
+            <field name="sequence">10</field>
+        </record>
+        <record id="program_madaris" model="planning.program">
+            <field name="name">Madaris</field>
+            <field name="code">madaris</field>
+            <field name="kind">manual</field>
+            <field name="sequence">11</field>
+        </record>
+        <record id="program_medical" model="planning.program">
+            <field name="name">Medical</field>
+            <field name="code">medical</field>
+            <field name="kind">manual</field>
+            <field name="sequence">12</field>
+        </record>
+        <record id="program_livestock" model="planning.program">
+            <field name="name">Livestock</field>
+            <field name="code">livestock</field>
+            <field name="kind">manual</field>
+            <field name="default_period">weekly</field>
+            <field name="sequence">13</field>
+        </record>
+        <record id="program_food" model="planning.program">
+            <field name="name">Food</field>
+            <field name="code">food</field>
+            <field name="kind">manual</field>
+            <field name="default_period">weekly</field>
+            <field name="sequence">14</field>
+        </record>
+        <record id="program_ration" model="planning.program">
+            <field name="name">Ration</field>
+            <field name="code">ration</field>
+            <field name="kind">manual</field>
+            <field name="sequence">15</field>
+        </record>
+        <record id="program_meat" model="planning.program">
+            <field name="name">Meat</field>
+            <field name="code">meat</field>
+            <field name="kind">manual</field>
+            <field name="default_period">weekly</field>
+            <field name="sequence">16</field>
+        </record>
+        <record id="program_donation_in_kind" model="planning.program">
+            <field name="name">Donation In Kind</field>
+            <field name="code">donation_in_kind</field>
+            <field name="kind">manual</field>
+            <field name="sequence">17</field>
+        </record>
+    </data>
+</odoo>

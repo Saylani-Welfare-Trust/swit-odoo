@@ -164,6 +164,8 @@
                     <filter name="groupby_slaughter_location_id" string="Slaughter Location" context="{'group_by': 'slaughter_location_id'}"/>
                     <filter name="groupby_product_id" string="Product" context="{'group_by': 'product_id'}"/>
                     <filter name="groupby_create_date_month" string="Created on" context="{'group_by': 'create_date:month'}"/>
+                    <filter name="start_time" string="Start Time" context="{'group_by': 'start_time'}"/>
+                    <filter name="end_time" string="End Time" context="{'group_by': 'end_time'}"/>
                 </group>
             </search>
         </field>

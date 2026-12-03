@@ -85,6 +85,11 @@ patch(PaymentScreen.prototype, {
             currentOrder.qurbani_order_id = data.id;
             currentOrder.set_source_document(data.name);
             currentOrder.set_qurbani(true);
+            // the server links the booking to this order once it is paid (pos.order._pos_documents)
+            currentOrder.extra_data = {
+                ...(currentOrder.extra_data || {}),
+                qurbani: { qurbani_id: data.id, record_number: data.name },
+            };
             this.notification.add(_t("Operation Successful"), { type: "info" });
         }
 

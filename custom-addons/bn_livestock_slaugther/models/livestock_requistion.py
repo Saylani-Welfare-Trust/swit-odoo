@@ -14,7 +14,8 @@ class LiveStockRequisition(models.Model):
     _rec_name = 'delivery_location'
 
 
-    source_location_id = fields.Many2one('stock.location', string="Source Location")
+    source_location_id = fields.Many2one('stock.location', string="Source Location",
+                                         domain="[('is_livestock_location', '=', True), ('usage', '=', 'internal')]")
     destination_location_id = fields.Many2one('stock.location', string="Destination Location")
 
     type = fields.Selection(selection=type_selection, string="Type")

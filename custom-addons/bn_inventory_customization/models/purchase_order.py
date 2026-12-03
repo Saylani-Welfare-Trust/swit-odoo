@@ -37,10 +37,29 @@ class PurchaseOrder(models.Model):
 class PurchaseOrderLine(models.Model):
     _inherit = "purchase.order.line"
 
-    # store the original base unit price (before multiplier)
-    x_base_price = fields.Float(string="Base Unit Price")
-    # store chosen to_kg multiplier
-    to_kg_multiplier = fields.Float(string="To KG Multiplier", default=1.0)
+    # Livestock is bought as a number of animals at a price per kg: the line's
+    # quantity is the animals, its unit price the price per kg x the estimated
+    # kg of one animal (the heaviest weight band, can be changed). Each animal
+    # is weighed at the receipt and billed at its real weight x the price per kg.
+    is_livestock_line = fields.Boolean(related='product_id.check_stock', string='Livestock')
+    x_base_price = fields.Float(string="Price / kg", digits='Product Price',
+                                help="Livestock: the price of one kg of live weight.")
+    to_kg_multiplier = fields.Float(string="Est. kg / Animal", default=1.0, digits='Stock Weight',
+                                    help="Livestock: the estimated weight of one animal (the heaviest weight band "
+                                         "by default). Only the estimate: each animal is weighed at the receipt.")
+    livestock_estimated_kg = fields.Float(
+        'Est. Weight (kg)', compute='_compute_livestock_estimated_kg', digits='Stock Weight',
+        help="Livestock: animals x estimated kg per animal.")
+
+    @api.depends('product_qty', 'to_kg_multiplier', 'is_livestock_line')
+    def _compute_livestock_estimated_kg(self):
+        for line in self:
+            line.livestock_estimated_kg = line.product_qty * line.to_kg_multiplier if line.is_livestock_line else 0.0
+
+    @api.onchange('x_base_price', 'to_kg_multiplier')
+    def _onchange_livestock_price_per_kg(self):
+        for line in self.filtered('is_livestock_line'):
+            line.price_unit = (line.x_base_price or 0.0) * (line.to_kg_multiplier or 1.0)
 
     @api.onchange('product_id')
     def onchange_product_id(self):
@@ -174,6 +193,10 @@ class PurchaseOrderLine(models.Model):
         res = super(PurchaseOrderLine, self)._prepare_account_move_line(move)
         if self.product_id.check_stock:
             moves = self._livestock_moves()
+            pickings = self.env.context.get('bn_bill_pickings')
+            if pickings:
+                # billed from some receipts: what their units weighed
+                moves = moves.filtered(lambda m: m.picking_id.id in pickings) or moves
             units = sum(moves.mapped('product_uom_qty'))
             if units:
                 res['price_unit'] = sum(moves.mapped('livestock_amount')) / units

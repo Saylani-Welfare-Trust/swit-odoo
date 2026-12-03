@@ -10,6 +10,7 @@ class DonationHomeServiceLine(models.Model):
     medical_equipment_id = fields.Many2one('medical.equipment', string="Donation Home Service")
     medical_equipment_category_id = fields.Many2one('medical.equipment.category', string="Medical Equipment Category")
     product_id = fields.Many2one('product.product', string="Product",related='medical_equipment_category_id.product_id', store=True )
+    stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
     currency_id = fields.Many2one('res.currency', related='medical_equipment_id.currency_id')
     lot_ids = fields.Many2many('stock.lot', string="Product No./Lot")
     # the serials the line can take: on hand in the location the equipment is shipped from

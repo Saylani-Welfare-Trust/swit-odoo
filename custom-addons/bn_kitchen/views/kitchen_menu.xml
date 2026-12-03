@@ -43,6 +43,7 @@
                                 <tree editable="bottom">
                                     <field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                                     <field name="quantity" />
+                                    <field name="stock_uom_id" optional="show"/>
                                 </tree>
                             </field>
                         </page>

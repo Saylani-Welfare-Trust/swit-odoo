@@ -85,11 +85,8 @@ class ReceiveByWeight(models.TransientModel):
                 errors.append(_("Line %(n)s: no weight band of %(product)s holds %(w)s kg "
                                 "(product form > Livestock page).",
                                 n=label, product=line.product_id.display_name, w=line.weight))
-        for move in self.line_ids.move_id:
-            entered = sum(self.line_ids.filtered(lambda l: l.move_id == move).mapped('quantity'))
-            if entered > self._units(move):
-                errors.append(_("%(product)s: %(entered)s units entered, only %(units)s on the receipt.",
-                                product=move.product_id.display_name, entered=int(entered), units=self._units(move)))
+        # more animals than ordered may arrive for the weight bought (two 6 kg goats
+        # for one of 12 kg): they are received, and noted on the receipt
         if errors:
             raise UserError('\n'.join(errors))
 
@@ -117,10 +114,15 @@ class ReceiveByWeight(models.TransientModel):
             group['amount'] += line.amount
 
         # the general product's moves give up the units received as variants
+        extra = []
         for move in self.line_ids.move_id:
             received = sum(self.line_ids.filtered(lambda l: l.move_id == move).mapped('quantity'))
             remaining = self._units(move) - received
-            if remaining:
+            if remaining < 0:
+                extra.append(_('%(product)s: %(received)s animals received, %(ordered)s ordered.',
+                               product=move.product_id.display_name, received=int(received),
+                               ordered=self._units(move)))
+            if remaining > 0:
                 # what is left waits on the receipt (backorder at validation)
                 move.product_uom_qty = move.product_id.uom_id._compute_quantity(remaining, move.product_uom)
                 # not received now: never validated as the general product, it goes to a backorder
@@ -153,6 +155,8 @@ class ReceiveByWeight(models.TransientModel):
         for move in new_moves:
             move.quantity = move.product_uom_qty
 
+        if extra:
+            picking.message_post(body=_('More animals than ordered were received by weight:') + ' ' + ' '.join(extra))
         self.is_received = True
         picking.bill_amount = (picking.bill_amount or 0.0) + self.bill_amount
         return {

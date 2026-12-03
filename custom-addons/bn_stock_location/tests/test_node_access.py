@@ -1,10 +1,9 @@
 from odoo.tests import TransactionCase, tagged
 
 
-@tagged('post_install', '-at_install')
-class TestNodeAccess(TransactionCase):
-    """Every user's access comes from their Branches / Sites (or All Branches /
-    Sites): warehouses, locations, branches and program documents."""
+class NodeFixture(TransactionCase):
+    """Branches (Karachi > Gulshan, Johar; Lahore), their warehouses, and a
+    branch, a city and a national user."""
 
     @classmethod
     def setUpClass(cls):
@@ -33,6 +32,12 @@ class TestNodeAccess(TransactionCase):
         cls.city_user = user('na_city', allowed_node_ids=[(6, 0, cls.karachi.ids)])
         cls.national = user('na_national', all_nodes=True)
         cls.ours = cls.wh_gulshan | cls.wh_johar | cls.wh_lahore
+
+
+@tagged('post_install', '-at_install')
+class TestNodeAccess(NodeFixture):
+    """Every user's access comes from their Branches / Sites (or All Branches /
+    Sites): warehouses, locations, branches and program documents."""
 
     def _warehouses(self, user):
         return self.env['stock.warehouse'].with_user(user).search([('id', 'in', self.ours.ids)])
@@ -124,12 +129,10 @@ class TestNodeAccess(TransactionCase):
         narrowing = {
             'bn_audit_trail.rule_audit_trail_log_own', 'bn_audit_trail.rule_audit_trail_log_line_own',
             'bn_material_request.material_request_rule_own', 'bn_material_request.material_request_line_rule_own',
-            'bn_pos_customization.pos_order_rule', 'bn_pos_customization.pos_payment_rule',
+            'bn_pos_customization.pos_order_rule',
             'bn_pos_customization.pos_session_rule', 'bn_pos_customization.pos_shop_rule',
             'bn_medical_prescription.medical_prescription_doctor_rule',
-            'bn_medical_prescription.medical_prescription_doctor_group_rule',
             'bn_medical_prescription.medical_prescription_line_doctor_rule',
-            'bn_medical_prescription.medical_prescription_line_doctor_group_rule',
             'bn_closing_session.pos_session_slip_own_session_rule',
             'bn_donation_box.donation_box_registration_own_city_rule',
         }
@@ -146,6 +149,31 @@ class TestNodeAccess(TransactionCase):
             rule = self.env.ref(name)
             self.assertTrue(rule.groups or 'user.has_group' in rule.domain_force,
                             "%s narrows a role, it is not global for everyone" % name)
+
+    def test_every_document_has_a_global_branch_rule(self):
+        """Every document of a Branch / Site, and the POS shops, sessions and
+        orders, are limited by a rule that applies to every user (no group):
+        a rule kept for one group only (e.g. a dashboard's) limits nobody else."""
+        models = set(self.env['node.document.mixin']._node_document_models())
+        models |= {'pos.config', 'pos.session', 'pos.order', 'pos.order.line'}
+        missing = []
+        for model in sorted(models):
+            rules = self.env['ir.rule'].sudo().search([('model_id.model', '=', model), ('groups', '=', False)])
+            if not rules.filtered(lambda r: 'node_scope_ids' in r.domain_force or 'scope_warehouse_ids' in r.domain_force
+                                  or 'scope_analytic_account_ids' in r.domain_force):
+                missing.append(model)
+        self.assertFalse(missing, "models without a global Branch / Site rule")
+
+    def test_cashier_sees_only_the_shops_of_their_branch(self):
+        Config = self.env['pos.config']
+        mine = Config.create({'name': 'Own Branch Shop', 'warehouse_id': self.wh_gulshan.id})
+        other = Config.create({'name': 'Other Branch Shop', 'warehouse_id': self.wh_lahore.id})
+        cashier = self.env['res.users'].create({
+            'name': 'Branch Cashier', 'login': 'node_branch_cashier',
+            'groups_id': [(6, 0, [self.env.ref('base.group_user').id, self.env.ref('point_of_sale.group_pos_user').id])],
+            'allowed_node_ids': [(6, 0, self.gulshan.ids)]})
+        seen = Config.with_user(cashier).search([('id', 'in', (mine | other).ids)])
+        self.assertEqual(seen, mine)
 
     def test_creator_outside_branch(self):
         """A user who created a document of another Branch / Site does not see it."""

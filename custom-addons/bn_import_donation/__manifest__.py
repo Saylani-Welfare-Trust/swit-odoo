@@ -1,6 +1,6 @@
 {
     'name': 'Import Donation',
-    'version': '17.0.1.7.11',
+    'version': '17.0.1.7.13',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -24,7 +24,6 @@
 
         'security/group.xml',
         'security/ir.model.access.csv',
-        'security/stock_scope_rule.xml',
         'data/server_action.xml',
         
         'reports/import_donation.xml',

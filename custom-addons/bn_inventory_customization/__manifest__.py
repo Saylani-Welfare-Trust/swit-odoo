@@ -1,6 +1,6 @@
 {
     'name': 'Inventory Customization',
-    'version': '17.0.1.4.0',
+    'version': '17.0.1.6.0',
     'author': 'Syed Owais Noor',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
@@ -32,6 +32,7 @@
         'views/product_product.xml',
         'views/purchase_order.xml',
         'views/stock_picking.xml',
+        'views/receipt_bills.xml',
         'views/stock_move.xml',
         
         'wizards/receive_by_weight.xml',

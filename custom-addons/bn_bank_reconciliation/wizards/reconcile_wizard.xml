@@ -48,13 +48,13 @@
                             <field name="unreconciled_line_ids">
                                 <tree string="Unreconciled Entries" editable="bottom">
                                     <field name="date"/>
-                                    <field name="move_id"/>
+                                    <field name="move_id" optional="hide"/>
                                     <field name="partner_id"/>
                                     <field name="name" string="Description"/>
                                     <field name="balance" sum="Total"/>
                                     <field name="debit" sum="Total Debit"/>
                                     <field name="credit" sum="Total Credit"/>
-                                    <field name="currency_id"/>
+                                    <field name="currency_id" optional="hide"/>
                                     <field name="amount_currency" optional="hide"/>
                                 </tree>
                             </field>

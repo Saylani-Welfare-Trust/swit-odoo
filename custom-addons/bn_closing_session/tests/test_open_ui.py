@@ -36,7 +36,23 @@ class TestOpenUi(TransactionCase):
 
     def test_posted_entry(self):
         self.move.action_post()
-        self.assertNotIn('previous session Journal Entry', self._open())
+        self.assertNotIn('is not posted yet', self._open())
 
     def test_draft_entry(self):
-        self.assertIn('previous session Journal Entry', self._open())
+        self.assertIn('is not posted yet', self._open())
+
+    def test_any_closed_session_in_draft_blocks(self):
+        """Not only the last one: an older closed session still in draft also
+        stops the counter, and a session cannot be created around the check."""
+        self.move.action_post()
+        journal = self.move.journal_id
+        account = self.move.line_ids.account_id[:1]
+        older = self.env['account.move'].create({'journal_id': journal.id, 'line_ids': [
+            (0, 0, {'account_id': account.id, 'debit': 5}), (0, 0, {'account_id': account.id, 'credit': 5})]})
+        session = self.env['pos.session'].create({'config_id': self.config.id, 'user_id': self.env.uid})
+        session.write({'state': 'closed', 'move_id': older.id})
+        self.assertIn(session.name, self._open())
+        with self.assertRaises(ValidationError):
+            self.env['pos.session'].create({'config_id': self.config.id, 'user_id': self.env.uid})
+        older.action_post()
+        self.assertNotIn('is not posted yet', self._open())

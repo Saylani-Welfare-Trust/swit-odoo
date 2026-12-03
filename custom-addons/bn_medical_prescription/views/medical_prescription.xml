@@ -110,6 +110,7 @@
                                     <field name="qty_on_hand" invisible="not is_storable"
                                            decoration-danger="qty_on_hand &lt;= 0" decoration-success="qty_on_hand &gt; 0"/>
                                     <field name="qty"/>
+                                    <field name="stock_uom_id" optional="show"/>
                                     <field name="can_edit_price" column_invisible="True"/>
                                     <!-- prices: Medical &amp; Health Administrators only -->
                                     <field name="price_unit" readonly="not can_edit_price" force_save="1" groups="bn_medical_pos.group_medical_manager"/>

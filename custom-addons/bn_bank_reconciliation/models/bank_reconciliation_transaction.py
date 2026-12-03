@@ -189,7 +189,8 @@ class BankReconciliationTransaction(models.Model):
     @api.depends('debit', 'credit')
     def _compute_amount(self):
         for record in self:
-            record.amount = (record.debit or 0.0) - (record.credit or 0.0)
+            # money in (Credit on the statement) positive, as the Closing Balance
+            record.amount = (record.credit or 0.0) - (record.debit or 0.0)
 
     @api.depends('matched_move_line_id')
     def _compute_matched_line_info(self):
@@ -222,11 +223,11 @@ class BankReconciliationTransaction(models.Model):
         for vals in vals_list:
             if 'amount' in vals and 'debit' not in vals and 'credit' not in vals:
                 if vals['amount'] >= 0:
-                    vals['debit'] = vals['amount']
-                    vals['credit'] = 0.0
-                else:
+                    vals['credit'] = vals['amount']
                     vals['debit'] = 0.0
-                    vals['credit'] = abs(vals['amount'])
+                else:
+                    vals['credit'] = 0.0
+                    vals['debit'] = abs(vals['amount'])
             if not vals.get('state'):
                 vals['state'] = 'draft'
         return super().create(vals_list)
@@ -234,11 +235,11 @@ class BankReconciliationTransaction(models.Model):
     def write(self, vals):
         if 'amount' in vals and 'debit' not in vals and 'credit' not in vals:
             if vals['amount'] >= 0:
-                vals['debit'] = vals['amount']
-                vals['credit'] = 0.0
-            else:
+                vals['credit'] = vals['amount']
                 vals['debit'] = 0.0
-                vals['credit'] = abs(vals['amount'])
+            else:
+                vals['credit'] = 0.0
+                vals['debit'] = abs(vals['amount'])
         if 'account_id' in vals and self.account_id:
             self.previous_account_id = self.account_id.id
         return super(BankReconciliationTransaction, self).write(vals)
@@ -811,4 +812,4 @@ class BankReconciliationTransaction(models.Model):
     @api.onchange('debit', 'credit')
     def _onchange_debit_credit(self):
         if self.debit or self.credit:
-            self.amount = (self.debit or 0.0) - (self.credit or 0.0)
+            self.amount = (self.credit or 0.0) - (self.debit or 0.0)

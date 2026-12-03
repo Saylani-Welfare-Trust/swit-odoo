@@ -3,16 +3,20 @@
 import { ProductScreen } from "@point_of_sale/app/screens/product_screen/product_screen";
 import { patch } from "@web/core/utils/patch";
 
-// HOD welfare lines: the cashier may delete one (the rest of a welfare order
-// can't be edited). The deleted lines are cancelled on the request once the
+// A welfare order can't be edited at the counter, but the cashier may delete
+// one of its HOD lines. The deleted lines are cancelled on the request once the
 // order is paid (see payment_screen.js).
 patch(ProductScreen.prototype, {
     getNumpadButtons() {
         const buttons = super.getNumpadButtons(...arguments);
-        if (!this.pos.get_order()?.get_selected_orderline()?.welfare_hod_line_id) {
+        const order = this.pos.get_order();
+        if (!order?.extra_data?.welfare) {
             return buttons;
         }
-        return buttons.map((btn) => (btn.value === "Backspace" ? { ...btn, disabled: false } : btn));
+        // a welfare order is paid as loaded: no key edits it, except Backspace
+        // on an HOD line (deleted in one press)
+        const hodLine = order.get_selected_orderline()?.welfare_hod_line_id;
+        return buttons.map((btn) => ({ ...btn, disabled: !(hodLine && btn.value === "Backspace") }));
     },
 
     // Backspace/Delete removes an HOD line in one press (by default the first

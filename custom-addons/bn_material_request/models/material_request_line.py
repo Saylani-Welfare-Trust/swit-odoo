@@ -18,14 +18,18 @@ class MemberApprovalLine(models.Model):
         'material.request', string='Approval', required=True, ondelete='cascade'
     )
     product_id = fields.Many2one('product.product', string='Product', required=True)
+    # The unit the quantity is asked in (Pcs, Carton, Dozen ...): the product's
+    # unit by default, any unit of its category. The transfer, the Purchase
+    # Request, the RFQ and the Purchase Order carry it on; stock is moved in the
+    # product's unit (Odoo converts).
+    product_uom_category_id = fields.Many2one(related='product_id.uom_id.category_id')
     product_uom_id = fields.Many2one(
-        'uom.uom', string='UOM',
-        related='product_id.uom_id', readonly=True
-    )
-    quantity = fields.Float('Quantity', default=1.0, required=True)
+        'uom.uom', string='Unit', compute='_compute_product_uom_id', store=True, readonly=False,
+        precompute=True, domain="[('category_id', '=', product_uom_category_id)]")
+    quantity = fields.Float('Quantity', default=1.0, required=True, digits='Product Unit of Measure')
     unit_price = fields.Float(
-        'Unit Price', related='product_id.lst_price', store=True
-    )
+        'Unit Price', compute='_compute_unit_price', store=True,
+        help="The product's price for one unit of the line's unit.")
     subtotal = fields.Float('Subtotal', compute='_compute_subtotal', store=True)
     description = fields.Text('Description')
     allowed_product_category_ids = fields.Many2many(
@@ -42,13 +46,56 @@ class MemberApprovalLine(models.Model):
     )
 
     on_hand_qty = fields.Float(
-        string='On Hand',
-        compute='_compute_on_hand_qty'
-    )
+        string='On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        help='On hand at the source location.')
+    free_qty = fields.Float(
+        string='Available', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        help='On hand at the source location and not reserved by other transfers.')
+    live_shortage_qty = fields.Float(
+        string='Short Now', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        help='What is missing at the source location now for the quantity requested.')
+    shortage_qty = fields.Float(
+        string='Shortage', readonly=True, copy=False, digits='Product Unit of Measure',
+        help='What was not available at the source location at approval: to be purchased.')
+    transferred_qty = fields.Float(
+        string='On Transfers', compute='_compute_transferred_qty', digits='Product Unit of Measure',
+        help='Quantity on the transfers of the request (not cancelled).')
+    remaining_qty = fields.Float(
+        string='Remaining', compute='_compute_transferred_qty', digits='Product Unit of Measure',
+        help='Requested and not on a transfer yet.')
 
     # ------------------------------------------------------------------
     # Computes
     # ------------------------------------------------------------------
+    @api.depends('product_id')
+    def _compute_product_uom_id(self):
+        for line in self:
+            if not line.product_uom_id or line.product_uom_id.category_id != line.product_id.uom_id.category_id:
+                line.product_uom_id = line.product_id.uom_id
+
+    @api.depends('product_id.lst_price', 'product_uom_id')
+    def _compute_unit_price(self):
+        for line in self:
+            product = line.product_id
+            line.unit_price = product.uom_id._compute_price(product.lst_price, line.product_uom_id) \
+                if product and line.product_uom_id else product.lst_price
+
+    @api.constrains('product_id', 'product_uom_id')
+    def _check_uom_category(self):
+        for line in self.filtered(lambda l: l.product_id and l.product_uom_id):
+            if line.product_uom_id.category_id != line.product_id.uom_id.category_id:
+                raise ValidationError(_('%(product)s cannot be asked in %(unit)s: choose a unit of the %(category)s '
+                                        'category.', product=line.product_id.display_name,
+                                        unit=line.product_uom_id.name,
+                                        category=line.product_id.uom_id.category_id.name))
+
+    def _to_line_uom(self, quantity):
+        """A quantity in the product's unit, in the line's unit."""
+        self.ensure_one()
+        if not self.product_uom_id or self.product_uom_id == self.product_id.uom_id:
+            return quantity
+        return self.product_id.uom_id._compute_quantity(quantity, self.product_uom_id, round=False)
+
     @api.depends('quantity', 'unit_price')
     def _compute_subtotal(self):
         for line in self:
@@ -77,15 +124,30 @@ class MemberApprovalLine(models.Model):
                     request=line.approval_id.name,
                 ))
 
-    @api.depends('product_id', 'approval_id.source_location_id')
+    @api.depends('product_id', 'quantity', 'product_uom_id', 'approval_id.source_location_id')
     def _compute_on_hand_qty(self):
         for line in self:
-            if line.product_id and line.approval_id.source_location_id:
-                line.on_hand_qty = line.product_id.with_context(
-                    location=line.approval_id.source_location_id.id
-                ).qty_available
+            location = line.approval_id.source_location_id
+            if line.product_id and location:
+                # in the line's unit, so they compare with its quantity
+                product = line.product_id.with_context(location=location.id)
+                line.on_hand_qty = line._to_line_uom(product.qty_available)
+                line.free_qty = line._to_line_uom(max(product.free_qty, 0.0))
             else:
-                line.on_hand_qty = 0.0
+                line.on_hand_qty = line.free_qty = 0.0
+            line.live_shortage_qty = max(line.quantity - line.free_qty, 0.0)
+
+    @api.depends('approval_id.picking_ids.move_ids.product_uom_qty', 'approval_id.picking_ids.move_ids.state',
+                 'approval_id.shortage_picking_id.move_ids.state', 'quantity', 'product_uom_id')
+    def _compute_transferred_qty(self):
+        for line in self:
+            request = line.approval_id
+            moves = (request.picking_ids | request.shortage_picking_id).move_ids.filtered(
+                lambda m: m.product_id == line.product_id and m.state != 'cancel')
+            # product_qty is in the product's unit: back to the line's
+            line.transferred_qty = line._to_line_uom(sum(moves.mapped('product_qty')))
+            line.remaining_qty = max(line.quantity - line.transferred_qty, 0.0) \
+                if request.request_type == 'internal' and request.state in ('pending', 'done') else 0.0
 
     # ------------------------------------------------------------------
     # Helpers
@@ -140,34 +202,3 @@ class MemberApprovalLine(models.Model):
                         if budget:
                             vals['budget_id'] = budget.id
         return super().create(vals_list)
-            
-
-    product_packaging_id = fields.Many2one(
-        'product.packaging',
-        string='Pack Size/UOM',
-        domain="[('product_id', '=', product_id)]",
-        help="Select the packaging for this product."
-    )
-    product_packaging_qty = fields.Float(
-        string='Packaging Qty',
-        compute='_compute_product_packaging_qty',
-        inverse='_set_product_packaging_qty',
-        store=True,
-        help="Quantity of packaging. The total quantity is calculated automatically."
-    )
-
-    @api.depends('product_id', 'product_packaging_id', 'quantity')
-    def _compute_product_packaging_qty(self):
-        for line in self:
-            if not line.product_packaging_id or not line.product_id:
-                line.product_packaging_qty = 0.0
-                continue
-            # Calculate how many packages are needed based on the total quantity
-            if line.product_packaging_id.qty > 0:
-                line.product_packaging_qty = line.quantity / line.product_packaging_id.qty
-
-    def _set_product_packaging_qty(self):
-        for line in self:
-            if line.product_packaging_id and line.product_packaging_qty:
-                # Update the total quantity based on the packaging quantity
-                line.quantity = line.product_packaging_qty * line.product_packaging_id.qty

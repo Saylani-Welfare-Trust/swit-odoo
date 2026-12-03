@@ -212,11 +212,20 @@ class POSCheque(models.Model):
         })
         move.action_post()
         self.move_id = move.id
+        self._reconcile_clearing(order, clearing_account)
 
-        # Reconcile with the receivable line of the same donor and amount, if
-        # the clearing account allows it and such a line exists.
-        if clearing_account.reconcile:
-            clearing_line = move.line_ids.filtered(lambda l: l.account_id == clearing_account)
+    def _reconcile_clearing(self, order, clearing_account):
+        """Match the deposit's clearing line with the receivable line of the
+        same donor and amount: of the session's closing entry first. That
+        entry may still be a draft (Accounts post it after checking it): the
+        match is then made when they post it (pos.session)."""
+        self.ensure_one()
+        move = self.move_id
+        partner_id = self.donor_id.id or False
+        if move and clearing_account.reconcile:
+            clearing_line = move.line_ids.filtered(lambda l: l.account_id == clearing_account and not l.reconciled)
+            if not clearing_line:
+                return
             domain = [
                 ('account_id', '=', clearing_account.id),
                 ('partner_id', '=', partner_id),
@@ -267,9 +276,24 @@ class POSCheque(models.Model):
                 _logger.error("Journal Transfer pull after clearing cheques %s failed: %s", self.mapped('name'), e)
         return True
 
+    def _check_can_settle(self):
+        """Given back at the POS ("Settle Order"): only a bounced cheque."""
+        self._check_cheque_state(('bounce',), _('Settle'))
+
+    def _check_not_refunded(self):
+        """A cheque whose order was already refunded cannot bounce: its
+        bounce would give the money back a second time."""
+        for rec in self:
+            order = rec.sudo().pos_order_id
+            refunds = order.lines.refund_orderline_ids.order_id.filtered(lambda o: o.state != 'cancel') if order else False
+            if refunds:
+                raise UserError(_('Cheque %(cheque)s cannot bounce: its order %(order)s was already refunded (%(refund)s).',
+                                  cheque=rec.name, order=order.name, refund=', '.join(refunds.mapped('name'))))
+
     def action_bounce(self):
         self._check_treasury()
         self._check_cheque_state(('draft',), _('Bounce'))
+        self._check_not_refunded()
         for rec in self:
             if rec.bounce_count >= MAX_BOUNCES:
                 raise UserError(_('A cheque cannot bounce more than %s times.') % MAX_BOUNCES)
@@ -287,7 +311,8 @@ class POSCheque(models.Model):
         return True
 
     def action_cancel(self):
-        """Settled at the POS: the cheque is given back to the donor."""
-        self._check_cheque_state(('draft', 'bounce'), _('Settle'))
+        """Settled at the POS: the cheque is given back to the donor. Only a
+        bounced cheque: a pending one has not been refused by the bank."""
+        self._check_can_settle()
         self.write({'state': 'cancel'})
         return True

@@ -73,5 +73,13 @@ patch(Order.prototype, {
     
     get_qr_code(){
         return this.qr_code
-    }
+    },
+
+    set_pos_cheque_order_id(pos_cheque_order_id) {
+        this.pos_cheque_order_id = pos_cheque_order_id;
+    },
+
+    get_pos_cheque_order_id() {
+        return this.pos_cheque_order_id;
+    },
 });

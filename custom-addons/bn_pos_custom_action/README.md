@@ -13,14 +13,14 @@ module reuses it.
 | Piece | Purpose |
 | --- | --- |
 | `ActionButton` / `ActionScreen` (OWL) | The **Actions** button and its popup. Feature modules patch `ActionScreen` to add buttons |
-| `ProvisionalPopup` | Shared popup for provisional orders (amount, service charges, bank, reference, case no.) |
-| `ReceivingPopup` | Shared popup to receive an order by record / request number |
-| `Order` patch | Sends `source_document`, `receive_voucher`, `pos_order_seq`, `qurbani` and `extra_data` (feature payloads) to the server |
+| `ProvisionalPopup` | Shared popup for provisional orders: donor and amount. Each program adds its own rows and confirm (Home Service: address, service charges; Direct Deposit: reference, bank, request no.; Medical Equipment / Microfinance: request no.) |
+| `ReceivingPopup` | Shared popup to settle a record by its number; each program looks up its own record (Home Service, Medical Equipment, Qurbani, Microfinance, Welfare, Sadqa e Jariya) |
+| `Order` patch | Sends `source_document`, `receive_voucher`, `pos_order_seq` and `extra_data` (one key per program) to the server |
 | `pos.order` fields | Same fields stored on the order |
 | `pos.session.analytic_account_id` | Session branch, taken from the cashier's employee analytic account |
-| `res.company` product fields | Names of the products used by the POS features still handled here (welfare, medical deposit, home service). Donation Box and Microfinance add their own fields |
-| Program hooks | `ProvisionalPopup.confirmProgram` / `hasProgramBody` and `ReceivingPopup.confirmProgram` / `_closeConfirmed`: a feature module handles its own `action_type` without code here |
-| `pos.config` counter / sequence | Receipt number per POS that restarts every year |
+| Company > Product Configuration page | Empty page; each program adds the product it uses (Home Service, Medical Equipment, Welfare, Donation Box, Microfinance, Qurbani) |
+| Program hooks | `ProvisionalPopup.confirmProgram` / `hasProgramBody` and `ReceivingPopup.confirmProgram` / `addExtraOrderData` / `_closeConfirmed`: each program handles its own `action_type` in its own module; nothing of a program is coded here |
+| `pos.config` counter | Counter of the DN #; the receipt number is given by the server per Branch and counter, restarting every year |
 | Refund / reprint overrides | Templates of the standard buttons adjusted |
 
 ## Process flow

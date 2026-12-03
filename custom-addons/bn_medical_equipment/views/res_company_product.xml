@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Company > Product Configuration: the POS product this program uses -->
+    <record id="base_view_company_form_inherit_bn_medical_equipment_product" model="ir.ui.view">
+        <field name="name">base.view.company.form.inherit.medical.equipment.product</field>
+        <field name="model">res.company</field>
+        <field name="inherit_id" ref="bn_pos_custom_action.base_view_company_form_inherit_bn_pos_custom_action"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='product_configuration_col_1']" position="inside">
+                <field name="medical_equipment_security_depsoit_product"/>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

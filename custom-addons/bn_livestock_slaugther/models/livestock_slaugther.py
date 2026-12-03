@@ -135,8 +135,8 @@ class LivestockSlaughter(models.Model):
                     vals['name'] = self.env['ir.sequence'].next_by_code('livestock_slaugther') or ('New')
         records = super().create(vals_list)
         for record in records.filtered(lambda r: not r.source_location_id):
-            # the location set for its module (Master Setup > Livestock Locations), else its POS's
-            location = record._configured_source_location() or record._pos_source_location()
+            # its warehouse's Livestock Location, else its POS's location
+            location = record._livestock_location() or record._pos_source_location()
             if location:
                 record.sudo().source_location_id = location.id
         records._init_destination()
@@ -218,6 +218,33 @@ class LivestockSlaughter(models.Model):
                                     role=self.env['stock.location']._fields[role].string, record=self.name))
         return self.slaughter_location_id
 
+    @api.model
+    def _validate_livestock_picking(self, picking):
+        """Confirm and validate ``picking`` for its full quantities, and make
+        sure it is done: Odoo may answer with a wizard (immediate transfer,
+        backorder) instead, which would leave the stock untouched."""
+        picking.action_confirm()
+        picking.action_assign()
+        for move in picking.move_ids:
+            move.quantity = move.product_uom_qty
+        picking.move_ids.picked = True
+        picking.with_context(skip_backorder=True, skip_immediate=True, cancel_backorder=True).button_validate()
+        if picking.state != 'done':
+            raise UserError(_('Transfer %(picking)s could not be done (%(state)s): check the stock of %(products)s '
+                              'at %(location)s.', picking=picking.display_name, state=picking.state,
+                              products=', '.join(picking.move_ids.product_id.mapped('display_name')),
+                              location=picking.location_id.display_name))
+        return picking
+
+    def _bulk_source_location(self):
+        """Where Bulk Transfer takes the animal from: where Slaughtered put it;
+        for a line without that record (older data), its source location."""
+        self.ensure_one()
+        try:
+            return self._slaughtered_location()
+        except ValidationError:
+            return self._slaughter_source_location()
+
     def _slaughtered_location(self):
         """Where the animal is now: the destination of its Slaughtered transfer
         (records slaughtered before the per-warehouse locations included),
@@ -230,34 +257,23 @@ class LivestockSlaughter(models.Model):
             ('location_dest_id.usage', 'in', ('internal', 'transit'))], order='id', limit=1)
         return picking.location_dest_id.sudo(False) or self._department_location()
 
-    def _livestock_source(self):
-        """The module the line comes from: a source of livestock.source.location."""
+    def _livestock_location(self):
+        """The location of the animal's warehouse marked Is Livestock Location:
+        where it lands and waits for slaughter (none marked: empty)."""
         self.ensure_one()
-        record = self.sudo()
-        if record.direct_deposit_line_id:
-            return 'direct_deposit'
-        if record.donation_id:
-            return 'donation'
-        if record.api_donation_item_id:
-            return 'api_donation'
-        if record.dhs_line_id:
-            return 'dhs'
-        if record.pos_order_line_id or record.pos_order_id or record.pos_session_id or record.pos_config_id:
-            return 'pos'
-        return False
-
-    def _configured_source_location(self):
-        """The location set for the line's module (Master Setup > Livestock Locations)."""
-        self.ensure_one()
-        return self.env['livestock.source.location']._location_for(self._livestock_source())
+        try:
+            warehouse = self._livestock_warehouse()
+        except UserError:
+            return self.env['stock.location']
+        return self.env['stock.location']._program_location('is_livestock_location', warehouse)
 
     def _slaughter_source_location(self):
         """Where the animal waits for slaughter, and where Order Transfer brings it:
-        the location set for its module (Master Setup > Livestock Locations), else
-        the location of the POS it was sold at, else the livestock operation
-        type's source location in its own warehouse."""
+        its warehouse's Livestock Location, else the location of the POS it was
+        sold at, else the livestock operation type's source location in its own
+        warehouse."""
         self.ensure_one()
-        return self._configured_source_location() or self._pos_source_location() or self.env['stock.warehouse']._get_program_type(
+        return self._livestock_location() or self._pos_source_location() or self.env['stock.warehouse']._get_program_type(
             'livestock', branch=self.node_id, location=self._livestock_warehouse().lot_stock_id
         ).default_location_src_id
 
@@ -331,14 +347,7 @@ class LivestockSlaughter(models.Model):
             'location_dest_id': picking.location_dest_id.id,
         })
 
-        # Confirm and assign the picking
-        picking.action_confirm()
-        picking.action_assign()
-
-        # Set the done quantities and validate the picking
-        for move_line in picking.move_line_ids:
-            move_line.quantity = move_line.quantity_product_uom
-        picking.button_validate()
+        self._validate_livestock_picking(picking)
 
         self.confirm_hide = True
         self.state = 'slaughtered'

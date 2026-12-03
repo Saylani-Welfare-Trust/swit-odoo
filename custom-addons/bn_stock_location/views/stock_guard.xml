@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Inventory › Settings › Operations: Stop Negative Stock -->
+    <record id="res_config_settings_view_form_stop_negative_stock" model="ir.ui.view">
+        <field name="name">res.config.settings.stop.negative.stock</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="stock.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@name='operations_setting_container']" position="inside">
+                <setting id="stop_negative_stock" company_dependent="1" string="Stop Negative Stock"
+                         help="No stock below zero in a warehouse location: deliveries, transfers, POS sales, consumptions and inventory adjustments taking more than is on hand are refused; sale orders asking more than the warehouse has free are not confirmed; out-of-stock products cannot be sold at the POS.">
+                    <field name="stop_negative_stock"/>
+                </setting>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- On hand in the order's warehouse, beside the quantity ordered -->
+    <record id="view_order_form_on_hand" model="ir.ui.view">
+        <field name="name">sale.order.form.on.hand</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='order_line']/tree/field[@name='product_uom_qty']" position="before">
+                <field name="warehouse_on_hand_qty" optional="show" decoration-danger="warehouse_free_qty &lt; product_uom_qty and product_type == 'product'"/>
+                <field name="warehouse_free_qty" optional="hide"/>
+                <field name="product_base_uom_id" optional="show" string="Stock Unit"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- On hand at the source location, beside the demand of each transfer line -->
+    <record id="view_picking_form_on_hand" model="ir.ui.view">
+        <field name="name">stock.picking.form.on.hand</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="stock.view_picking_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='move_ids_without_package']/tree/field[@name='product_uom_qty']" position="before">
+                <field name="source_on_hand_qty" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- POS order lines: the packaging they were sold in -->
+    <record id="view_pos_order_form_packaging" model="ir.ui.view">
+        <field name="name">pos.order.form.packaging</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='lines']/tree/field[@name='product_uom_id']" position="attributes">
+                <attribute name="groups">base.group_user</attribute>
+                <attribute name="string">Unit</attribute>
+            </xpath>
+            <xpath expr="//field[@name='lines']/tree/field[@name='qty']" position="after">
+                <field name="bn_packaging_id" optional="show"/>
+                <field name="bn_packaging_qty" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

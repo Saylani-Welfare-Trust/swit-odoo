@@ -33,11 +33,11 @@
                     <tree>
                         <field name="dn_number" />
                         <field name="name" />
-                        <field name="phone" />
-                        <field name="email" />
-                        <field name="website" />
-                        <field name="country" />
-                        <field name="currency" />
+                        <field name="phone" optional="hide" />
+                        <field name="email" optional="hide" />
+                        <field name="website" optional="hide" />
+                        <field name="country" optional="hide" />
+                        <field name="currency" optional="hide" />
                         <field name="total_amount" />
                         <field name="total_amount_local" />
                     </tree>
@@ -78,11 +78,11 @@
                     <tree>
                         <field name="dn_number" />
                         <field name="name" />
-                        <field name="phone" />
-                        <field name="email" />
-                        <field name="website" />
-                        <field name="country" />
-                        <field name="currency" />
+                        <field name="phone" optional="hide" />
+                        <field name="email" optional="hide" />
+                        <field name="website" optional="hide" />
+                        <field name="country" optional="hide" />
+                        <field name="currency" optional="hide" />
                         <field name="total_amount" />
                         <field name="total_amount_local" />
                     </tree>

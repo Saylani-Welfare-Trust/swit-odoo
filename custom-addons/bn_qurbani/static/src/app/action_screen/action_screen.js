@@ -8,18 +8,10 @@ import {_t} from "@web/core/l10n/translation";
 
 
 patch(ActionScreen.prototype, {
-    get checkProduct() {
-        const orderlines = this.pos.get_order().get_orderlines();
-
-        if (orderlines) {
-            if (orderlines.length >= 1) {
-                return true;
-            }
-
-        } else {
-            return false;
-        }
+    get checkQurbaniAccess() {
+        return this.pos._qurbani || false;
     },
+
     
     async clickRecordQurbani() {
         const order = this.pos.get_order();

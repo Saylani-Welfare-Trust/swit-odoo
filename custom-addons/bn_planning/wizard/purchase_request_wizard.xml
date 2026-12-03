@@ -9,18 +9,19 @@
 
                 <!-- Form-level fields -->
                 <group>
-                    <field name="mode" widget="radio" readonly="1"/>
+                    <field name="mode" widget="radio" readonly="1" force_save="1"/>
                     <field name="origin"/>
+                    <field name="planning_line_ids" invisible="1"/>
                 </group>
 
                 <div class="alert alert-info" role="alert"
                      invisible="mode != 'difference'">
                     <p class="mb-0">
                         <strong>Difference mode:</strong>
-                        Order Qty = Demand − Already Ordered − On Hand.
+                        Short = Demand − Already Ordered − Free Here.
                         If a product shows 0 in "Already Ordered", no
-                        previous PR has been linked to those planning
-                        lines yet — use Full mode to raise the first PR.
+                        previous requisition is linked to those plan
+                        lines yet: use Full mode to raise the first one.
                     </p>
                 </div>
 
@@ -28,8 +29,19 @@
                      invisible="mode != 'full'">
                     <p class="mb-0">
                         <strong>Full mode:</strong>
-                        Order Qty = Demand − On Hand. Every selected line
-                        must be free of any previous PR.
+                        Short = Demand − Free Here (free stock of each line's
+                        warehouse, used first). Every selected line must be free of any
+                        previous requisition. Only planned goods lines count:
+                        tentative, done and cancelled lines never do.
+                    </p>
+                </div>
+
+                <div class="alert alert-light border" role="status">
+                    <p class="mb-0">
+                        What is short is first <strong>transferred</strong> from the
+                        other warehouses that have spare stock (free stock less their
+                        own planned demand), then <strong>purchased</strong>:
+                        Order Qty = Short − Transfer Qty. Lower Transfer Qty to buy more.
                     </p>
                 </div>
 
@@ -39,25 +51,28 @@
                              can reference it; the column stays hidden. -->
                         <field name="mode" column_invisible="1"/>
 
-                        <field name="product_id"
+                        <field name="product_id" readonly="1" force_save="1"
                                options="{'no_create': True, 'no_open': True}"/>
-                        <field name="uom_id"
-                               options="{'no_create': True, 'no_open': True}"/>
-                        <field name="demand_qty"/>
-                        <field name="already_ordered_qty"
-                               invisible="mode != 'difference'"/>
-                        <field name="on_hand_qty"/>
+                        <field name="warehouse_id" readonly="1" force_save="1" options="{'no_open': True}"/>
+                        <field name="uom_id" readonly="1" force_save="1" options="{'no_open': True}"/>
+                        <field name="demand_qty" readonly="1" force_save="1"/>
+                        <field name="already_ordered_qty" optional="hide" readonly="1" force_save="1"
+                               column_invisible="parent.mode != 'difference'"/>
+                        <field name="on_hand_qty" readonly="1" force_save="1"/>
+                        <field name="need_qty" readonly="1" force_save="1"/>
+                        <field name="available_elsewhere_qty" readonly="1" force_save="1"/>
+                        <field name="transfer_qty"/>
                         <field name="order_qty"/>
-                        <field name="date_required"/>
+                        <field name="date_required" optional="hide"/>
                         <field name="price_unit"/>
-                        <field name="source_refs" column_invisible="1"/>
+                        <field name="source_line_ids" column_invisible="1"/>
                     </tree>
                 </field>
 
                 <footer>
                     <button name="action_confirm"
                             type="object"
-                            string="Generate PR"
+                            string="Transfer and Order"
                             class="btn-primary"/>
                     <button string="Cancel"
                             special="cancel"

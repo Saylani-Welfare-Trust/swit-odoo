@@ -1,0 +1,110 @@
+/** @odoo-module **/
+
+import { ReceivingPopup } from "@bn_pos_custom_action/app/receiving_popup/receiving_popup";
+import { getConfiguredProduct } from "@bn_pos_custom_action/app/utils/configured_product";
+import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
+import { patch } from "@web/core/utils/patch";
+import { _t } from "@web/core/l10n/translation";
+
+// requests that can be settled at the POS
+const SETTLE_STATES = ["sd_received", "refund", "donate"];
+
+// Settling a Medical Equipment request (action_type 'me'): its equipment, its
+// security deposit refund, or the deposit donated; its donee is the customer.
+patch(ReceivingPopup.prototype, {
+    async confirmProgram(selectedOrder) {
+        if (this.action_type !== "me") {
+            return super.confirmProgram(...arguments);
+        }
+        selectedOrder.set_receive_voucher(true);
+        try {
+            const records = await this.orm.searchRead(
+                "medical.equipment",
+                [["name", "=", this.state.record_number]],
+                ["name", "state", "donee_id", "medical_equipment_line_ids", "remaining_amount"],
+                { limit: 1 }
+            );
+            if (!records.length) {
+                this.handleRecordNotFound();
+                return true;
+            }
+            const record = records[0];
+            if (!SETTLE_STATES.includes(record.state)) {
+                this.notification.add("Unauthorized Provisional Order State", { type: "warning" });
+                return true;
+            }
+            const lineIds = await this.addEquipmentLines(record, selectedOrder);
+            this.addExtraOrderData(selectedOrder, record, lineIds);
+            await this.setRecordPartner(record.donee_id, selectedOrder);
+            this._closeConfirmed();
+        } catch (error) {
+            this.handleProcessingError(error);
+        }
+        return true;
+    },
+
+    /**
+     * The request's lines into the order; returns the ids of the lines added
+     * (none for a donated deposit: one amount for the whole request).
+     */
+    async addEquipmentLines(record, selectedOrder) {
+        if (!record.medical_equipment_line_ids?.length) {
+            this.notification.add("No products configured for this equipment", { type: "warning" });
+            return [];
+        }
+        const lines = await this.orm.searchRead(
+            "medical.equipment.line",
+            [["id", "in", record.medical_equipment_line_ids]],
+            ["product_id", "quantity", "security_deposit"]
+        );
+        const productName = this.pos.company.medical_equipment_security_depsoit_product;
+        if (record.state === "donate") {
+            if (!record.remaining_amount || record.remaining_amount <= 0) {
+                this.popup.add(ErrorPopup, { title: _t("Error"), body: _t("Amount is already paid.") });
+                this.notifyProductAdditionResult(0);
+                return [];
+            }
+            const product = await getConfiguredProduct(this, productName);
+            if (product) {
+                selectedOrder.add_product(product, { quantity: -1, price_extra: record.remaining_amount });
+            }
+            this.notifyProductAdditionResult(product ? 1 : 0);
+            return [];
+        }
+        const addedLineIds = [];
+        for (const line of lines) {
+            if (!line.product_id) {
+                continue;
+            }
+            let added;
+            if (record.state === "refund") {
+                // the security deposit goes back to the donee
+                const product = await getConfiguredProduct(this, productName);
+                if (product) {
+                    selectedOrder.add_product(product, { quantity: -line.quantity, price_extra: line.security_deposit });
+                }
+                added = Boolean(product);
+            } else {
+                added = this.addRecordProduct(line.product_id[0], line.quantity, line.security_deposit, selectedOrder);
+            }
+            if (added) {
+                addedLineIds.push({ id: line.id });
+            }
+        }
+        this.notifyProductAdditionResult(addedLineIds.length);
+        return addedLineIds;
+    },
+
+    addExtraOrderData(selectedOrder, record, lineIds = null) {
+        super.addExtraOrderData(...arguments);
+        if (this.action_type === "me") {
+            selectedOrder.extra_data.medical_equipment = {
+                record_number: record.name,
+                equipment_state: record.state,
+                equipment_id: record.id,
+                equipment_line_ids: lineIds || [],
+                scan_timestamp: new Date().toISOString(),
+            };
+        }
+    },
+});

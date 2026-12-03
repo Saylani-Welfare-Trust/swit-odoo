@@ -16,8 +16,18 @@ class ResUsers(models.Model):
         compute_sudo=True,
         help="City of each of the user's Branches / Sites.")
 
-    @api.depends('scope_analytic_account_ids')
+    @api.depends('all_nodes', 'allowed_node_ids', 'employee_ids.analytic_account_id')
     @api.depends_context('company')
     def _compute_city_access_ids(self):
+        Account = self.env['account.analytic.account'].sudo()
+        all_cities = None
         for user in self:
-            user.city_access_ids = user.scope_analytic_account_ids.city_id
+            if user.all_nodes:
+                if all_cities is None:
+                    all_cities = Account.search([('city_id', '!=', False)]).city_id
+                user.city_access_ids = all_cities
+                continue
+            # the City of each Branch / Site in scope (a Province gives its
+            # Cities), and of the employee's own branch
+            nodes = user.node_scope_ids | user.employee_ids.analytic_account_id
+            user.city_access_ids = nodes.city_id

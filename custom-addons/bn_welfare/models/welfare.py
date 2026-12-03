@@ -28,7 +28,7 @@ WELFARE_OFFICER_ROUTES = {
 # the Approval Certificate can be printed again from these statuses (HOD lines only in mem_approve)
 APPROVAL_CERTIFICATE_STATES = ('mem_approve', 'approve', 'recurring', 'disbursed')
 # a completed inquiry is reopened before the Final Approval
-WELFARE_REOPEN_STATES = ('inquiry', 'committee_approval', 'hod_approve','send_for_inquiry')
+WELFARE_REOPEN_STATES = ('inquiry', 'committee_approval', 'hod_approve')
 # the portal's changeInquiryOfficer moves an open inquiry only: once completed, Reopen Inquiry
 WELFARE_CHANGE_OFFICER_STATES = ('send_for_inquiry',)
 # Revert goes one status back along this flow
@@ -1518,6 +1518,11 @@ class Welfare(models.Model):
         for rec in self:
             if not rec.welfare_line_ids:
                 raise ValidationError(_('You must add Welfare Line before completing.'))
+            # every line is paid out (bill or POS) through its product: not found
+            # missing only when the bill is made, after all the approvals
+            no_product = rec._lines_without_product()
+            if no_product:
+                raise ValidationError(_('Select a Product in Disbursement Items: %s.') % ', '.join(no_product))
         self.write({'state': 'completed'})
 
     def action_disburse(self):

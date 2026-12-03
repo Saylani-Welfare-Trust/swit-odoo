@@ -305,6 +305,7 @@ class MedicalPrescriptionLine(models.Model):
         domain="[('sale_ok', '=', True), ('available_in_pos', '=', True), ('pos_categ_ids.mh_prescription_scope', '=', True)]",
         help="Products of the categories with Prescription switched on in Medical & Health > Configuration > Categories.")
     qty = fields.Float('Quantity', required=True, default=1.0, digits='Product Unit of Measure')
+    stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
     price_unit = fields.Float('Unit Price', digits='Product Price')
     discount = fields.Float('Discount (%)', digits='Discount')
     price_subtotal = fields.Monetary('Subtotal', compute='_compute_price_subtotal', store=True)

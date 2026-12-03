@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- ═══════ Programs ═══════ -->
+    <record id="view_planning_program_tree" model="ir.ui.view">
+        <field name="name">planning.program.tree</field>
+        <field name="model">planning.program</field>
+        <field name="arch" type="xml">
+            <tree editable="bottom" create="false" delete="false">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="kind"/>
+                <field name="default_period"/>
+                <field name="active" widget="boolean_toggle"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_planning_program_search" model="ir.ui.view">
+        <field name="name">planning.program.search</field>
+        <field name="model">planning.program</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <filter name="filter_auto" string="Automatic" domain="[('kind', '=', 'auto')]"/>
+                <filter name="filter_manual" string="Manual" domain="[('kind', '=', 'manual')]"/>
+                <separator/>
+                <filter name="filter_archived" string="Archived" domain="[('active', '=', False)]"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_kind" string="Kind" context="{'group_by': 'kind'}"/>
+                    <filter name="group_period" string="Usual Period" context="{'group_by': 'default_period'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_planning_program" model="ir.actions.act_window">
+        <field name="name">Programs and Periods</field>
+        <field name="res_model">planning.program</field>
+        <field name="view_mode">tree</field>
+        <field name="context">{'search_default_group_kind': 1}</field>
+        <field name="help" type="html">
+            <p>The programs plans cover, and the period each one is usually planned at.</p>
+        </field>
+    </record>
+
+    <!-- ═══════ Planning Types ═══════ -->
+    <record id="planning_type_view_tree" model="ir.ui.view">
+        <field name="name">planning.type.tree</field>
+        <field name="model">planning.type</field>
+        <field name="arch" type="xml">
+            <tree>
+                <field name="name"/>
+                <field name="program_ids" widget="many2many_tags"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="planning_type_view_form" model="ir.ui.view">
+        <field name="name">planning.type.form</field>
+        <field name="model">planning.type</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="e.g. Kitchen and Food"/></h1>
+                    </div>
+                    <group>
+                        <field name="program_ids" widget="many2many_tags" options="{'no_create': True}"
+                               placeholder="All programs"/>
+                    </group>
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="activity_ids"/>
+                    <field name="message_ids"/>
+                </div>
+            </form>
+        </field>
+    </record>
+
+    <record id="search_planning_type" model="ir.ui.view">
+        <field name="name">planning.type.search</field>
+        <field name="model">planning.type</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="program_ids"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="planning_type_action" model="ir.actions.act_window">
+        <field name="name">Planning Types</field>
+        <field name="res_model">planning.type</field>
+        <field name="view_mode">tree,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Create a Planning Type: a set of programs a plan covers.</p>
+        </field>
+    </record>
+
+    <menuitem id="planning_config_menu" name="Configuration" parent="planning_root_menu" sequence="90"
+              groups="bn_planning.group_planning_manager"/>
+    <menuitem id="planning_program_menu" name="Programs and Periods" action="action_planning_program"
+              parent="planning_config_menu" sequence="1" groups="bn_planning.group_planning_manager"/>
+    <menuitem id="planning_type_menu" name="Planning Types" action="planning_type_action"
+              parent="planning_config_menu" sequence="2" groups="bn_planning.group_planning_manager"/>
+
+</odoo>

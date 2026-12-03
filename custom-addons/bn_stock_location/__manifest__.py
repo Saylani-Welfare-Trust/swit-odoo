@@ -1,6 +1,6 @@
 {
     'name': 'Stock Location Customization',
-    'version': '17.0.2.1.0',
+    'version': '17.0.2.3.2',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -23,7 +23,13 @@
         'views/stock_location.xml',
         'views/stock_quant.xml',
         'views/stock_warehouse.xml',
+        'views/stock_guard.xml',
     ],
+    'assets': {
+        'point_of_sale._assets_pos': [
+            'bn_stock_location/static/src/pos/**/*',
+        ],
+    },
     'auto_install': False,
     'application': False,
 }

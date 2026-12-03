@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Material Request',
-    'version': '17.0.1.3.12',
+    'version': '17.0.1.5.0',
     'category': 'BytesNode/Material Request',
     'summary': 'Internal Transfer Request with Budget Check and Multi-level Approval',
     'description': """
@@ -9,7 +9,9 @@
         - Budget checking functionality
         - HOD approval for in-budget requests
         - Committee (CFO + COO) approval for out-of-budget requests
-        - Automatic internal transfer creation upon final approval
+        - On approval, a transfer of what is available at the source location;
+          the shortage is shown and purchased on a Purchase Request that selects
+          the request (no automatic Purchase Request)
     """,
     'author': 'Muhammad Abdullah',
     'website': 'https://bytesnode.com',

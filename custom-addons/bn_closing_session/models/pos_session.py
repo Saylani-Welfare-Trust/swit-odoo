@@ -1,13 +1,38 @@
 from odoo.exceptions import AccessError, UserError
-from odoo.tools import float_is_zero
-from odoo import models, fields, _
+from odoo.tools import float_is_zero, formatLang
+from odoo import api, models, fields, _
+import json
 import logging
+
+from markupsafe import Markup
 
 _logger = logging.getLogger(__name__)
 
 
 class PosSession(models.Model):
     _inherit = 'pos.session'
+
+    # Matches (journal item ids) the closing would have reconciled: made when
+    # Accounts post the session's entry. Kept, so a reposted entry is matched again.
+    closing_reconcile_pending = fields.Text(copy=False, readonly=True)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        # no new session of a counter while one of its closed sessions has its
+        # entry in draft (Accounts post it after checking it)
+        configs = self.env['pos.config'].browse([vals.get('config_id') for vals in vals_list if vals.get('config_id')])
+        configs._check_closing_entries_posted()
+        return super().create(vals_list)
+
+    def _after_closing_entry_posted(self):
+        """The session's entry was posted: the reconciliations of its closing."""
+        Line = self.env['account.move.line'].sudo()
+        for session in self.sudo():
+            for ids in json.loads(session.closing_reconcile_pending or '[]'):
+                lines = Line.browse(ids).exists().filtered(lambda l: not l.reconciled)
+                if len(lines) > 1 and all(state == 'posted' for state in lines.mapped('parent_state')) \
+                        and len(lines.account_id) == 1:
+                    lines.with_company(session.company_id).reconcile()
 
     # ------------------------------------------------------------
     # CUSTOM FIELDS
@@ -19,40 +44,63 @@ class PosSession(models.Model):
     # OVERRIDE _get_closed_orders
     # ------------------------------------------------------------
     def _get_closed_orders(self):
-        # Every order whose money was taken: like Odoo, minus the refunds
-        # still waiting for CFO approval or rejected (bn_pos_order).
-        return self.order_ids.filtered(lambda o: o.state not in ('draft', 'cancel', 'cfo_approval', 'reject'))
+        """Every order whose money was taken: like Odoo, minus the refunds still
+        waiting for CFO approval or rejected (bn_pos_order).
+
+        All the orders of the session, whoever recorded them, with their
+        payments: the closing (its totals, deposit slips and journal entry) is
+        the session's. Read as superuser once the user may read the session:
+        a cashier allowed to see only some of the payments (e.g. those of their
+        own orders) closed an entry with the sales of every order but the
+        payments of some only."""
+        self.check_access_rule('read')
+        return self.sudo().order_ids.filtered(lambda o: o.state not in ('draft', 'cancel', 'cfo_approval', 'reject'))
 
     # ------------------------------------------------------------
     # DATA COMPUTATION FOR THE CLOSING POPUP
     # ------------------------------------------------------------
+
     def _compute_closing_details(self):
         """{payment method id: {restricted, unrestricted, neutral}}: what each
-        method took, split by the categories of the orders' products. The
-        three parts of a method add up to exactly what it took."""
+        method took, split by the categories of the orders' products. Each
+        payment is split and rounded on its own (_payment_split): the parts of
+        a method add up to exactly what it took, and to the automatic slip
+        lines made from single payments (e.g. one per cheque)."""
         self.ensure_one()
-        currency = self.currency_id
         breakdown = {}
-        for order in self._get_closed_orders():
-            parts = {'restricted': 0.0, 'unrestricted': 0.0, 'neutral': 0.0}
-            for line in order.lines:
-                slip_type = {1: 'restricted', 2: 'unrestricted'}.get(self._is_restricted_product(line.product_id), 'neutral')
-                parts[slip_type] += line.price_subtotal_incl
-            total = sum(parts.values())
-            for payment in order.payment_ids:
-                amounts = breakdown.setdefault(payment.payment_method_id.id, {'restricted': 0.0, 'unrestricted': 0.0, 'neutral': 0.0, 'total': 0.0})
-                amounts['total'] += payment.amount
-                if currency.is_zero(total):
-                    # nothing to split by (e.g. paid in and given back): non-donation
-                    continue
-                amounts['restricted'] += payment.amount * parts['restricted'] / total
-                amounts['unrestricted'] += payment.amount * parts['unrestricted'] / total
-        for amounts in breakdown.values():
-            amounts['restricted'] = currency.round(amounts['restricted'])
-            amounts['unrestricted'] = currency.round(amounts['unrestricted'])
-            # the rest, so the slips of a method add up to what it took
-            amounts['neutral'] = currency.round(amounts.pop('total') - amounts['restricted'] - amounts['unrestricted'])
+        for payment in self._get_closed_orders().payment_ids:
+            amounts = breakdown.setdefault(payment.payment_method_id.id, {'restricted': 0.0, 'unrestricted': 0.0, 'neutral': 0.0})
+            for slip_type, amount in self._payment_split(payment).items():
+                amounts[slip_type] = self.currency_id.round(amounts[slip_type] + amount)
         return breakdown
+
+    def _order_category_parts(self, order):
+        """{restricted, unrestricted, neutral}: the order's amount by category."""
+        parts = {'restricted': 0.0, 'unrestricted': 0.0, 'neutral': 0.0}
+        for line in order.lines:
+            slip_type = {1: 'restricted', 2: 'unrestricted'}.get(self._is_restricted_product(line.product_id), 'neutral')
+            parts[slip_type] += line.price_subtotal_incl
+        return parts
+
+    def _payment_split(self, payment):
+        """{restricted, unrestricted, neutral}: the payment split as its order's
+        products, rounded; the rest goes to non-donation so the parts add up to
+        the payment (an order totalling 0 has nothing to split by)."""
+        currency = self.currency_id
+        parts = self._order_category_parts(payment.pos_order_id)
+        total = sum(parts.values())
+        split = {'restricted': 0.0, 'unrestricted': 0.0}
+        if not currency.is_zero(total):
+            split = {slip_type: currency.round(payment.amount * parts[slip_type] / total) for slip_type in split}
+        split['neutral'] = currency.round(payment.amount - split['restricted'] - split['unrestricted'])
+        return split
+
+    def get_auto_slip_lines(self):
+        """Closing popup: the deposit slip lines made automatically (none here;
+        bn_pos_cheque makes one per cheque). Each: {payment_method_id, type,
+        amount, ref, record_id, ...}; their slips are created for the session."""
+        self.ensure_one()
+        return []
 
     def _is_restricted_product(self, product):
         if not product.categ_id:
@@ -317,27 +365,67 @@ class PosSession(models.Model):
                 with self.move_id._check_balanced({'records': self.move_id.sudo()}):
                     pass
             except UserError:
+                details = self._unbalanced_closing_details(balance)
+                _logger.warning("POS session %s: closing entry does not balance\n%s", self.name, details)
                 self.env.cr.rollback()
-                return self._close_session_action(balance)
+                action = self._close_session_action(balance)
+                # the closing popup shows these (the action itself is the backend's wizard)
+                action['closing_details'] = details
+                action['closing_balance'] = balance
+                return action
 
             self.sudo()._post_statement_difference(cash_difference_before, False)
 
             if self.move_id.line_ids:
-                self.move_id.sudo().with_company(self.company_id)._post()
+                # The entry stays in draft: Accounts check it (analytic
+                # distribution ...) and post it. The next session of the
+                # counter cannot open until they have.
                 for dummy, amount_data in data.get('sales', {}).items():
                     self.env['account.move.line'].browse(amount_data['move_line_id']).sudo().with_company(self.company_id).write({
                         'price_subtotal': abs(amount_data['amount_converted']),
                         'price_total': abs(amount_data['amount_converted']) + abs(amount_data['tax_amount']),
                     })
-                self.env['pos.order'].search([('session_id', '=', self.id), ('state', '=', 'paid')]).write({'state': 'done'})
+                self.sudo().order_ids.filtered(lambda o: o.state == 'paid').write({'state': 'done'})
             else:
                 self.move_id.sudo().unlink()
-            self.sudo().with_company(self.company_id)._reconcile_account_move_lines(data)
+            # a draft entry cannot be reconciled: the matches are recorded, and
+            # made when the entry is posted (_after_closing_entry_posted)
+            pending = []
+            self.sudo().with_company(self.company_id).with_context(
+                bn_defer_reconcile=pending if self.move_id else None)._reconcile_account_move_lines(data)
+            self.sudo().closing_reconcile_pending = json.dumps(pending) if pending else False
         else:
             self.sudo()._post_statement_difference(self.cash_register_difference, False)
 
         self.write({'state': 'closed'})
         return True
+
+    def _unbalanced_closing_details(self, balance):
+        """What the closing entry holds, per account, and what the orders and
+        payments add up to: why it does not balance."""
+        currency = self.currency_id
+        fmt = lambda amount: formatLang(self.env, currency.round(amount), currency_obj=currency)
+        orders = self._get_closed_orders()
+        payments = orders.payment_ids
+        lines = self.move_id.sudo().line_ids
+        rows = [_("Difference: %(amount)s (debit %(debit)s, credit %(credit)s).",
+                  amount=fmt(balance), debit=fmt(sum(lines.mapped('debit'))), credit=fmt(sum(lines.mapped('credit')))),
+                _("Orders: %(orders)s. Payments: %(payments)s.",
+                  orders=fmt(sum(orders.mapped('amount_total'))), payments=fmt(sum(payments.mapped('amount'))))]
+        mismatched = orders.filtered(
+            lambda o: not currency.is_zero(sum(o.payment_ids.mapped('amount')) - o.amount_total))
+        if mismatched:
+            rows.append(_("Orders whose payments differ from their total: %s.",
+                          ', '.join('%s (%s / %s)' % (o.pos_reference or o.name, fmt(o.amount_total),
+                                                      fmt(sum(o.payment_ids.mapped('amount')))) for o in mismatched)))
+        rows.append(_("Entry lines:"))
+        totals = {}
+        for line in lines:
+            debit, credit = totals.get(line.account_id, (0.0, 0.0))
+            totals[line.account_id] = (debit + line.debit, credit + line.credit)
+        for account, (debit, credit) in totals.items():
+            rows.append('- %s: %s / %s' % (account.display_name, fmt(debit), fmt(credit)))
+        return '\n'.join(rows)
 
     def _check_no_pending_refunds(self):
         """A refund waiting for the CFO has not been decided: closing now would
@@ -373,7 +461,12 @@ class PosSession(models.Model):
 
     def close_session_from_ui(self, bank_payment_method_diff_pairs=None, lines=None, cash_counted=None):
         """Closing popup. ``cash_counted``: the cash left in the drawer once
-        the slips are deposited (the next session opens with it)."""
+        the slips are deposited (the next session opens with it).
+
+        An entry that does not balance is closed with the difference on the
+        company's POS Closing Difference Account, the reason on the entry line
+        and the details on the session; without that account nothing is posted
+        and the cashier is told why."""
         self.ensure_one()
         slip_method_ids = self._slip_methods().ids
         bank_diffs = {pm_id: diff for pm_id, diff in dict(bank_payment_method_diff_pairs or []).items()
@@ -381,13 +474,27 @@ class PosSession(models.Model):
         check = self._cannot_close_session(bank_diffs)
         if check:
             return check
-        if cash_counted is not None and self.config_id.cash_control and self.cash_journal_id:
-            try:
-                self.cash_register_balance_end_real = float(cash_counted or 0.0)
-            except (TypeError, ValueError):
-                return {'successful': False, 'message': _('The counted cash is not a number.'), 'redirect': False}
         try:
-            result = self.action_pos_session_closing_control(bank_payment_method_diffs=bank_diffs, lines=lines)
+            cash_counted = float(cash_counted) if cash_counted not in (None, False, '') else (0.0 if cash_counted is not None else None)
+        except (TypeError, ValueError):
+            return {'successful': False, 'message': _('The counted cash is not a number.'), 'redirect': False}
+
+        def close(session, balancing_account=False, amount_to_balance=0):
+            if cash_counted is not None and session.config_id.cash_control and session.cash_journal_id:
+                session.cash_register_balance_end_real = cash_counted
+            return session.action_pos_session_closing_control(
+                balancing_account=balancing_account, amount_to_balance=amount_to_balance,
+                bank_payment_method_diffs=bank_diffs, lines=lines)
+
+        difference = False
+        try:
+            result = close(self)
+            account = self.company_id.pos_closing_difference_account_id
+            if isinstance(result, dict) and 'successful' not in result and account:
+                # nothing was posted (rolled back): close again, the difference on the account
+                difference = (result.get('closing_balance', 0.0), result.get('closing_details') or '')
+                result = close(self.with_context(closing_difference_remark=_(
+                    "Closing difference of %s (see the session)", self.name)), account, difference[0])
         except UserError as e:
             self.env.cr.rollback()
             return {
@@ -396,9 +503,32 @@ class PosSession(models.Model):
                 'redirect': False
             }
         if isinstance(result, dict):
-            return result
+            if 'successful' in result:
+                return result
+            # the entry does not balance and there is no difference account: nothing was posted
+            return {
+                'successful': False,
+                'title': _("The closing entry does not balance"),
+                'message': _("Nothing was posted and the session is still open. Set the POS Closing "
+                             "Difference Account (Point of Sale settings), or send this to your accountant:\n\n%s",
+                             result.get('closing_details') or result.get('name') or ''),
+                'redirect': False,
+            }
+        if difference:
+            self.message_post(body=Markup("%s<br/><pre>%s</pre>") % (
+                _("Closed with a difference of %(amount)s on %(account)s:",
+                  amount=formatLang(self.env, abs(difference[0]), currency_obj=self.currency_id),
+                  account=self.company_id.pos_closing_difference_account_id.display_name),
+                difference[1]))
         self._message_log(body=_("Point of Sale Session ended"))
         return {"successful": True}
+
+    def _prepare_balancing_line_vals(self, imbalance_amount, move, balancing_account):
+        vals = super()._prepare_balancing_line_vals(imbalance_amount, move, balancing_account)
+        remark = self.env.context.get('closing_difference_remark')
+        if remark:
+            vals['name'] = remark
+        return vals
 
     def show_session_slip(self):
         return {

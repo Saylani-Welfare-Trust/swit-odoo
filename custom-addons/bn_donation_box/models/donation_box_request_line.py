@@ -21,6 +21,7 @@ class DonationBoxRequestLine(models.Model):
     donation_box_request_id = fields.Many2one(
         'donation.box.request', string="Donation Box Request", ondelete='cascade', index=True)
     product_id = fields.Many2one('product.product', string="Product")
+    stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
     lot_id = fields.Many2one('stock.lot', string="Lot")
 
     lock_no = fields.Char('Lock No.')

@@ -25,4 +25,11 @@
         <field name="groups" eval="[(6, 0, [ref('point_of_sale.group_pos_manager'), ref('base.group_system')])]"/>
     </record>
 
+    <record id="scope_pos_session_slip_rule" model="ir.rule">
+        <field name="name">Deposit Slips: Branch / Site of their session</field>
+        <field name="model_id" ref="bn_closing_session.model_pos_session_slip"/>
+        <field name="domain_force">[(1, '=', 1)] if (user.all_nodes or user.share or user.has_group('base.group_system') or user.has_group('bn_stock_location.stock_scope_unrestricted_group')) else ['|', ('session_id', '=', False)] + ['|', ('session_id.config_id.warehouse_id', 'in', user.scope_warehouse_ids.ids), '&amp;', ('session_id.config_id.warehouse_id', '=', False), '|', ('session_id.analytic_account_id', '=', False), ('session_id.analytic_account_id', 'in', user.scope_analytic_account_ids.ids)]</field>
+        <field name="groups" eval="[(5, 0, 0)]"/>
+    </record>
+
 </odoo>

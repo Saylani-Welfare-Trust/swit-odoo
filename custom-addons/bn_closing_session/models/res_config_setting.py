@@ -11,3 +11,5 @@ class ResConfigSettings(models.TransientModel):
 
     restricted_category = fields.Char(related="company_id.restricted_category", string="Restricted Category")
     unrestricted_category = fields.Char(related="company_id.unrestricted_category", string="Unrestricted Category")
+    pos_closing_difference_account_id = fields.Many2one(
+        related='company_id.pos_closing_difference_account_id', readonly=False, check_company=True)

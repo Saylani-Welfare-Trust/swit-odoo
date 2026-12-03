@@ -11,8 +11,8 @@
                 <field name="amount" readonly="1" />
                 <field name="analytic_account_id" string="Branch" readonly="1" />
                 <field name="bank_id" string="Deposit to Bank" readonly="state not in ('draft', 'bounce')" />
-                <field name="create_uid" readonly="1" />
-                <field name="create_date" readonly="1" />
+                <field name="create_uid" optional="hide" readonly="1" />
+                <field name="create_date" optional="hide" readonly="1" />
                 <field name="name" string="Cheque No." readonly="1" />
                 <field name="bank_name" readonly="1" />
                 <field name="date" readonly="1" />

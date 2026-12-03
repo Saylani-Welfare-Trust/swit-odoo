@@ -6,6 +6,7 @@ class POSOrder(models.Model):
 
 
     favor = fields.Char('Favor')
+    qurbani = fields.Boolean('Qurbani', default=False)
 
 
     def _order_fields(self, ui_order):
@@ -13,6 +14,7 @@ class POSOrder(models.Model):
         res = super(POSOrder, self)._order_fields(ui_order)
 
         res['favor'] = ui_order.get('favor') or False
+        res['qurbani'] = ui_order.get('qurbani') or False
 
         return res
 

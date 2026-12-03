@@ -3,8 +3,8 @@
 
     <t t-name="bn_qurbani.QurbaniButton" t-inherit="bn_pos_custom_action.ActionScreen" t-inherit-mode="extension">
         <xpath expr="//main" position="inside">
-            <button class="btn btn-secondary btn-lg flex-fill py-4 d-flex align-items-center justify-content-center" t-on-click="() => this.clickRecordQurbani()">
-                <i class="fa fa-cutlery me-1 text-danager" role="img" aria-label="Qurbani" title="Qurbani" />
+            <button class="btn btn-secondary btn-lg flex-fill py-4 d-flex align-items-center justify-content-center" t-if="checkQurbaniAccess" t-on-click="() => this.clickRecordQurbani()">
+                <i class="fa fa-cutlery me-1 text-danger" role="img" aria-label="Qurbani" title="Qurbani" />
                 Qurbani
             </button>
         </xpath>
