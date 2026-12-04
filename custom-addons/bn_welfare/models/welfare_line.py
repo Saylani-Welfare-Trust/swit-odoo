@@ -93,7 +93,7 @@ class WelfareLine(models.Model):
     
 
     on_hand_qty = fields.Float(
-        string='On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        string='On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
         help="On hand in the warehouse of the line's Branch / Site.")
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 

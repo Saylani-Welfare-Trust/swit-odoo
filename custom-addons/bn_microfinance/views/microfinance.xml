@@ -389,6 +389,7 @@
         id="loan_recovery_menu"
         name="Loan &amp; Recovery"
         parent="microfinance_menu"
+        groups="bn_microfinance.microfinance_user_group,bn_microfinance.microfinance_audit_group,bn_microfinance.microfinance_admin_group"
         sequence="0"/>
 
     <menuitem
@@ -396,6 +397,7 @@
         name="Loan Request"
         action="microfinance_action"
         parent="loan_recovery_menu"
+        groups="bn_microfinance.microfinance_user_group,bn_microfinance.microfinance_audit_group,bn_microfinance.microfinance_admin_group"
         sequence="0"/>
     
     <menuitem
@@ -403,6 +405,7 @@
         name="Recovery Request"
         action="microfinance_recovery_action"
         parent="loan_recovery_menu"
+        groups="bn_microfinance.microfinance_user_group,bn_microfinance.microfinance_audit_group,bn_microfinance.microfinance_admin_group"
         sequence="1"/>
 
 </odoo>

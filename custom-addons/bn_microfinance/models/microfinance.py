@@ -129,7 +129,7 @@ class Microfinance(models.Model):
     
     on_hand_qty = fields.Float(
         string='On Hand Quantity',
-        compute='_compute_on_hand_qty'
+        compute='_compute_on_hand_qty', compute_sudo=True
     )
     
     @api.depends('product_id', 'warehouse_location_id')

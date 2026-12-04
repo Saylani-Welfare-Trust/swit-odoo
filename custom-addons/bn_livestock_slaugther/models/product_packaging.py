@@ -6,12 +6,12 @@ class ProductPackaging(models.Model):
 
     on_hand_qty = fields.Float(
         string='On Hand',
-        compute='_compute_on_hand_qty'
+        compute='_compute_on_hand_qty', compute_sudo=True
     )
 
     on_hand_packages = fields.Float(
         string='On Hand (Packages)',
-        compute='_compute_on_hand_qty'
+        compute='_compute_on_hand_qty', compute_sudo=True
     )
 
     @api.depends('product_id')

@@ -1,5 +1,5 @@
 from odoo import models, fields, api, _
-from odoo.exceptions import ValidationError
+from odoo.exceptions import ValidationError, AccessError
 
 
 state_selection = [
@@ -65,6 +65,14 @@ class QurbaniCowDistribution(models.Model):
             rec.state = 'approved'
 
     def action_print_report(self):
+        """Hand over at the POS: marks the records Delivered and prints them.
+        A Point of Sale user without Qurbani rights may do it for the records
+        they can read (the write itself runs as superuser)."""
+        if not self.check_access_rights('write', raise_exception=False):
+            if not self.env.user.has_group('point_of_sale.group_pos_user'):
+                raise AccessError(_('Only Qurbani users or Point of Sale users can deliver a Qurbani share.'))
+            self.check_access_rule('read')
+            self = self.sudo()
         records_to_print = self.env[self._name]
 
         for rec in self:

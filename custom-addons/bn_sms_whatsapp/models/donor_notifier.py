@@ -75,8 +75,9 @@ class DonorNotifier(models.AbstractModel):
         self = self.with_company(company)
         whatsapp_on, sms_on = company.send_whatsapp, company.send_sms
         if not whatsapp_on and not sms_on:
-            return self._log(record, 'skipped', None,
-                             _('Donation receipt not sent: WhatsApp and SMS are switched off in Settings.'))
+            return dict(self._log(record, 'skipped', None,
+                                  _('Donation receipt not sent: WhatsApp and SMS are switched off in Settings.')),
+                        switched_off=True)
         label = ', '.join(name or str(rec.id) for rec, name in zip(record, record.mapped('display_name')))
         filename = filename or 'Receipt_%s.pdf' % (record[:1].display_name or record[:1].id).replace('/', '_')
         url, url_error = None, None
@@ -110,8 +111,9 @@ class DonorNotifier(models.AbstractModel):
             if whatsapp_error:
                 return self._log(record, 'error', None, _('Donation receipt not sent. WhatsApp failed: %s '
                                                           '(SMS is switched off in Settings).', whatsapp_error))
-            return self._log(record, 'skipped', None, _('Donation receipt not sent: the donor has no WhatsApp '
-                                                        'number and SMS is switched off in Settings.'))
+            return dict(self._log(record, 'skipped', None, _('Donation receipt not sent: the donor has no WhatsApp '
+                                                             'number and SMS is switched off in Settings.')),
+                        switched_off=True)
         mobile = partner.mobile or partner.phone or whatsapp_number
         if not mobile:
             return self._log(record, 'error', None,
@@ -156,6 +158,30 @@ class DonorNotifier(models.AbstractModel):
         return company._receipt_sms(kind, values)
 
     @api.model
+    @api.model
+    def _requeue_held_receipts(self, companies):
+        """SMS or WhatsApp was switched back on for ``companies``: the receipts
+        held while it was off are queued again. Extended by the modules that
+        keep a receipt status."""
+        orders = self.env['pos.order'].sudo().search([
+            ('donor_receipt_state', '=', 'off'), ('company_id', 'in', companies.ids)])
+        if orders:
+            orders.write({'donor_receipt_state': 'resend'})
+            self.env.ref('bn_sms_whatsapp.cron_send_missing_donor_receipts')._trigger()
+        # imported / online donations (bn_import_donation): 'skipped' is "Not Sent (switched off)"
+        if 'donation' in self.env and 'notification_state' in self.env['donation']._fields:
+            Donation = self.env['donation'].sudo()
+            domain = [('notification_state', '=', 'skipped')]
+            if 'company_id' in Donation._fields:
+                domain.append(('company_id', 'in', companies.ids))
+            held = Donation.search(domain)
+            if held:
+                held.write({'notification_state': 'pending', 'notification_result': False})
+                cron = self.env.ref('bn_import_donation.send_donation_notification_cron', raise_if_not_found=False)
+                if cron:
+                    cron._trigger()
+        return True
+
     def _log(self, record, status, channel, message):
         for rec in record:
             if not hasattr(rec, 'message_post'):

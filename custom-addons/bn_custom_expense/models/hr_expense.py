@@ -58,7 +58,7 @@ class HRExpense(models.Model):
 
             expense.analytic_account_ids = [(6, 0, valid_ids)]
 
-    @api.depends('analytic_account_ids', 'analytic_account_ids.location_option_id')
+    @api.depends('analytic_account_ids', 'analytic_account_ids.location_level')
     def _compute_analytic_levels(self):
         AA = self.env['account.analytic.account']
         # Detect the parent field dynamically so the module never crashes
@@ -74,7 +74,8 @@ class HRExpense(models.Model):
                 seen = set()
                 while node and node.id not in seen:
                     seen.add(node.id)
-                    lvl = (node.location_option_id.name or '').strip()
+                    lvl = {'province': 'Province', 'city': 'City', 'zone': 'Zone',
+                           'branch': 'Branch'}.get(node.location_level, '')
                     if lvl == 'Province' and not province:
                         province = node
                     elif lvl == 'City' and not city:

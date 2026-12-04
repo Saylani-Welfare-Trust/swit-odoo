@@ -60,6 +60,16 @@ class ResCompany(models.Model):
             text = text.replace('\n\n\n', '\n\n')
         return text.strip()
 
+    def write(self, vals):
+        switching_on = self.browse()
+        if vals.get('send_sms') or vals.get('send_whatsapp'):
+            switching_on = self.filtered(lambda c: (vals.get('send_sms') and not c.send_sms)
+                                         or (vals.get('send_whatsapp') and not c.send_whatsapp))
+        res = super().write(vals)
+        if switching_on:
+            self.env['donor.notifier'].sudo()._requeue_held_receipts(switching_on)
+        return res
+
     def _check_messaging(self, channel):
         """Raise MessagingSwitchedOff unless ``channel`` ('sms' / 'whatsapp') is on."""
         company = self[:1] or self.env.company

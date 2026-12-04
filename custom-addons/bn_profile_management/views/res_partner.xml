@@ -90,7 +90,7 @@
                             <field name="secondary_registration_id" readonly="1" nolabel="1"  invisible="',secondary_registration_id,' not in profile_visible_form_field_names"/>
                             
                             <field name="old_system_id"  invisible="',old_system_id,' not in profile_visible_form_field_names"/>
-                            <field name="analytic_account_id" string="Branch" options="{'no_create': True, 'no_edit': True, 'no_open': True}" domain="[('location_option_id.name', '=', 'Branch')]" required="(donee_required_fields) and ',analytic_account_id,' in profile_visible_form_field_names"  invisible="',analytic_account_id,' not in profile_visible_form_field_names"/>
+                            <field name="analytic_account_id" string="Branch" options="{'no_create': True, 'no_edit': True, 'no_open': True}" domain="[('location_level', '=', 'branch')]" required="(donee_required_fields) and ',analytic_account_id,' in profile_visible_form_field_names"  invisible="',analytic_account_id,' not in profile_visible_form_field_names"/>
                             <field name="details"  invisible="',details,' not in profile_visible_form_field_names"/>
                         </group>
                     </group>

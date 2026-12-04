@@ -98,3 +98,44 @@ class TestLocationTreeWithoutOptions(TransactionCase):
         mid = Account.create({'name': 'S2', 'plan_id': other.id, 'parent_id': top.id})
         low = Account.create({'name': 'S3', 'plan_id': other.id, 'parent_id': mid.id})
         self.assertFalse(low.city_id)
+
+
+@tagged('post_install', '-at_install')
+class TestLocationLevelField(TransactionCase):
+    """Location Level: from the Location Option, else from the place in the
+    Location tree (Pakistan > Province > City > Branch / Site), so pickers that
+    filter on it list Cities and Branches set up without a Location Option."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        plan = cls.env['account.analytic.plan'].search([('name', '=', 'Location')], limit=1) or \
+            cls.env['account.analytic.plan'].create({'name': 'Location'})
+        Account = cls.env['account.analytic.account']
+        cls.country = Account.create({'name': 'Country T', 'plan_id': plan.id})
+        cls.province = Account.create({'name': 'Province T', 'plan_id': plan.id, 'parent_id': cls.country.id})
+        cls.city = Account.create({'name': 'City T', 'plan_id': plan.id, 'parent_id': cls.province.id})
+        cls.branch = Account.create({'name': 'Branch T', 'plan_id': plan.id, 'parent_id': cls.city.id})
+
+    def test_levels_from_the_tree(self):
+        self.assertEqual(
+            (self.country + self.province + self.city + self.branch).mapped('location_level'),
+            ['country', 'province', 'city', 'branch'])
+        self.assertFalse(self.city.location_option_id)
+
+    def test_city_pickers_find_tree_cities(self):
+        Account = self.env['account.analytic.account']
+        self.assertIn(self.city, Account.search([('location_level', '=', 'city')]))
+        self.assertIn(self.branch, Account.search([('location_level', '=', 'branch')]))
+        self.assertNotIn(self.province, Account.search([('location_level', 'in', ('city', 'zone', 'branch'))]))
+
+    def test_option_wins_and_moves_follow(self):
+        option = self.env['location.option'].search([('name', '=', 'Zone')], limit=1) or \
+            self.env['location.option'].create({'name': 'Zone'})
+        zone = self.env['account.analytic.account'].create({
+            'name': 'Zone T', 'plan_id': self.city.plan_id.id, 'parent_id': self.city.id,
+            'location_option_id': option.id})
+        self.assertEqual(zone.location_level, 'zone')
+        self.branch.parent_id = zone
+        self.assertEqual(self.branch.location_level, 'branch')
+        self.assertEqual(self.branch.zone_id, zone)

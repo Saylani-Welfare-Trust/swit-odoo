@@ -6,7 +6,7 @@ class MrpBomLine(models.Model):
 
     on_hand_qty = fields.Float(
         string='On Hand',
-        compute='_compute_on_hand_qty'
+        compute='_compute_on_hand_qty', compute_sudo=True
     )
 
     @api.depends('product_id')
@@ -19,7 +19,7 @@ class MrpBomByproduct(models.Model):
 
     on_hand_qty = fields.Float(
         string='On Hand',
-        compute='_compute_on_hand_qty'
+        compute='_compute_on_hand_qty', compute_sudo=True
     )
 
     @api.depends('product_id')

@@ -88,10 +88,9 @@
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_view_transfers" type="object" class="oe_stat_button" icon="fa-truck"
-                                invisible="not picking_ids">
-                            <div class="o_stat_info"><span class="o_stat_text">Transfers</span></div>
+                                invisible="not transfer_count" groups="stock.group_stock_user">
+                            <field name="transfer_count" widget="statinfo" string="Transfers"/>
                         </button>
-                        <field name="picking_ids" invisible="1"/>
                         <button name="action_view_picking" type="object" class="oe_stat_button" icon="fa-truck"
                                 invisible="1">
                             <field name="picking_id" widget="statinfo" string="Transfer"/>

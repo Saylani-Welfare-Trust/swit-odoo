@@ -140,13 +140,14 @@ class DonationReceipt(models.Model):
                 raise UserError(_('Please provide reason'))
         for rec in self:
             # the money never came: the income posted at deposit is taken back
-            move = rec._get_deposit_move()
+            move = rec.sudo()._get_deposit_move()  # Treasury may have no accounting rights
             if move and move.state == 'posted' and not move.reversal_move_id:
                 move.sudo()._reverse_moves(default_values_list=[{
                     'ref': _('Bounced cheque %s: %s') % (rec.name, html2plaintext(rec.bounced_reason or '').strip()[:200]),
                     'date': fields.Date.context_today(rec),
                 }], cancel=True)
-        self.write({'state': 'bounced'})
+        # Treasury role checked above; it has no write right on receipts
+        self.sudo().write({'state': 'bounced'})
 
 
     def action_paid(self):
@@ -158,7 +159,11 @@ class DonationReceipt(models.Model):
                 rec._check_treasury()
             elif rec.payment_type == 'cheque':
                 raise UserError(_('Deposit the cheque %s first.') % rec.name)
-        self.write({'state': 'paid'})
+        # Treasury confirms a deposited cheque without write rights on receipts:
+        # its role was checked above, so the status change runs as superuser
+        pending = self.filtered(lambda r: r.state == 'pending')
+        pending.sudo().write({'state': 'paid'})
+        (self - pending).write({'state': 'paid'})
 
     def action_redeposit_cheque(self):
         """A new receipt for a bounced cheque, filled from this one."""

@@ -273,3 +273,22 @@ class TestWelfare(TransactionCase):
         self.assertEqual(line.state, 'delivered', 'half paid')
         Register.create({}).action_create_payments()
         self.assertEqual(line.state, 'disbursed')
+
+
+@tagged('post_install', '-at_install')
+class TestWelfareAccess(TransactionCase):
+    """Welfare applications and lines are changed by Welfare roles only;
+    other Internal Users can read them."""
+
+    def test_rights(self):
+        base = self.env.ref('base.group_user')
+        plain = self.env['res.users'].create({
+            'name': 'Wf Plain', 'login': 'wf_plain', 'groups_id': [(6, 0, [base.id])]})
+        officer = self.env['res.users'].create({
+            'name': 'Wf User', 'login': 'wf_user',
+            'groups_id': [(6, 0, [base.id, self.env.ref('bn_welfare.group_bn_welfare_user').id])]})
+        for model in ('welfare', 'welfare.line', 'welfare.recurring.line'):
+            self.assertTrue(self.env[model].with_user(plain).check_access_rights('read', raise_exception=False))
+            self.assertFalse(self.env[model].with_user(plain).check_access_rights('write', raise_exception=False))
+            self.assertFalse(self.env[model].with_user(plain).check_access_rights('create', raise_exception=False))
+            self.assertTrue(self.env[model].with_user(officer).check_access_rights('create', raise_exception=False))

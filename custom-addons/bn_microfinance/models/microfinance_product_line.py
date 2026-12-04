@@ -34,7 +34,7 @@ class MicrofinanceProductLine(models.Model):
     subtotal = fields.Monetary('Subtotal', compute='_compute_amounts', store=True)
     sd_amount = fields.Monetary('Security Deposit', compute='_compute_amounts', store=True)
     inst_amount = fields.Monetary('Installment', compute='_compute_amounts', store=True)
-    on_hand_qty = fields.Float('On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+    on_hand_qty = fields.Float('On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
                                help="On hand at the application's warehouse location (company-wide without one).")
 
     # a donor's advance donation funding this line (each line its own donor)

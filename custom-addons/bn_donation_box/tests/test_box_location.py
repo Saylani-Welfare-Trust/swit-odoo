@@ -197,3 +197,12 @@ class TestBoxCity(TransactionCase):
                     self.assertIn('employee_node', node.get('context') or '',
                                   '%s.%s: its picker does not filter by City' % (name, field))
         self.assertGreater(checked, 0)
+
+    def test_city_picker_lists_tree_cities(self):
+        """Registration's City picker (location_level = city, within the
+        user's Cities) offers Cities set up only by their place in the tree."""
+        self.assertFalse(self.karachi.location_option_id)
+        allowed = self.env['donation.box.registration.installation'].with_user(self.user).new({}).allowed_city_ids
+        offered = self.env['account.analytic.account'].search(
+            [('location_level', '=', 'city'), ('id', 'in', allowed.ids)])
+        self.assertEqual(offered, self.lahore | self.karachi)

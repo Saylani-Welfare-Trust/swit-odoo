@@ -41,7 +41,7 @@ class SadqaJariyaLine(models.Model):
     product_id = fields.Many2one('product.product', string='Product')
     # computed live (not saved): a saved filter kept the old rule on older lines
     product_domain = fields.Char('Product Domain', compute='_compute_product_domain')
-    on_hand_qty = fields.Float(string='On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+    on_hand_qty = fields.Float(string='On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
                                help="On hand in the warehouse of the line's Branch / Site.")
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
     is_hod = fields.Boolean('Is HOD', readonly=True, help="Line added automatically at HOD Approval.")
