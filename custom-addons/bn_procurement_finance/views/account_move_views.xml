@@ -19,6 +19,10 @@
         <field name="arch" type="xml">
             <tree position="inside">
                 <header>
+                    <button name="action_finance_confirm_and_post_selected"
+                            string="Finance Confirm &amp; Post"
+                            type="object" class="btn-primary"
+                            groups="bn_procurement_finance.group_finance"/>
                     <button name="action_bulk_set_date_reference"
                             string="Bulk Set Date &amp; Reference"
                             type="object"

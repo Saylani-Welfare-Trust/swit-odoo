@@ -83,6 +83,50 @@ class TestBillStates(TransactionCase):
         self.assertEqual(bill.state, 'posted')
         self.assertTrue(bill.forwarded_to_treasury)
 
+    # ── several bills selected in the list ────────────────────────────────
+    def test_confirm_entries_on_several_bills_posts_nothing(self):
+        """The list's Action › Confirm Entries on several bills (how BILL/2026/12/0005
+        was posted): refused while a Purchase Order bill is among them."""
+        po_bills = self._bill() | self._bill()
+        other = self._bill(purchase=False)
+        wizard = self.env['validate.account.move'].with_context(
+            active_model='account.move', active_ids=(po_bills | other).ids).create({'force_post': True})
+        with self.assertRaisesRegex(UserError, 'Finance Confirm & Post'):
+            wizard.validate_move()
+        self.assertEqual(set((po_bills | other).mapped('state')), {'draft'})
+        self.assertFalse(any(po_bills.mapped('finance_confirmed')))
+
+    def test_finance_confirms_several_bills_from_the_list(self):
+        bills = self._bill() | self._bill()
+        done = self._bill()
+        done.with_user(self.finance).action_finance_confirm_and_post()
+        program = self._bill(purchase=False)  # posted by its program (Welfare, Sadqa e Jariya)
+        program.action_post()
+        result = (bills | done | program).with_user(self.finance).action_finance_confirm_and_post_selected()
+        self.assertFalse(program.finance_confirmed, 'a program bill is not confirmed by Finance')
+        self.assertEqual(set(bills.mapped('state')), {'posted'})
+        self.assertTrue(all(bills.mapped('finance_confirmed')) and all(bills.mapped('forwarded_to_treasury')))
+        self.assertIn('2 bill(s) confirmed', result['params']['message'])
+        self.assertIn('2 selected bill(s) left', result['params']['message'])
+
+    def test_posted_program_bill_is_not_finance_confirmed(self):
+        bill = self._bill(purchase=False)
+        bill.action_post()
+        with self.assertRaisesRegex(UserError, 'nothing to confirm'):
+            bill.with_user(self.finance).action_finance_confirm_and_post()
+
+    def test_several_bills_one_cannot_be_posted(self):
+        good, bad = self._bill(), self._bill()
+        bad.invoice_date = False
+        with self.assertRaisesRegex(UserError, 'No bill was confirmed'):
+            (good | bad).with_user(self.finance).action_finance_confirm_and_post_selected()
+
+    def test_several_bills_finance_only(self):
+        bills = self._bill() | self._bill()
+        with self.assertRaises(Exception):
+            bills.with_user(self.purchase_admin).action_finance_confirm_and_post_selected()
+        self.assertEqual(set(bills.mapped('state')), {'draft'})
+
     def test_other_vendor_bills_post_as_before(self):
         bill = self._bill(purchase=False)
         bill.action_post()

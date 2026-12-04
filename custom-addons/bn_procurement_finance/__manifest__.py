@@ -1,6 +1,6 @@
 {
     'name': 'Procurement Finance & Treasury',
-    'version': '17.0.1.4.2',
+    'version': '17.0.1.4.3',
     'author': 'BytesNode',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
