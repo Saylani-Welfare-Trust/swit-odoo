@@ -118,7 +118,10 @@ class POSOrder(models.Model):
     def action_pos_order_paid(self):
         """Every paid order gets its receipt number, however it is paid: on the
         POS screen, or in the backend (Payment button, a refund approved by the
-        CFO, an order saved as draft and paid later)."""
+        CFO, an order saved as draft and paid later). Numbered before it is
+        marked paid: what reacts to the payment (livestock records, rider
+        collections) then stores the DN # with its number, never with 0000."""
+        self.filtered(lambda order: order._is_pos_order_paid())._assign_pos_order_seq()
         result = super().action_pos_order_paid()
         self._assign_pos_order_seq()
         return result
@@ -131,18 +134,56 @@ class POSOrder(models.Model):
         orders = self.sudo().search([('state', 'in', ('paid', 'done', 'invoiced', 'refund')),
                                      ('pos_order_seq', 'in', (False, ''))], order='date_order, id')
         for order in orders:
-            old_dn = order._dn_number()
             order._assign_pos_order_seq()
-            new_dn = order._dn_number()
-            if 'dn_number' in order._fields and order.dn_number:
-                order.dn_number = new_dn
-            if order.source_document == old_dn:
-                order.source_document = new_dn
-            for model, field in (('livestock.slaugther', 'ref'), ('rider.collection', 'dn_number')):
-                if model in self.env and field in self.env[model]._fields:
-                    self.env[model].sudo().with_context(active_test=False).search(
-                        [(field, '=', old_dn)]).write({field: new_dn})
         return orders
+
+    # where the DN # of an order is copied: (model, field, link to the order)
+    _DN_COPIES = (('livestock.slaugther', 'ref', 'pos_order_id'),
+                  ('rider.collection', 'dn_number', 'pos_order_id'))
+
+    @api.model
+    def _repair_dn_placeholders(self):
+        """Orders numbered after their DN # was stored with 0000 (an order saved
+        before it was paid): the stored DN # gets the order's number."""
+        fields_ = ['source_document'] + (['dn_number'] if 'dn_number' in self._fields else [])
+        domain = ['|'] * (len(fields_) - 1) + [(f, '=like', '%-0000') for f in fields_]
+        orders = self.sudo().search([('pos_order_seq', 'not in', (False, ''))] + domain)
+        # and the orders whose DN # was copied with 0000 (livestock records, rider collections)
+        for model, field, link in self._DN_COPIES:
+            if model in self.env and {field, link} <= set(self.env[model]._fields):
+                orders |= self.env[model].sudo().with_context(active_test=False).search(
+                    [(field, '=like', '%-0000'), (link, '!=', False)])[link].filtered('pos_order_seq')
+        repaired = self.browse()
+        for order in orders.sorted('id'):
+            if order._replace_dn_placeholder():
+                repaired |= order
+        return repaired
+
+    def _replace_dn_placeholder(self):
+        """Put the order's number in the DN # stored before it had one
+        (<branch>-C<counter>-<year>-0000): on the order (Source Document,
+        DN Number) and where it was copied (livestock records, rider
+        collection). True when something was replaced."""
+        self.ensure_one()
+        old_dn, new_dn = self._dn_number_with('0000'), self._dn_number_with(self.pos_order_seq)
+        if not self.pos_order_seq or old_dn == new_dn:
+            return False
+        vals = {fname: new_dn for fname in ('source_document', 'dn_number')
+                if fname in self._fields and self[fname] == old_dn}
+        if vals:
+            self.sudo().write(vals)
+        for model, field, link in self._DN_COPIES:
+            if model in self.env and field in self.env[model]._fields:
+                Model = self.env[model].sudo().with_context(active_test=False)
+                if link not in Model._fields:
+                    continue
+                # the 0000 DN # is the same for every unnumbered order of the
+                # counter: only the records of this order
+                records = Model.search([(field, '=', old_dn), (link, '=', self.id)])
+                if records:
+                    records.write({field: new_dn})
+                    vals[model] = True
+        return bool(vals)
 
     def _export_for_ui(self, order):
         """Orders loaded back in the POS (reprint) keep their receipt number."""
@@ -155,8 +196,13 @@ class POSOrder(models.Model):
         <branch code>-C<counter>-<year>-<receipt number>, the year of the day
         the number was given."""
         self.ensure_one()
+        return self._dn_number_with(self.pos_order_seq or '0000')
+
+    def _dn_number_with(self, seq):
+        """The DN # of the order with the receipt number ``seq``."""
+        self.ensure_one()
         return '%s-C%s-%s-%s' % (self._branch_code(), self.config_id.counter or 0,
-                                 self._pos_order_seq_date().year, self.pos_order_seq or '0000')
+                                 self._pos_order_seq_date().year, seq)
 
     def _dn_datetime(self):
         """Date and time of the order, in the user's time zone (as on the POS receipt)."""
@@ -180,6 +226,8 @@ class POSOrder(models.Model):
             seq_date = order._pos_order_seq_date()
             sequence = order._pos_order_sequence(seq_date)
             order.pos_order_seq = sequence.next_by_id(sequence_date=seq_date)
+            # a DN # already stored with 0000 (order saved before it was paid)
+            order._replace_dn_placeholder()
 
     def _pos_order_sequence(self, seq_date):
         """The sequence of the order's Branch and counter, with this year's range.

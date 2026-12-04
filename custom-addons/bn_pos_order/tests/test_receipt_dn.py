@@ -19,7 +19,10 @@ class TestReceiptDn(PosSessionCase):
 
     def test_dn_number(self):
         # 31 Dec 20:00 UTC is already 1 Jan in Karachi: the year the number was given
-        self.order.write({'date_order': '2025-12-31 20:00:00', 'pos_order_seq': '42'})
+        vals = {'date_order': '2025-12-31 20:00:00', 'pos_order_seq': '42'}
+        if 'dn_number' in self.order._fields:  # the DN # stored when paid (bn_livestock_slaugther)
+            vals['dn_number'] = False
+        self.order.write(vals)
         self.assertEqual(self.order._dn_number(), '%s-C3-2026-42' % self.order._branch_code())
         self.assertEqual(self.order._dn_datetime(), '01-01-2026 01:00')
 

@@ -14,19 +14,19 @@ class POSOrder(models.Model):
 
     dn_number = fields.Char(string='DN Number', copy=False)
 
-    @api.model
-    def _process_order(self, order_data, draft=False, existing_order=False):
-        order_id = super()._process_order(order_data, draft=draft, existing_order=existing_order)
-        order = self.browse(order_id)
-        if order and not order.dn_number:
+    def _assign_pos_order_seq(self):
+        """The DN # is stored on the order (DN Number, and Source Document unless
+        it already names the request a program order was made for: welfare,
+        medical equipment, qurbani ...) when the order gets its receipt number:
+        when it is paid, on the POS or later in the backend. An order saved
+        before it is paid has none yet, never one ending in 0000."""
+        super()._assign_pos_order_seq()
+        for order in self.sudo().filtered(lambda o: o.pos_order_seq and not o.dn_number):
             dn_number = order._dn_number()
             vals = {'dn_number': dn_number}
-            # keep the request a program order was made for (welfare,
-            # medical equipment, qurbani ...)
             if not order.source_document:
                 vals['source_document'] = dn_number
             order.write(vals)
-        return order_id
 
     def _get_livestock_department_vals(self, product):
         product_markers = ' '.join(filter(None, [
@@ -80,7 +80,7 @@ class POSOrder(models.Model):
             if not livestock_lines:
                 continue
 
-            if not order.dn_number:
+            if not order.dn_number and order.pos_order_seq:
                 dn_number = order._dn_number()
                 vals = {'dn_number': dn_number}
                 # an order paying a Donation Home Service keeps its number as Source Document
