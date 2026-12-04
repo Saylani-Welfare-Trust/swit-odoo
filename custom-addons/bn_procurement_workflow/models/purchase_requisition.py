@@ -256,15 +256,15 @@ class PurchaseRequisition(models.Model):
         return super().action_draft()
 
     def action_procurement_approve(self):
-        """Procurement Manager reviews and approves the draft PR directly - no HOD/Member
-        approval step in this workflow. Moves the PR into its own 'Procurement Manager
+        """Procurement Manager approves a confirmed Purchase Request (from Material
+        Requests or entered directly). Moves the PR into its own 'Procurement Manager
         Approval' state, which unlocks RFQ creation."""
         self._check_not_blanket_order(_('Procurement Approve'))
         self.ensure_one()
-        # Confirm (a request entered by hand), or Draft (a request created for
-        # the remaining products of a Material Request)
-        if self.state not in ('draft', 'confirm'):
-            raise ValidationError(_('This request is not waiting for Procurement Manager approval.'))
+        # every Purchase Request is confirmed first, from Material Requests or not
+        if self.state != 'confirm':
+            raise ValidationError(_('Confirm the request first: only a confirmed request waits for '
+                                    'Procurement Manager approval.'))
         if not self.env.su and not self.env.user.has_group('bn_procurement_workflow.group_procurement_manager'):
             raise ValidationError(_('Only a Procurement Manager can approve this request.'))
         # The request gets its number here, so that the RFQs sent out next carry it.
@@ -279,8 +279,9 @@ class PurchaseRequisition(models.Model):
     def action_open_defer_wizard(self):
         """Open the small popup collecting the mandatory deferral reason."""
         self.ensure_one()
-        if self.state not in ('draft', 'confirm'):
-            raise ValidationError(_('Only a request waiting for Procurement Manager approval can be deferred.'))
+        if self.state != 'confirm':
+            raise ValidationError(_('Only a confirmed request (waiting for Procurement Manager approval) '
+                                    'can be deferred.'))
         if not self.env.user.has_group('bn_procurement_workflow.group_procurement_manager'):
             raise ValidationError(_('Only a Procurement Manager can defer this request.'))
         return {
@@ -296,8 +297,9 @@ class PurchaseRequisition(models.Model):
         """Procurement Manager defers the PR instead of approving it."""
         self._check_not_blanket_order(_('Defer'))
         self.ensure_one()
-        if self.state not in ('draft', 'confirm'):
-            raise ValidationError(_('Only a request waiting for Procurement Manager approval can be deferred.'))
+        if self.state != 'confirm':
+            raise ValidationError(_('Only a confirmed request (waiting for Procurement Manager approval) '
+                                    'can be deferred.'))
         if not self.env.user.has_group('bn_procurement_workflow.group_procurement_manager'):
             raise ValidationError(_('Only a Procurement Manager can defer this request.'))
         if not reason:

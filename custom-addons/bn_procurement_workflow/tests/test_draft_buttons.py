@@ -82,23 +82,55 @@ class TestDraftButtons(TransactionCase):
         self.assertIn('action_reset_to_draft', visible_buttons(request, self.requester))
 
     def test_purchase_request_draft(self):
-        """A request made for Material Requests is approved by the Procurement
-        Manager from Draft (it has no Confirm step); one entered by hand is
-        confirmed first."""
+        """Every Purchase Request, from Material Requests or entered directly,
+        follows the same steps: Draft -> Confirm -> Procurement Manager."""
+        from odoo.exceptions import ValidationError
+        confirmer = self.env['res.users'].create({
+            'name': 'Draft Confirmer', 'login': 'draft_confirmer', 'all_nodes': True,
+            'groups_id': [(6, 0, [self.env.ref('base.group_user').id,
+                                  self.env.ref('purchase.group_purchase_user').id,
+                                  self.env.ref('bn_purchase_customization.purchase_request_confirm_group').id])]})
         request = self._request()
         # an approved request short of its product
         self.env.cr.execute("UPDATE material_request SET state = 'pending', has_shortage = TRUE WHERE id = %s",
                             (request.id,))
         request.invalidate_recordset(['state', 'has_shortage'])
-        requisition = self.env['purchase.requisition'].create({
+        from_mr = self.env['purchase.requisition'].create({
             'material_request_ids': [(6, 0, request.ids)],
             'line_ids': [(0, 0, {'product_id': self.product.id, 'product_qty': 1})]})
-        self.assertIn('action_procurement_approve', visible_buttons(requisition, self.purchaser))
         by_hand = self.env['purchase.requisition'].create({
             'line_ids': [(0, 0, {'product_id': self.product.id, 'product_qty': 1})]})
-        self.assertNotIn('action_procurement_approve', visible_buttons(by_hand, self.purchaser))
-        by_hand.state = 'confirm'
-        self.assertIn('action_procurement_approve', visible_buttons(by_hand, self.purchaser))
+        for requisition in (from_mr, by_hand):
+            self.assertFalse(requisition.is_blanket_order)
+            self.assertIn('action_confirm', visible_buttons(requisition, confirmer))
+            manager_buttons = visible_buttons(requisition, self.purchaser)
+            self.assertNotIn('action_procurement_approve', manager_buttons)
+            self.assertNotIn('action_open_defer_wizard', manager_buttons)
+            with self.assertRaises(ValidationError):
+                requisition.with_user(self.purchaser).action_procurement_approve()  # not confirmed
+            requisition.with_user(confirmer).action_confirm()
+            self.assertEqual(requisition.state, 'confirm')
+            self.assertTrue({'action_procurement_approve', 'action_open_defer_wizard'}
+                            <= visible_buttons(requisition, self.purchaser))
+            requisition.with_user(self.purchaser).action_procurement_approve()
+            self.assertEqual(requisition.state, 'procurement_approval')
+
+    def test_blanket_order_keeps_odoo_flow(self):
+        """A Blanket Order follows Odoo's own flow: no Procurement Manager step."""
+        from odoo.exceptions import ValidationError
+        blanket_type = self.env['purchase.requisition.type'].search([('is_blanket_order', '=', True)], limit=1)
+        vendor = self.env['res.partner'].create({'name': 'Blanket Vendor'})
+        blanket = self.env['purchase.requisition'].create({
+            'type_id': blanket_type.id, 'vendor_id': vendor.id,
+            'line_ids': [(0, 0, {'product_id': self.product.id, 'product_qty': 1, 'price_unit': 5})]})
+        self.assertTrue(blanket.is_blanket_order)
+        buttons = visible_buttons(blanket, self.purchaser)
+        self.assertNotIn('action_procurement_approve', buttons)
+        self.assertNotIn('action_open_defer_wizard', buttons)
+        blanket.with_user(self.purchaser).action_confirm()
+        self.assertEqual(blanket.state, 'ongoing')
+        with self.assertRaises(ValidationError):
+            blanket.with_user(self.purchaser).action_procurement_approve()
 
     def test_rfq_entered_by_hand(self):
         """An RFQ with no Purchase Request and no assigned approver: a CXO sees
