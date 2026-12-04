@@ -7,7 +7,7 @@
             <field name="model">microfinance</field>
             <field name="inherit_id" ref="bn_microfinance.microfinance_view_form"/>
             <field name="arch" type="xml">
-                <xpath expr="//field[@name='product_line_ids']/tree/field[@name='combo_id']" position="after">
+                <xpath expr="//field[@name='product_line_ids']/tree/field[@name='advance_donation_amount']" position="after">
                     <field name="advance_donation_line_id" column_invisible="1"/>
                     <button name="action_select_advance_donation" string="Advance Donation" type="object" icon="fa-heart"
                             invisible="advance_donation_id or state not in ('draft', 'hod_approve', 'mem_approve')"

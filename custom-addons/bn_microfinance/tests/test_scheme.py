@@ -60,18 +60,16 @@ class TestMicrofinanceScheme(TransactionCase):
         return loan
 
     # --- the scheme form ("Missing token") -------------------------------------
-    def test_combo_list_shows_a_summary_not_the_lines(self):
-        """The combos' lines are edited in the combo form only: the same one2many as
-        tags in the list as well broke the scheme line dialog ("Missing token")."""
-        combo = self.env['microfinance.combo'].create({
-            'name': 'Kit', 'microfinance_scheme_line_id': self.line.id,
-            'line_ids': [(0, 0, {'product_id': self.product.id, 'quantity': 2})]})
-        self.assertEqual(combo.product_summary, '2 × Scheme Cash T')
+    def test_scheme_form_has_no_combos_and_no_typos(self):
+        """The scheme line dialog shows its products only (combos are gone), and
+        every field option is spelled `options` ("Missing token")."""
         arch = etree.fromstring(self.env['microfinance.scheme'].get_views([(False, 'form')])['views']['form']['arch'])
-        combos = arch.xpath("//field[@name='combo_ids']")[0]
-        self.assertFalse(combos.xpath("./tree//field[@name='line_ids']"), 'combo lines only in the combo form')
-        self.assertTrue(combos.xpath("./form//field[@name='line_ids']"))
+        self.assertFalse(arch.xpath("//field[@name='combo_ids']"))
+        self.assertTrue(arch.xpath("//field[@name='microfinance_scheme_line_ids']//field[@name='loan_product_line_ids']"))
         self.assertFalse(arch.xpath("//field[@option]"), 'options, not option')
+        app = etree.fromstring(self.env['microfinance'].get_views([(False, 'form')])['views']['form']['arch'])
+        self.assertFalse(app.xpath("//field[@name='combo_id']"))
+        self.assertTrue(app.xpath("//field[@name='product_line_ids']//field[@name='advance_donation_amount']"))
 
     # --- Recovery Config ---------------------------------------------------------
     def test_recovery_days_from_the_scheme(self):
@@ -95,6 +93,9 @@ class TestMicrofinanceScheme(TransactionCase):
     # --- the approved plan does not move -----------------------------------------
     def test_approved_loan_keeps_its_amounts(self):
         draft = self._loan()
+        at_member = self._loan()
+        at_member.action_move_to_hod()
+        at_member.with_user(self.hod).action_move_to_member()
         loan = self._approved()
         before = (loan.product_amount, loan.security_deposit, loan.total_amount, loan.installment_amount,
                   loan.installment_period)
@@ -106,6 +107,9 @@ class TestMicrofinanceScheme(TransactionCase):
         self.assertEqual((loan.product_amount, loan.security_deposit, loan.total_amount, loan.installment_amount,
                           loan.installment_period), before, 'approved: kept as approved')
         self.assertEqual((draft.product_amount, draft.security_deposit), (90000, 9000), 'draft: follows the scheme')
+        # in Member Approval the advance donations can still change: the amounts still follow
+        self.assertEqual((at_member.product_amount, at_member.security_deposit, at_member.total_amount,
+                          at_member.installment_amount), (90000, 9000, 81000, 6750), 'member approval: follows')
 
     # --- an application needs an installment plan ------------------------------
     def test_no_installment_plan_refused(self):

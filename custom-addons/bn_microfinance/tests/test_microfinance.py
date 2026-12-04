@@ -325,7 +325,7 @@ class TestMicrofinance(TransactionCase):
         loan._mf_security_deposit_paid()
 
     # ------------------------------------------------------------------
-    # Several products on one application (2 solar plates + a battery), combos
+    # Several products on one application (2 solar plates + a battery)
     # ------------------------------------------------------------------
     def _solar_setup(self):
         Product = self.env['product.product']
@@ -369,26 +369,19 @@ class TestMicrofinance(TransactionCase):
             with self.env.cr.savepoint():
                 loan.product_line_ids[0].quantity = 0
 
-    def test_combo_fills_products_and_price_is_sum(self):
+    def test_products_are_given_on_the_application_no_combos(self):
+        """Products are given line by line on the application; combos are gone."""
+        self.assertNotIn('microfinance.combo', self.env)
+        self.assertNotIn('microfinance.combo.line', self.env)
+        self.assertNotIn('combo_id', self.env['microfinance']._fields)
+        self.assertNotIn('combo_id', self.env['microfinance.product.line']._fields)
+        self.assertNotIn('combo_ids', self.env['microfinance.scheme.line']._fields)
         line, plate, battery = self._solar_setup()
-        combo = self.env['microfinance.combo'].create({
-            'name': 'Solar Kit T', 'microfinance_scheme_line_id': line.id,
-            'line_ids': [(0, 0, {'product_id': plate.id, 'quantity': 2}), (0, 0, {'product_id': battery.id})]})
-        self.assertEqual(combo.total_amount, 100000)
         loan = self.env['microfinance'].with_user(self.user).create({
             'donee_id': self.donee.id, 'microfinance_scheme_id': self.scheme.id,
-            'microfinance_scheme_line_id': line.id, 'combo_id': combo.id})
-        self.assertEqual(sorted(loan.product_line_ids.mapped(lambda l: (l.product_id.name, l.quantity))),
-                         [('Battery T', 1.0), ('Solar Plate T', 2.0)])
-        self.assertEqual(loan.product_amount, combo.total_amount)
-        # the combo can be varied on the application: 3 plates
-        loan.product_line_ids.filtered(lambda l: l.product_id == plate).quantity = 3
-        self.assertEqual(loan.product_amount, 130000)
-        # a combo's products must be set up on its scheme line (SD, installment)
-        with self.assertRaises(ValidationError):
-            self.env['microfinance.combo'].create({
-                'name': 'Bad T', 'microfinance_scheme_line_id': line.id,
-                'line_ids': [(0, 0, {'product_id': self.bike.id})]})
+            'microfinance_scheme_line_id': line.id})
+        with self.assertRaisesRegex(ValidationError, 'please add the products given'):
+            loan.action_move_to_hod()
 
     def test_products_editable_by_officer_then_hod_only(self):
         line, plate, battery = self._solar_setup()

@@ -19,8 +19,6 @@ class MicrofinanceSchemeLine(models.Model):
     asset_type = fields.Selection(selection=assest_selection, string='Asset Type', default='cash')
 
     loan_product_line_ids = fields.One2many('loan.product.line', 'microfinance_scheme_line_id', string='Product')
-    # products given together (Solar Kit ...): fill an application's products
-    combo_ids = fields.One2many('microfinance.combo', 'microfinance_scheme_line_id', string='Combos')
 
     @api.ondelete(at_uninstall=False)
     def _unlink_unless_used(self):

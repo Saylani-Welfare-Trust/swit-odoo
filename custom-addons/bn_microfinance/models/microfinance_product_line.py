@@ -5,6 +5,8 @@ from odoo.exceptions import UserError, ValidationError
 # by the HOD during approval; after that they are locked
 EDITABLE_STATES = {'draft': 'bn_microfinance.microfinance_user_group',
                    'hod_approve': 'bn_microfinance.microfinance_hod_group'}
+# the line's price, SD and installment follow the scheme until the loan is approved
+AMOUNT_STATES = ('draft', 'hod_approve', 'mem_approve')
 
 
 class MicrofinanceProductLine(models.Model):
@@ -24,8 +26,6 @@ class MicrofinanceProductLine(models.Model):
                                  domain="[('is_microfinance', '=', True), ('id', 'in', parent.product_domain)]")
     quantity = fields.Float('Quantity', default=1.0, required=True, digits='Product Unit of Measure')
     uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
-    combo_id = fields.Many2one('microfinance.combo', string='Combo', readonly=True,
-                               help="The combo this line was filled from (it can be changed afterwards).")
     loan_product_line_id = fields.Many2one(
         'loan.product.line', string='Scheme Setup', compute='_compute_amounts', store=True,
         help="The product's setup on the application's scheme: its Security Deposit, installment and "
@@ -51,7 +51,7 @@ class MicrofinanceProductLine(models.Model):
     def _compute_amounts(self):
         for line in self:
             if line._amounts_locked():
-                # approved past the HOD: a later change of the scheme setup or of the
+                # approved: a later change of the scheme setup or of the
                 # product's price does not change the loan (its installments are set)
                 for name in ('loan_product_line_id', 'price_unit', 'subtotal', 'sd_amount', 'inst_amount'):
                     line[name] = line[name]
@@ -64,11 +64,10 @@ class MicrofinanceProductLine(models.Model):
             line.inst_amount = setup.inst_amount * line.quantity
 
     def _amounts_locked(self):
-        """Whether the line's amounts are kept as they are: its application is past
-        the states its products are changed in."""
+        """Whether the line's amounts are kept as they are: its application is approved."""
         self.ensure_one()
         return bool(self._origin.id) and bool(self.microfinance_id.state) \
-            and self.microfinance_id.state not in EDITABLE_STATES
+            and self.microfinance_id.state not in AMOUNT_STATES
 
     def _scheme_setup(self):
         self.ensure_one()
@@ -147,66 +146,3 @@ class MicrofinanceProductLine(models.Model):
                 raise ValidationError(_('%(product)s is already on %(loan)s: change the quantity of its line instead.') % {
                     'product': line.product_id.display_name, 'loan': line.microfinance_id.display_name})
 
-
-class MicrofinanceCombo(models.Model):
-    """A set of products given together under a scheme (e.g. Solar Kit: 2 plates,
-    1 battery, 1 inverter). Choosing it on an application fills its product
-    lines, which can then be varied; its price is always the sum of its items."""
-    _name = 'microfinance.combo'
-    _description = 'Microfinance Combo'
-    _order = 'name'
-
-    name = fields.Char('Combo', required=True)
-    active = fields.Boolean(default=True)
-    microfinance_scheme_line_id = fields.Many2one('microfinance.scheme.line', string='Scheme Line', required=True,
-                                                  ondelete='cascade', index=True)
-    line_ids = fields.One2many('microfinance.combo.line', 'combo_id', string='Products', copy=True)
-    currency_id = fields.Many2one('res.currency', default=lambda self: self.env.company.currency_id)
-    total_amount = fields.Monetary('Price (sum of its items)', compute='_compute_total_amount')
-    # shown in the list of combos: the lines themselves are edited in the combo's form
-    # (the same one2many as tags in the list and as a list in the form breaks the
-    # scheme line dialog: "Missing token")
-    product_summary = fields.Char('Products', compute='_compute_product_summary')
-
-    @api.depends('line_ids.product_id', 'line_ids.quantity')
-    def _compute_product_summary(self):
-        for combo in self:
-            combo.product_summary = ', '.join('%g × %s' % (line.quantity, line.product_id.display_name)
-                                              for line in combo.line_ids if line.product_id)
-
-    @api.depends('line_ids.product_id.lst_price', 'line_ids.quantity')
-    def _compute_total_amount(self):
-        for combo in self:
-            combo.total_amount = sum(line.product_id.lst_price * line.quantity for line in combo.line_ids)
-
-    @api.constrains('line_ids', 'microfinance_scheme_line_id')
-    def _check_products_in_scheme(self):
-        for combo in self:
-            setup = combo.microfinance_scheme_line_id.loan_product_line_ids.mapped('product_id')
-            missing = combo.line_ids.mapped('product_id') - setup
-            if missing:
-                raise ValidationError(_('%(combo)s: %(products)s are not set up on %(line)s (Security Deposit, '
-                                        'installment). Add them to its products first.') % {
-                    'combo': combo.name, 'products': ', '.join(missing.mapped('display_name')),
-                    'line': combo.microfinance_scheme_line_id.display_name})
-
-    def _line_vals(self):
-        self.ensure_one()
-        return [(0, 0, {'product_id': line.product_id.id, 'quantity': line.quantity, 'combo_id': self.id,
-                        'sequence': line.sequence}) for line in self.line_ids]
-
-
-class MicrofinanceComboLine(models.Model):
-    _name = 'microfinance.combo.line'
-    _description = 'Microfinance Combo Product'
-    _order = 'combo_id, sequence, id'
-
-    combo_id = fields.Many2one('microfinance.combo', required=True, ondelete='cascade', index=True)
-    sequence = fields.Integer(default=10)
-    product_id = fields.Many2one('product.product', string='Product', required=True,
-                                 domain=[('is_microfinance', '=', True)])
-    quantity = fields.Float('Quantity', default=1.0, required=True, digits='Product Unit of Measure')
-
-    _sql_constraints = [
-        ('quantity_positive', 'CHECK(quantity > 0)', 'The quantity of a product must be more than zero.'),
-    ]
