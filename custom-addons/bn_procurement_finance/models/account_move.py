@@ -86,6 +86,9 @@ class AccountMove(models.Model):
             raise UserError(_('%s is cancelled: it cannot be confirmed.') % self.display_name)
         if self.finance_confirmed:
             raise UserError(_('%s is already confirmed by Finance.') % self.display_name)
+        if not self._waiting_for_finance():
+            raise UserError(_('%s is posted and is not the bill of a Purchase Order: Finance has '
+                              'nothing to confirm.') % self.display_name)
 
         now = fields.Datetime.now()
         self.write({
@@ -107,6 +110,39 @@ class AccountMove(models.Model):
         if self.state == 'draft':
             self.action_post()
         return True
+
+    def _waiting_for_finance(self):
+        """The bill shows a Finance button: a draft vendor bill (Finance Confirm
+        & Post), or a Purchase Order bill posted without Finance (Finance
+        Confirm), as in the form's buttons."""
+        self.ensure_one()
+        if self.move_type != 'in_invoice' or self.finance_confirmed:
+            return False
+        return self.state == 'draft' or (self.state == 'posted' and self.po_bill)
+
+    def action_finance_confirm_and_post_selected(self):
+        """Finance Confirm & Post on the vendor bills selected in the list: each
+        is confirmed and posted as from its form. Bills already confirmed,
+        cancelled or not vendor bills are left as they are; if one bill
+        cannot be posted, none is (the message names it)."""
+        if not self.env.su and not self.env.user.has_group('bn_procurement_finance.group_finance'):
+            raise ValidationError(_('Only Finance users can confirm vendor bills.'))
+        bills = self.filtered(lambda m: m._waiting_for_finance())
+        if not bills:
+            raise UserError(_('None of the selected bills is waiting for Finance: they are already '
+                              'confirmed, posted without a Purchase Order, cancelled or not vendor bills.'))
+        for bill in bills:
+            try:
+                bill.action_finance_confirm_and_post()
+            except (UserError, ValidationError) as error:
+                raise UserError(_('%(bill)s: %(error)s\nNo bill was confirmed.',
+                                  bill=bill.display_name, error=error.args[0])) from error
+        message = _('%s bill(s) confirmed by Finance and posted, forwarded to Treasury.', len(bills))
+        skipped = len(self) - len(bills)
+        if skipped:
+            message += ' ' + _('%s selected bill(s) left as they are (not waiting for Finance).', skipped)
+        return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+            'type': 'success', 'message': message, 'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'}}}
 
     def action_bulk_set_date_reference(self):
         """Open the wizard to set the bill date and vendor reference on all
@@ -167,8 +203,10 @@ class AccountMove(models.Model):
         unconfirmed = self.filtered(lambda m: m._is_purchase_order_bill() and not m.finance_confirmed)
         if unconfirmed:
             raise UserError(_(
-                '%s is the bill of a Purchase Order: Finance posts it with "Finance Confirm & Post", '
-                'after matching it with the vendor invoice.') % ', '.join(unconfirmed.mapped('display_name')))
+                '%s: the bill of a Purchase Order is posted by Finance with "Finance Confirm & Post", '
+                'after matching it with the vendor invoice (from the bill, or for several bills: select '
+                'them in the Bills list and click "Finance Confirm & Post"). Nothing was posted.')
+                % ', '.join(unconfirmed.mapped('display_name')))
         posted = super()._post(soft)
         posted.filtered(lambda move: move.move_type == 'in_invoice')._apply_po_advance_payments()
         return posted
