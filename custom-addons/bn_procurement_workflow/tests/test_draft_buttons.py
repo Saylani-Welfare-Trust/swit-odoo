@@ -85,11 +85,12 @@ class TestDraftButtons(TransactionCase):
         """Every Purchase Request, from Material Requests or entered directly,
         follows the same steps: Draft -> Confirm -> Procurement Manager."""
         from odoo.exceptions import ValidationError
+        # a plain Purchase User, who makes the request, confirms it
         confirmer = self.env['res.users'].create({
             'name': 'Draft Confirmer', 'login': 'draft_confirmer', 'all_nodes': True,
             'groups_id': [(6, 0, [self.env.ref('base.group_user').id,
-                                  self.env.ref('purchase.group_purchase_user').id,
-                                  self.env.ref('bn_purchase_customization.purchase_request_confirm_group').id])]})
+                                  self.env.ref('purchase.group_purchase_user').id])]})
+        self.assertTrue(confirmer.has_group('bn_purchase_customization.purchase_request_confirm_group'))
         request = self._request()
         # an approved request short of its product
         self.env.cr.execute("UPDATE material_request SET state = 'pending', has_shortage = TRUE WHERE id = %s",
@@ -104,6 +105,7 @@ class TestDraftButtons(TransactionCase):
             self.assertFalse(requisition.is_blanket_order)
             self.assertIn('action_confirm', visible_buttons(requisition, confirmer))
             manager_buttons = visible_buttons(requisition, self.purchaser)
+            self.assertIn('action_confirm', manager_buttons)
             self.assertNotIn('action_procurement_approve', manager_buttons)
             self.assertNotIn('action_open_defer_wizard', manager_buttons)
             with self.assertRaises(ValidationError):
