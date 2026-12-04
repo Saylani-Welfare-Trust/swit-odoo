@@ -152,7 +152,8 @@
                                     <field name="collection_point" optional="hide" readonly="is_collection_point_readonly"/>
                                     <field name="analytic_account_id" optional="hide" context="{'branch_scope': True}" options="{'no_create': True, 'no_edit': True, 'no_open': True}" domain="analytic_account_domain" invisible="collection_point == 'bank'" />
                                     <field name="collection_date" />
-                                    <field name="marriage_date" optional="hide" invisible="disbursement_category_id.name != 'Marriage / Wedding'" />
+                                    <field name="is_wedding_category" column_invisible="1" />
+                                    <field name="marriage_date" optional="show" invisible="not is_wedding_category" required="is_wedding_category" />
                                     <field name="is_cash_category" column_invisible="1" />
                                     <field name="quantity" readonly="is_cash_category" force_save="1" />
                                     <field name="amount" readonly="1" optional="hide" />

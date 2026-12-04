@@ -917,23 +917,40 @@ class Welfare(models.Model):
         return result
 
     def _portal_disbursement_info(self):
-        """Form number, collection date, products and their total for the portal (cancelled lines left out)"""
+        """Form number, collection date, marriage date, products and their total for the portal
+        (cancelled lines left out)"""
         lines = self.welfare_line_ids.filtered(lambda l: l.state != 'cancel')
         dates = [d for d in lines.mapped('collection_date') if d]
+        # In Kind / Monetary Support Wedding lines only
+        marriage_dates = [d for d in lines.filtered('is_wedding_category').mapped('marriage_date') if d]
         return {
             "formNumber": self.name,
             # lines can have their own date: the first one here, each line's below
             "collectionDate": str(min(dates)) if dates else None,
+            "marriageDate": str(min(marriage_dates)) if marriage_dates else None,
             "totalAmount": sum(lines.mapped('total_amount')),
             "products": [{
                 "productId": line.product_id.id,
                 "productName": line.product_id.display_name,
+                "disbursementCategory": line.disbursement_category_id.name or None,
                 "quantity": line.quantity,
                 "amount": line.amount,
                 "totalAmount": line.total_amount,
                 "collectionDate": str(line.collection_date) if line.collection_date else None,
+                "marriageDate": str(line.marriage_date)
+                                if line.is_wedding_category and line.marriage_date else None,
             } for line in lines],
         }
+
+    def _lines_without_marriage_date(self):
+        """Wedding Disbursement Items without their Marriage Date (lines saved before it was required),
+        as the user sees them: 'line 2 (Monetary Support Wedding)'"""
+        self.ensure_one()
+        return [
+            f"line {number} ({line.disbursement_category_id.name})"
+            for number, line in enumerate(self.welfare_line_ids, start=1)
+            if line.state != 'cancel' and line.is_wedding_category and not line.marriage_date
+        ]
 
     def _lines_without_product(self):
         """Disbursement Items sent to the portal that have no product, as the user sees them: 'line 2 (Ration)'"""
@@ -1156,6 +1173,12 @@ class Welfare(models.Model):
             no_product = rec._lines_without_product()
             if no_product:
                 error_msgs.append(f"[{rec.display_name}] Select a Product in Disbursement Items: {', '.join(no_product)}.")
+                continue
+            # the inquiry officer sees the Marriage Date on the portal
+            no_marriage_date = rec._lines_without_marriage_date()
+            if no_marriage_date:
+                error_msgs.append(f"[{rec.display_name}] Enter the Marriage Date in Disbursement Items: "
+                                  f"{', '.join(no_marriage_date)}.")
                 continue
             try:
                 rec.write({
@@ -1526,6 +1549,10 @@ class Welfare(models.Model):
             no_product = rec._lines_without_product()
             if no_product:
                 raise ValidationError(_('Select a Product in Disbursement Items: %s.') % ', '.join(no_product))
+            no_marriage_date = rec._lines_without_marriage_date()
+            if no_marriage_date:
+                raise ValidationError(_('Enter the Marriage Date in Disbursement Items: %s.')
+                                      % ', '.join(no_marriage_date))
         self.write({'state': 'completed'})
 
     def action_disburse(self):
