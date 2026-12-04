@@ -345,9 +345,21 @@ class PurchaseRequisitionLineLock(models.Model):
         'purchase.requisition.line', string='Purchase Request Line',
         required=True, ondelete='cascade', index=True)
     requisition_id = fields.Many2one(related='requisition_line_id.requisition_id', string='Purchase Request')
-    quantity = fields.Float(string='Quantity', required=True)
+    quantity = fields.Float(string='Quantity', required=True,
+                            help='What the batch holds of the line now: the largest quantity still on one of its '
+                                 'RFQs that is not cancelled (they quote for the same quantity).')
+    requested_qty = fields.Float(
+        string='Quantity Sent Out',
+        help='What the batch took when its RFQs were created: the most it can hold again '
+             'if an RFQ\'s quantity is lowered and raised back.')
     order_ids = fields.Many2many(
         'purchase.order', 'purchase_requisition_line_lock_order_rel', 'lock_id', 'order_id', string='RFQs')
     released = fields.Boolean(
         string='Released', default=False,
         help='Every RFQ of the batch is cancelled: the quantity is back on the Purchase Request line.')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            vals.setdefault('requested_qty', vals.get('quantity', 0.0))
+        return super().create(vals_list)

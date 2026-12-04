@@ -1,8 +1,10 @@
 from collections import defaultdict
 
+from markupsafe import Markup
+
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError
-from odoo.tools import float_compare
+from odoo.tools import float_compare, float_is_zero
 
 
 class PurchaseOrder(models.Model):
@@ -88,6 +90,65 @@ class PurchaseOrder(models.Model):
         for requisition, lines in items.items():
             requisition._post_released_quantities(lines, reason)
 
+    def _sync_requisition_locks(self):
+        """The quantity a Purchase Request line keeps on a batch of RFQs follows
+        the RFQs: lowered on them (10 sent out, 1 kept on each vendor's RFQ),
+        the rest goes back to the request for a new RFQ; raised again, it is
+        taken back, up to what the batch took and what the request still has.
+        The batch holds the largest quantity left on one of its RFQs that is
+        not cancelled: its vendors quote for the same quantity."""
+        # sudo: the request is kept in step whoever edits the RFQ
+        Lock = self.env['purchase.requisition.line.lock'].sudo()
+        orders = Lock.search([('order_ids', 'in', self.ids), ('released', '=', False)]).order_ids
+        if not orders:
+            return
+        locks = Lock.search([('order_ids', 'in', orders.ids), ('released', '=', False)])
+        # what each RFQ gives each batch: its quantity of the product, shared
+        # out over the batches on it (consolidated RFQs), oldest first
+        held = defaultdict(float)
+        for order in orders.filtered(lambda o: o.state != 'cancel'):
+            order_locks = locks.filtered(lambda lock: order in lock.order_ids)
+            for product in order_locks.requisition_line_id.product_id:
+                uom = product.uom_id
+                left = sum(line.product_uom._compute_quantity(line.product_qty, uom)
+                           for line in order.order_line.filtered(lambda l: l.product_id == product))
+                for lock in order_locks.filtered(
+                        lambda lock: lock.requisition_line_id.product_id == product).sorted('id'):
+                    line_uom = lock.requisition_line_id.product_uom_id or uom
+                    take = min(line_uom._compute_quantity(lock.requested_qty, uom), max(left, 0.0))
+                    left -= take
+                    held[lock.id, order.id] = uom._compute_quantity(take, line_uom)
+        changes = defaultdict(list)
+        for lock in locks:
+            live = lock.order_ids.filtered(lambda o: o.state != 'cancel')
+            if not live:
+                continue  # every RFQ cancelled: given back by _release_requisition_quantities
+            line = lock.requisition_line_id
+            rounding = (line.product_uom_id or line.product_id.uom_id).rounding or 0.01
+            quantity = min(max(held[lock.id, order.id] for order in live), lock.requested_qty)
+            delta = quantity - lock.quantity
+            if float_is_zero(delta, precision_rounding=rounding):
+                continue
+            if delta < 0:
+                line._unlock_quantity(-delta)
+            else:
+                if float_compare(delta, line.remaining_qty, precision_rounding=rounding) > 0:
+                    raise ValidationError(_(
+                        '%(product)s of Purchase Request %(request)s cannot be raised to %(quantity)s on '
+                        'this RFQ: only %(remaining)s is left on the request (the rest is on other RFQs).') % {
+                            'product': line.product_id.display_name, 'request': line.requisition_id.name,
+                            'quantity': quantity, 'remaining': line.remaining_qty})
+                line._lock_quantity(delta)
+            lock.quantity = quantity
+            changes[line.requisition_id].append((line, quantity, lock))
+        for requisition, items in changes.items():
+            requisition.message_post(body=Markup('%s<ul>%s</ul>') % (
+                _('Quantities on RFQs changed - what the request keeps on them, and what is left to order:'),
+                Markup().join(Markup('<li>%s: %s %s on %s, %s left</li>') % (
+                    line.product_id.display_name, quantity, line.product_uom_id.name or '',
+                    ', '.join(lock.order_ids.mapped('name')), line.remaining_qty)
+                    for line, quantity, lock in items)))
+
     def _retake_requisition_quantities(self):
         """A cancelled RFQ set back to draft takes back the quantity its batch
         had given back - refused if it has gone out on another RFQ since."""
@@ -117,3 +178,24 @@ class PurchaseOrderLine(models.Model):
     def _line_log_ignored(self, field_name):
         # Odoo itself already logs a quantity change on a confirmed Purchase Order.
         return field_name == 'product_qty' and self.order_id.state == 'purchase'
+
+    # the Purchase Request keeps on RFQs what they really hold (_sync_requisition_locks)
+    _LOCK_FIELDS = {'product_id', 'product_qty', 'product_uom'}
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        lines = super().create(vals_list)
+        lines.order_id._sync_requisition_locks()
+        return lines
+
+    def write(self, vals):
+        result = super().write(vals)
+        if self._LOCK_FIELDS & set(vals):
+            self.order_id._sync_requisition_locks()
+        return result
+
+    def unlink(self):
+        orders = self.order_id
+        result = super().unlink()
+        orders.exists()._sync_requisition_locks()
+        return result
