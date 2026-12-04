@@ -18,6 +18,16 @@
                             <field name="send_sms"/>
                         </setting>
                     </block>
+                    <block title="Receipt Messages" name="bn_receipt_messages" invisible="not send_sms and not send_whatsapp">
+                        <setting id="bn_pos_receipt_sms" company_dependent="1" string="POS Receipt Message"
+                                 help="SMS to the donor of a POS donation (the receipt link is added at the end). Placeholders: {donor} {amount} {reference} (DN #) {date} {company}">
+                            <field name="pos_receipt_sms" class="w-100" placeholder="Thank you for your donation of {amount} ..."/>
+                        </setting>
+                        <setting id="bn_donation_receipt_sms" company_dependent="1" string="Donation Receipt Message"
+                                 help="Direct Deposit, Donation in Kind and imported / online donations. Placeholders: {donor} {amount} {reference} {items} {details} (amount / items / transaction lines of the donation) {date} {company}">
+                            <field name="donation_receipt_sms" class="w-100" placeholder="Dear {donor}, ..."/>
+                        </setting>
+                    </block>
                     <block title="WhatsApp Gateway" name="bn_whatsapp_gateway" invisible="not send_whatsapp">
                         <setting string="Connection" help="Empty URL, template or namespace: the built-in defaults are used.">
                             <div class="content-group">
