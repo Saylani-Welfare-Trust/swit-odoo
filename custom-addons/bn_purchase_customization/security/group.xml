@@ -24,4 +24,10 @@
         <field name="implied_ids" eval="[(5, 0, 0)]"/>
     </record>
 
+    <!-- Whoever makes a Purchase Request confirms it (Draft -> Confirm): the
+         group was given to no role, so no purchaser had a button out of Draft. -->
+    <record id="purchase.group_purchase_user" model="res.groups">
+        <field name="implied_ids" eval="[(4, ref('bn_purchase_customization.purchase_request_confirm_group'))]"/>
+    </record>
+
 </odoo>
