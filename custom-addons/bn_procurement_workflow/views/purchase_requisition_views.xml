@@ -183,7 +183,7 @@
             <xpath expr="//header/button[@name='action_confirm']" position="attributes">
                 <attribute name="invisible">is_blanket_order or state != 'draft'</attribute>
             </xpath>
-            <xpath expr="//header/button[2]" position="attributes">
+            <xpath expr="//header/button[@type='action' and @class='btn-primary']" position="attributes">
                 <attribute name="invisible">not is_blanket_order or state not in ('in_progress', 'ongoing')</attribute>
             </xpath>
             <xpath expr="//header/button[@name='action_done']" position="attributes">
