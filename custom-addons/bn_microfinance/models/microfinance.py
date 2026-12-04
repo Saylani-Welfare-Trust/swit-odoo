@@ -187,8 +187,8 @@ class Microfinance(models.Model):
     # not stored: it changes with today's date
     can_send_to_recovery = fields.Boolean(
         'Can Send for Recovery', compute='_compute_can_send_to_recovery',
-        help='Whether an installment is still not paid more than %s days after its due date.'
-             % RECOVERY_OVERDUE_DAYS)
+        help="Whether an installment is still not paid more than the scheme's recovery days (Recovery Config) "
+             "after its due date.")
 
     microfinance_line_ids = fields.One2many('microfinance.line', 'microfinance_id', string="Microfinance Lines")
     microfinance_recovery_line_ids = fields.One2many('microfinance.recovery.line', 'microfinance_id', string="Microfinance Recovery Lines")
@@ -388,6 +388,9 @@ class Microfinance(models.Model):
     @api.depends('product_line_ids.loan_product_line_id', 'product_line_ids.sequence')
     def _compute_no_of_installment_id(self):
         for rec in self:
+            if rec._amounts_locked():
+                rec.no_of_installment_id = rec.no_of_installment_id
+                continue
             # the same number from the options still offered (the products changed),
             # else cleared: it is chosen again
             if rec.no_of_installment_id not in rec.installment_domain:
@@ -410,9 +413,18 @@ class Microfinance(models.Model):
         for rec in self:
             rec.total_amount = rec.product_amount - rec.security_deposit - rec.advance_donation_amount
     
+    def _amounts_locked(self):
+        """Approved past the HOD: the loan's plan is kept as it was approved, whatever
+        later changes to the scheme or to the products' prices."""
+        self.ensure_one()
+        return bool(self._origin.id) and self.state not in (False, 'draft', 'hod_approve')
+
     @api.depends('amount', 'no_of_installment_id', 'total_amount')
     def _set_installment_amount(self):
         for rec in self:
+            if rec._amounts_locked():
+                rec.installment_amount = rec.installment_amount
+                continue
             # the sum of the products' installments; a selected No. of
             # Installments splits the total amount equally
             rec.installment_amount = rec.amount
@@ -422,6 +434,9 @@ class Microfinance(models.Model):
     @api.depends('installment_amount', 'total_amount', 'no_of_installment_id')
     def _set_installment_period(self):
         for rec in self:
+            if rec._amounts_locked():
+                rec.installment_period = rec.installment_period
+                continue
             rec.installment_period = 0
 
             if rec.no_of_installment_id.no_of_installment > 0:
@@ -488,6 +503,10 @@ class Microfinance(models.Model):
     def write(self, vals):
         if 'state' in vals and not self.env.su and not self.env.context.get('mf_state_change'):
             raise UserError(_('The status of a loan can only be changed with its buttons.'))
+        if 'state' in vals:
+            # amounts still to be computed are computed in the state they were changed
+            # in: past the HOD they are kept as approved (_amounts_locked)
+            self.env.flush_all()
         if {'combo_id', 'no_of_installment_id'} & set(vals):
             # varied with the products: by the officer in Draft, the HOD in HOD Approval
             self.env['microfinance.product.line']._check_editable(self)
@@ -542,6 +561,28 @@ class Microfinance(models.Model):
                     'loan': rec.name, 'products': ', '.join(missing.mapped('product_id.display_name')),
                     'line': rec.microfinance_scheme_line_id.display_name})
 
+    def _check_installment_plan(self):
+        """The application is on its scheme and has an installment plan."""
+        for rec in self:
+            if rec.microfinance_scheme_line_id.microfinance_scheme_id != rec.microfinance_scheme_id:
+                raise ValidationError(_('%(loan)s: %(line)s is not an application of scheme %(scheme)s.') % {
+                    'loan': rec.name, 'line': rec.microfinance_scheme_line_id.display_name,
+                    'scheme': rec.microfinance_scheme_id.display_name})
+            setups = rec.product_line_ids.loan_product_line_id
+            if setups.installment_ids and not rec.installment_domain:
+                raise ValidationError(_(
+                    '%(loan)s: its products have no No. of Installments in common on the scheme (%(options)s). '
+                    'Give them a common option, or give the products separately.') % {
+                        'loan': rec.name, 'options': '; '.join('%s: %s' % (
+                            s.product_id.display_name, ', '.join(str(n) for n in s.installment_ids.mapped('no_of_installment')) or '-')
+                            for s in setups)})
+            if rec.installment_domain and not rec.no_of_installment_id:
+                raise ValidationError(_('%s: please select the No. of Installments.') % rec.name)
+            if rec.total_amount > 0 and rec.installment_period <= 0:
+                raise ValidationError(_(
+                    '%s: it has no installment plan. Set the installment amount or the No. of Installments '
+                    'of its products on the scheme.') % rec.name)
+
     def action_move_to_hod(self):
         self._mf_check(_('Move to HOD'), ('draft',), USER)
         for rec in self:
@@ -549,8 +590,6 @@ class Microfinance(models.Model):
             if missing:
                 raise ValidationError(_('%(loan)s: please fill in %(fields)s.') % {'loan': rec.name, 'fields': ', '.join(missing)})
             rec._check_product_lines()
-            if rec.installment_domain and not rec.no_of_installment_id:
-                raise ValidationError(_('%s: please select the No. of Installments.') % rec.name)
             if rec.total_amount <= 0:
                 # the product's price is the loan: with no price (or one below the security
                 # deposit and advance donation) the loan and its installments would be negative
@@ -558,13 +597,21 @@ class Microfinance(models.Model):
                     '%(loan)s: the Total Amount is %(total)s. The price of its products (%(price)s) must be '
                     'more than the Security Deposit and Advance Donations: check the products\' sales prices.') % {
                         'loan': rec.name, 'total': rec.total_amount, 'price': rec.product_amount})
+        self._check_installment_plan()
         self._mf_set_state('hod_approve')
 
     @api.depends_context('tz')
     @api.depends('microfinance_line_ids.due_date', 'microfinance_line_ids.state')
     def _compute_can_send_to_recovery(self):
         for rec in self:
-            rec.can_send_to_recovery = rec._get_overdue_days() > RECOVERY_OVERDUE_DAYS
+            rec.can_send_to_recovery = rec._get_overdue_days() > rec._recovery_days()
+
+    def _recovery_days(self):
+        """The scheme's Recovery Config for the loan's installment type."""
+        self.ensure_one()
+        if not self.microfinance_scheme_id:
+            return RECOVERY_OVERDUE_DAYS
+        return self.microfinance_scheme_id._recovery_days(self.installment_type)
 
     def _get_overdue_days(self):
         """Days the oldest installment not paid yet is past its due date (0 when none is)."""
@@ -586,11 +633,10 @@ class Microfinance(models.Model):
         if not_overdue:
             raise ValidationError(_(
                 'These loans cannot be sent for recovery: none of their installments is unpaid '
-                'more than %(days)s days after its due date.\n\n%(loans)s') % {
-                    'days': RECOVERY_OVERDUE_DAYS,
+                'longer after its due date than its scheme allows (Recovery Config).\n\n%(loans)s') % {
                     'loans': '\n'.join(
-                        _('%(loan)s - %(overdue)s day(s) overdue') % {
-                            'loan': rec.name, 'overdue': rec._get_overdue_days()}
+                        _('%(loan)s - %(overdue)s day(s) overdue, %(days)s allowed') % {
+                            'loan': rec.name, 'overdue': rec._get_overdue_days(), 'days': rec._recovery_days()}
                         for rec in not_overdue)})
 
         for rec in self:
@@ -609,11 +655,10 @@ class Microfinance(models.Model):
         # the HOD may have varied the products: checked again
         self._check_product_lines()
         for rec in self:
-            if rec.installment_domain and not rec.no_of_installment_id:
-                raise ValidationError(_('%s: please select the No. of Installments.') % rec.name)
             if rec.total_amount <= 0:
                 raise ValidationError(_('%(loan)s: the Total Amount is %(total)s: it must be more than zero.') % {
                     'loan': rec.name, 'total': rec.total_amount})
+        self._check_installment_plan()
         self._mf_set_state('mem_approve')
 
     def _mf_check_approver(self, action):
