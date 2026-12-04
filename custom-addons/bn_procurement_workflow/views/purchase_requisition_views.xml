@@ -17,19 +17,18 @@
             </xpath>
 
             <xpath expr="//field[@name='state']" position="attributes">
-                <attribute name="statusbar_visible">draft,procurement_approval,rfq_sent,vendor_selected,cxo_approved,funds_check,in_progress,done</attribute>
+                <attribute name="statusbar_visible">draft,confirm,procurement_approval,rfq_sent,vendor_selected,cxo_approved,funds_check,in_progress,done</attribute>
             </xpath>
 
             <xpath expr="//header" position="inside">
-                <!-- Confirm (a request entered by hand, after its Confirm), and Draft for a
-                     request made for the products of Material Requests: it has no Confirm step
-                     and nothing else moved it on (the server already allowed it) -->
+                <!-- every Purchase Request (from Material Requests or entered directly):
+                     Draft -> Confirm -> Procurement Manager Approval -> ... -->
                 <button string="Procurement Approve" name="action_procurement_approve" type="object"
                         class="oe_highlight"
-                        invisible="is_blanket_order or not (state == 'confirm' or (state == 'draft' and material_request_ids))"
+                        invisible="is_blanket_order or state != 'confirm'"
                         groups="bn_procurement_workflow.group_procurement_manager"/>
                 <button string="Defer" name="action_open_defer_wizard" type="object"
-                        invisible="state not in ('draft', 'confirm')"
+                        invisible="is_blanket_order or state != 'confirm'"
                         groups="bn_procurement_workflow.group_procurement_manager"/>
                 <button string="Resume from Hold" name="action_procurement_resume" type="object"
                         class="oe_highlight" invisible="state != 'deferred'"
@@ -190,7 +189,7 @@
                 <attribute name="invisible">not is_blanket_order or state not in ('open', 'ongoing')</attribute>
             </xpath>
             <xpath expr="//header/button[@name='action_open_defer_wizard']" position="attributes">
-                <attribute name="invisible">is_blanket_order or state not in ('draft', 'confirm')</attribute>
+                <attribute name="invisible">is_blanket_order or state != 'confirm'</attribute>
             </xpath>
             <xpath expr="//field[@name='assigned_employee_ids']" position="attributes">
                 <attribute name="invisible">is_blanket_order</attribute>
