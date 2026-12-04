@@ -75,22 +75,15 @@ class DirectDeposit(models.Model):
     # ---------- CLEAR NOTIFICATION ----------
     def _build_dd_receipt_message(self):
         self.ensure_one()
-        donation_items = ""
-        for line in self.direct_deposit_line_ids:
-            donation_items += f"{line.quantity} x {line.product_id.name} = {line.amount * line.quantity} PKR\n"
-
-        return f"""Dear {self.donor_id.name},
-
-Thank you for your donation!
-
-Reference: {self.name}
-Amount: {self.amount} PKR
-Items:
-{donation_items}
-
-May Allah bless you!
-
-- SWIT"""
+        Notifier = self.env['donor.notifier']
+        currency = self.currency_id
+        items = '\n'.join('%s x %s = %s' % (Notifier._fmt_qty(line.quantity), line.product_id.name or '-',
+                                              Notifier._fmt_amount(line.amount * line.quantity, currency))
+                          for line in self.direct_deposit_line_ids)
+        amount = Notifier._fmt_amount(self.amount, currency)
+        return Notifier._receipt_message(
+            self, 'donation', donor=self.donor_id.name, reference=self.name, amount=amount, items=items,
+            details='Amount: %s' % amount + ('\nItems:\n%s' % items if items else ''))
 
     def _send_clear_notification(self):
         """Donation receipt to the donor when the direct deposit is cleared:

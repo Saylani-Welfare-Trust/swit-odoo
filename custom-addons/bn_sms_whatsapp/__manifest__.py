@@ -1,6 +1,6 @@
 {
     'name': 'SMS & WhatsApp Integration',
-    'version': '17.0.1.2.0',
+    'version': '17.0.1.3.0',
     'author': 'Labeeb Farooq',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',

@@ -89,21 +89,17 @@ class DonationInKind(models.Model):
 
     # ---------- DONATION NOTIFICATION ----------
     def _build_din_receipt_message(self):
-        donation_items = ""
-        for line in self.donation_in_kind_line_ids:
-            donation_items += f"{line.quantity} x {line.product_id.name}\n"
+        items = self._receipt_items('\n')
+        return self.env['donor.notifier']._receipt_message(
+            self, 'donation', donor=self.donor_id[:1].name, reference=', '.join(self.mapped('name')),
+            items=items, details='Items:\n%s' % items if items else '')
 
-        return f"""Dear {self.donor_id[:1].name},
-
-Thank you for your donation!
-
-Reference: {', '.join(self.mapped('name'))}
-Items:
-{donation_items}
-
-May Allah bless you!
-
-- SWIT"""
+    def _receipt_items(self, separator):
+        """2 Kg x Rice, 1 Units x Blanket ..."""
+        Notifier = self.env['donor.notifier']
+        return separator.join('%s %s x %s' % (
+            Notifier._fmt_qty(line.quantity), line.product_uom_id.name or line.product_id.uom_id.name or '',
+            line.product_id.display_name) for line in self.donation_in_kind_line_ids)
 
     def _send_din_notification(self):
         """Donation receipt to the donor when Donation In Kind records are created
@@ -544,11 +540,11 @@ May Allah bless you!
         WhatsApp first, SMS fallback (donor.notifier). A failed message
         never stops the validation."""
         self.ensure_one()
-        items = ', '.join('%s %s x %s' % (line.quantity, line.product_uom_id.name or line.product_id.uom_id.name, line.product_id.display_name)
-                          for line in self.donation_in_kind_line_ids)
-        message = (f"Dear {self.donor_id.name},\n\nThank you for your donation in kind!\n\n"
-                   f"Reference: {self.name}\nItems: {items or '-'}\n\nMay Allah bless you!\n\n- SWIT")
         try:
+            items = self._receipt_items(', ')
+            message = self.env['donor.notifier']._receipt_message(
+                self, 'donation', donor=self.donor_id.name, reference=self.name, items=items,
+                details='Items: %s' % (items or '-'))
             return self.env['donor.notifier']._send(
                 self, self.donor_id,
                 lambda link: message + (f"\n\nReceipt: {link}" if link else ''),

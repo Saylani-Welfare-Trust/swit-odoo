@@ -8,6 +8,8 @@ class ResConfigSettings(models.TransientModel):
 
     send_sms = fields.Boolean(related='company_id.send_sms', readonly=False)
     send_whatsapp = fields.Boolean(related='company_id.send_whatsapp', readonly=False)
+    pos_receipt_sms = fields.Text(related='company_id.pos_receipt_sms', readonly=False)
+    donation_receipt_sms = fields.Text(related='company_id.donation_receipt_sms', readonly=False)
     # gateway connection (were only under Technical > System Parameters)
     bn_sms_url = fields.Char('SMS Gateway URL', config_parameter=PREFIX + 'sms_url')
     bn_sms_api_key = fields.Char('SMS API Key', config_parameter=PREFIX + 'sms_api_key')

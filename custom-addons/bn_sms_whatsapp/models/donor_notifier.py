@@ -129,6 +129,32 @@ class DonorNotifier(models.AbstractModel):
         return self._log(record, 'success', 'sms',
                          _('Donation receipt sent by SMS to %s (no WhatsApp number).', mobile))
 
+    # ---------- receipt message values ----------
+    @api.model
+    def _fmt_amount(self, amount, currency=None):
+        """Rs. 1,000 (no trailing .0); paisa shown only when there are any."""
+        currency = currency or self.env.company.currency_id
+        amount = currency.round(amount or 0.0)
+        text = '{:,.0f}'.format(amount) if float(amount).is_integer() else '{:,.2f}'.format(amount)
+        # always "Rs. 1,000" in a message, whatever side the currency prints its symbol
+        return f"{currency.symbol or currency.name or ''} {text}".strip()
+
+    @api.model
+    def _fmt_qty(self, quantity):
+        """2 instead of 2.0, 1.5 stays 1.5"""
+        quantity = float(quantity or 0.0)
+        return '{:,.0f}'.format(quantity) if quantity.is_integer() else ('%.3f' % quantity).rstrip('0').rstrip('.')
+
+    @api.model
+    def _receipt_message(self, record, kind, **values):
+        """Receipt SMS of ``record`` from the company's template (Settings > SMS & WhatsApp)."""
+        record = record[:1]
+        company = record.company_id if 'company_id' in record._fields and record.company_id else self.env.company
+        if 'date' not in values:
+            date = record['date'] if 'date' in record._fields else False
+            values['date'] = date.strftime('%d-%m-%Y') if hasattr(date, 'strftime') else (date or '')
+        return company._receipt_sms(kind, values)
+
     @api.model
     def _log(self, record, status, channel, message):
         for rec in record:

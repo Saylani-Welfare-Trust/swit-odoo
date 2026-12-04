@@ -31,14 +31,15 @@ class PosOrder(models.Model):
         if order.donor_receipt_state == 'sent':
             return {'status': 'skipped', 'message': 'The donor receipt was already sent'}
 
+        Notifier = self.env['donor.notifier']
+        text = Notifier._receipt_message(
+            order, 'pos',
+            donor=order.partner_id.name,
+            amount=Notifier._fmt_amount(order.amount_total, order.currency_id),
+            reference=order._receipt_dn_number(),
+            date=order.date_order and order._dn_datetime()[:10])
+
         def sms_message(link):
-            text = (
-                f"Thank you for donation of Rs. {order.amount_total}. "
-                f"{order._branch_code()}-"
-                f"{order.date_order.year if order.date_order else ''}-"
-                f"{order.pos_order_seq} to Saylani Welfare Trust. "
-                f"Your generosity will make an immediate difference in the lives of needy families."
-            )
             return text + (f"\n\nReceipt: {link}" if link else '')
 
         result = self.env['donor.notifier']._send(
@@ -50,6 +51,11 @@ class PosOrder(models.Model):
             'donor_receipt_result': result['message'],
         })
         return result
+
+    def _receipt_dn_number(self):
+        """DN # as printed on the receipt; the order reference until it has its number."""
+        self.ensure_one()
+        return self._dn_number() if self.pos_order_seq else (self.name or '')
 
     @api.model
     def _cron_send_missing_donor_receipts(self, limit=50):
