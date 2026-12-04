@@ -27,11 +27,7 @@
         <field name="inherit_id" ref="purchase_requisition.view_purchase_requisition_form"/>
         <field name="arch" type="xml">
             <xpath expr="//header" position="inside">
-                <button string="Confirm" name="action_confirm" type="object" class="oe_highlight" invisible="state != 'draft'" groups="bn_purchase_customization.purchase_request_confirm_group" />
-            </xpath>
-
-            <xpath expr="//button[@name='action_in_progress']" position="attributes">
-                <attribute name="invisible">state != 'confirm'</attribute>
+                <button string="Confirm" name="action_confirm" type="object" class="oe_highlight" invisible="is_blanket_order or state != 'draft'" groups="bn_purchase_customization.purchase_request_confirm_group"/>
             </xpath>
 
             <xpath expr="//field[@name='state']" position="replace">
