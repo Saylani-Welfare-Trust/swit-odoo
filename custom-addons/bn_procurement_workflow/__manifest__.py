@@ -1,6 +1,6 @@
 {
     'name': 'Procurement Workflow',
-    'version': '17.0.1.5.0',
+    'version': '17.0.1.5.1',
     'author': 'BytesNode',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
