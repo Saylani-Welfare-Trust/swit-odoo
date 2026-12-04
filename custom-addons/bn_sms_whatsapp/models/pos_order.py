@@ -46,7 +46,7 @@ class PosOrder(models.Model):
             report_name='bn_pos_order.pos_whatsapp_donation_receipt_template',
             filename=f"Receipt_{order.name.replace('/', '_')}.pdf")
         order.sudo().write({
-            'donor_receipt_state': 'failed' if result['status'] == 'error' else 'sent',
+            'donor_receipt_state': {'error': 'failed', 'skipped': 'skipped'}.get(result['status'], 'sent'),
             'donor_receipt_result': result['message'],
         })
         return result

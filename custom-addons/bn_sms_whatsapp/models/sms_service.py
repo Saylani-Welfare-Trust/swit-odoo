@@ -11,6 +11,8 @@ class SmsService(models.Model):
     _description = 'SMS Service'
 
     def send_sms(self, mobile, message):
+        # Settings > SMS & WhatsApp > Send SMS off: nothing goes out
+        self.env.company._check_messaging('sms')
         # System parameter: the API key is a credential, kept out of the code
         params_model = self.env['ir.config_parameter'].sudo()
         api_key = params_model.get_param('bn_sms_whatsapp.sms_api_key')

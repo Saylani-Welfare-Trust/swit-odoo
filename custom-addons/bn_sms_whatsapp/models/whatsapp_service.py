@@ -34,6 +34,8 @@ class WhatsAppService(models.Model):
         return '92' + mobile
 
     def _post_template(self, payload):
+        # Settings > SMS & WhatsApp > Send WhatsApp off: nothing goes out
+        self.env.company._check_messaging('whatsapp')
         # the API token and sender number are credentials: kept out of the code
         token = self._get_param('whatsapp_token')
         sender = self._get_param('whatsapp_from')

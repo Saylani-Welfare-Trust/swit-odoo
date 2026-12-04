@@ -143,11 +143,31 @@ class SadqaJariya(models.Model):
         return {key: value for key, value in values.items() if value}
 
     def _portal_login_channel(self):
-        """WhatsApp once an approved template is set in the Company settings, SMS until then"""
+        """WhatsApp once an approved template is set in the Company settings, SMS until then;
+        a channel switched off in Settings (SMS & WhatsApp) is not used: None when neither is on"""
         company = self.env.company
-        if company.institution_login_whatsapp_template and company.institution_login_whatsapp_namespace:
+        if company.send_whatsapp and company.institution_login_whatsapp_template \
+                and company.institution_login_whatsapp_namespace:
             return 'WhatsApp'
-        return 'SMS'
+        if company.send_sms:
+            return 'SMS'
+        return None
+
+    def _portal_login_by_hand(self, title, login, password_text):
+        """WhatsApp and SMS are switched off: the officer gives the donee the login
+        (shown to the officer only, not kept on the chatter)"""
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': title,
+                'message': _("WhatsApp and SMS are switched off in Settings: give donee %s this portal login. "
+                             "Email: %s  Password: %s") % (self.donee_id.name, login, password_text),
+                'type': 'warning',
+                'sticky': True,
+                'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            },
+        }
 
     def _portal_login_sms(self, login, password_text):
         lines = [_("Assalam-o-Alaikum %s,") % self.donee_id.name, _("Your Sadqa e Jariya portal login:")]
@@ -160,6 +180,8 @@ class SadqaJariya(models.Model):
         """Send the portal login to the donee, returns the error if it couldn't be sent"""
         self.ensure_one()
         company = self.env.company
+        if not self._portal_login_channel():
+            return _("WhatsApp and SMS are switched off in Settings")
         try:
             if self._portal_login_channel() == 'WhatsApp':
                 self.env['whatsapp.service'].send_text_template(
@@ -224,7 +246,12 @@ class SadqaJariya(models.Model):
         })
         # The application exists on the portal now: a failed message must not undo it
         channel = self._portal_login_channel()
-        error = self._send_portal_login(login, password if new_login else _("Use your existing password"))
+        password_text = password if new_login else _("Use your existing password")
+        if not channel:
+            self.message_post(body=_("📨 Form sent on the portal, login %s given to the donee by hand "
+                                     "(WhatsApp and SMS are switched off).") % login)
+            return self._portal_login_by_hand(_('Send Form'), login, password_text)
+        error = self._send_portal_login(login, password_text)
         if error:
             self.message_post(body=_("⚠️ Form sent on the portal (login %s) but the %s failed: %s. "
                                      "Use Reset Portal Password to send the donee a login.") % (login, channel, error))
@@ -241,6 +268,10 @@ class SadqaJariya(models.Model):
         password = self._generate_portal_password()
         self._portal_call('resetDoneePassword', {'doneeOdooId': donee.id, 'password': password})
         channel = self._portal_login_channel()
+        if not channel:
+            self.message_post(body=_("🔑 Portal password reset, login %s given to the donee by hand "
+                                     "(WhatsApp and SMS are switched off).") % donee.sadqa_portal_login)
+            return self._portal_login_by_hand(_('Reset Portal Password'), donee.sadqa_portal_login, password)
         error = self._send_portal_login(donee.sadqa_portal_login, password)
         if error:
             raise UserError(_("The password was changed on the portal but the %s failed (%s). Reset it again.") % (channel, error))

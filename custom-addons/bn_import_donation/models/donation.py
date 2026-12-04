@@ -14,7 +14,8 @@ state_selection = [
 notification_selection = [
     ('pending', 'Pending'),
     ('sent', 'Sent'),
-    ('failed', 'Failed')
+    ('failed', 'Failed'),
+    ('skipped', 'Not Sent (switched off)'),
 ]
 
 
@@ -95,7 +96,7 @@ May Allah bless you!
             try:
                 result = donation._send_donation_notification()
                 donation.write({
-                    'notification_state': 'failed' if result['status'] == 'error' else 'sent',
+                    'notification_state': {'error': 'failed', 'skipped': 'skipped'}.get(result['status'], 'sent'),
                     'notification_result': result['message'],
                 })
                 self.env.cr.commit()
