@@ -50,12 +50,25 @@ class MicrofinanceProductLine(models.Model):
                  'microfinance_id.microfinance_scheme_line_id.loan_product_line_ids.inst_amount')
     def _compute_amounts(self):
         for line in self:
+            if line._amounts_locked():
+                # approved past the HOD: a later change of the scheme setup or of the
+                # product's price does not change the loan (its installments are set)
+                for name in ('loan_product_line_id', 'price_unit', 'subtotal', 'sd_amount', 'inst_amount'):
+                    line[name] = line[name]
+                continue
             setup = line._scheme_setup()
             line.loan_product_line_id = setup
             line.price_unit = line.product_id.lst_price
             line.subtotal = line.price_unit * line.quantity
             line.sd_amount = setup.sd_amount * line.quantity
             line.inst_amount = setup.inst_amount * line.quantity
+
+    def _amounts_locked(self):
+        """Whether the line's amounts are kept as they are: its application is past
+        the states its products are changed in."""
+        self.ensure_one()
+        return bool(self._origin.id) and bool(self.microfinance_id.state) \
+            and self.microfinance_id.state not in EDITABLE_STATES
 
     def _scheme_setup(self):
         self.ensure_one()
@@ -150,6 +163,16 @@ class MicrofinanceCombo(models.Model):
     line_ids = fields.One2many('microfinance.combo.line', 'combo_id', string='Products', copy=True)
     currency_id = fields.Many2one('res.currency', default=lambda self: self.env.company.currency_id)
     total_amount = fields.Monetary('Price (sum of its items)', compute='_compute_total_amount')
+    # shown in the list of combos: the lines themselves are edited in the combo's form
+    # (the same one2many as tags in the list and as a list in the form breaks the
+    # scheme line dialog: "Missing token")
+    product_summary = fields.Char('Products', compute='_compute_product_summary')
+
+    @api.depends('line_ids.product_id', 'line_ids.quantity')
+    def _compute_product_summary(self):
+        for combo in self:
+            combo.product_summary = ', '.join('%g × %s' % (line.quantity, line.product_id.display_name)
+                                              for line in combo.line_ids if line.product_id)
 
     @api.depends('line_ids.product_id.lst_price', 'line_ids.quantity')
     def _compute_total_amount(self):
