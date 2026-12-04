@@ -113,3 +113,85 @@ class TestDonorNotifier(TransactionCase):
         self.assertEqual([s[0] for s in sent], ['pdf', 'whatsapp'])
         self.assertEqual(list(sent[0][1]), (self.record | second).ids)
         self.assertIn('WhatsApp', second.message_ids[:1].body)
+
+    # --- Settings > SMS & WhatsApp: Send SMS / Send WhatsApp ------------------------
+    def _switch(self, sms=True, whatsapp=True):
+        self.env.company.write({'send_sms': sms, 'send_whatsapp': whatsapp})
+
+    def test_switches_on_by_default(self):
+        company = self.env['res.company'].create({'name': 'Switch Co T'})
+        self.assertTrue(company.send_sms and company.send_whatsapp, 'upgrading keeps the messages going')
+
+    def test_both_off_nothing_sent(self):
+        self._switch(sms=False, whatsapp=False)
+        donor = self.env['res.partner'].create({'name': 'D off', 'whatsapp': '3001234567', 'mobile': '3001234567'})
+        result, sent = self._send(donor)
+        self.assertEqual(result['status'], 'skipped')
+        self.assertEqual(sent, [])
+        self.assertIn('switched off', result['message'])
+
+    def test_whatsapp_off_goes_by_sms(self):
+        self._switch(whatsapp=False)
+        donor = self.env['res.partner'].create({'name': 'D wa off', 'whatsapp': '3001234567', 'mobile': '3001234568'})
+        result, sent = self._send(donor)
+        self.assertEqual((result['status'], result['channel']), ('success', 'sms'))
+        self.assertEqual([s[:2] for s in sent], [('sms', '3001234568')])
+
+    def test_whatsapp_off_uses_the_whatsapp_number_for_sms(self):
+        self._switch(whatsapp=False)
+        donor = self.env['res.partner'].create({'name': 'D wa only', 'mobile': False})
+        donor.whatsapp = '3001234569'
+        result, sent = self._send(donor)
+        self.assertEqual([s[:2] for s in sent], [('sms', '3001234569')])
+
+    def test_sms_off_whatsapp_only(self):
+        self._switch(sms=False)
+        donor = self.env['res.partner'].create({'name': 'D sms off', 'whatsapp': '3001234567', 'mobile': '3001234567'})
+        result, sent = self._send(donor)
+        self.assertEqual(result['channel'], 'whatsapp')
+        # WhatsApp fails: no SMS fallback, reported as an error
+        result, sent = self._send(donor, wa_fails=True)
+        self.assertEqual((result['status'], sent), ('error', []))
+        # no WhatsApp number: nothing to send, not a failure
+        donor.whatsapp = False
+        result, sent = self._send(donor)
+        self.assertEqual((result['status'], sent), ('skipped', []))
+
+    def test_services_refuse_when_off(self):
+        """Any other caller (portal login, profile form ...) is stopped at the gateway."""
+        from odoo.addons.bn_sms_whatsapp.models.res_company import MessagingSwitchedOff
+        self._switch(sms=False, whatsapp=False)
+        with patch('requests.get') as get, patch('requests.post') as post:
+            with self.assertRaises(MessagingSwitchedOff):
+                self.env['sms.service'].send_sms('3001234567', 'hi')
+            with self.assertRaises(MessagingSwitchedOff):
+                self.env['whatsapp.service'].send_text_template('3001234567', 't', 'n', ['a'])
+            get.assert_not_called()
+            post.assert_not_called()
+
+    def test_pos_order_marked_not_sent(self):
+        self._switch(sms=False, whatsapp=False)
+        product = self.env['product.product'].create({'name': 'Switch Donation T', 'detailed_type': 'service',
+                                                      'available_in_pos': True, 'list_price': 500})
+        config = self.env['pos.config'].create({'name': 'Switch Counter T'})
+        session = self.env['pos.session'].create({'config_id': config.id, 'user_id': self.env.uid})
+        donor = self.env['res.partner'].create({'name': 'POS donor T', 'mobile': '3001234567'})
+        order = self.env['pos.order'].create({
+            'name': 'Switch Order T', 'session_id': session.id, 'partner_id': donor.id,
+            'amount_total': 500, 'amount_tax': 0, 'amount_paid': 500, 'amount_return': 0, 'state': 'paid',
+            'lines': [(0, 0, {'product_id': product.id, 'qty': 1, 'price_unit': 500,
+                              'price_subtotal': 500, 'price_subtotal_incl': 500})]})
+        with patch('requests.get') as get, patch('requests.post') as post:
+            result = order.send_whatsapp_after_payment(order.id)
+            get.assert_not_called()
+            post.assert_not_called()
+        self.assertEqual(result['status'], 'skipped')
+        self.assertEqual(order.donor_receipt_state, 'skipped', 'the cron does not try it again')
+
+    def test_settings_page_has_the_switches(self):
+        settings = self.env['res.config.settings'].create({'send_sms': False, 'send_whatsapp': True,
+                                                           'bn_sms_url': 'https://sms.example/api'})
+        settings.execute()
+        self.assertFalse(self.env.company.send_sms)
+        self.assertEqual(self.env['ir.config_parameter'].sudo().get_param('bn_sms_whatsapp.sms_url'),
+                         'https://sms.example/api')

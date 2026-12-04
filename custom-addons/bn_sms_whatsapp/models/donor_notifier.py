@@ -65,9 +65,18 @@ class DonorNotifier(models.AbstractModel):
         ``sms_message`` is a callable taking the receipt link (or None) and
         returning the SMS text. Returns {'status', 'channel', 'message'}:
         status 'success' (sent by the expected channel), 'warning' (sent by
-        SMS because WhatsApp failed) or 'error' (nothing sent)."""
+        SMS because WhatsApp failed), 'skipped' (not sent: the channels it
+        needed are switched off in Settings) or 'error' (nothing sent)."""
         if not partner:
             return self._log(record, 'error', None, _('Donation receipt not sent: no donor.'))
+        # Settings > SMS & WhatsApp: a channel switched off is not used ('skipped': not a failure)
+        company = record[:1].company_id if 'company_id' in record._fields and record[:1].company_id \
+            else self.env.company
+        self = self.with_company(company)
+        whatsapp_on, sms_on = company.send_whatsapp, company.send_sms
+        if not whatsapp_on and not sms_on:
+            return self._log(record, 'skipped', None,
+                             _('Donation receipt not sent: WhatsApp and SMS are switched off in Settings.'))
         label = ', '.join(name or str(rec.id) for rec, name in zip(record, record.mapped('display_name')))
         filename = filename or 'Receipt_%s.pdf' % (record[:1].display_name or record[:1].id).replace('/', '_')
         url, url_error = None, None
@@ -82,7 +91,8 @@ class DonorNotifier(models.AbstractModel):
                     _logger.error('%s: receipt PDF failed: %s', label, url_error)
             return url
 
-        whatsapp = partner.whatsapp if 'whatsapp' in partner._fields else False
+        whatsapp_number = partner.whatsapp if 'whatsapp' in partner._fields else False
+        whatsapp = whatsapp_number if whatsapp_on else False
         whatsapp_error = None
         if whatsapp:
             try:
@@ -96,7 +106,13 @@ class DonorNotifier(models.AbstractModel):
                 whatsapp_error = str(e)
                 _logger.error('%s: WhatsApp failed: %s', label, whatsapp_error)
 
-        mobile = partner.mobile or partner.phone or whatsapp
+        if not sms_on:
+            if whatsapp_error:
+                return self._log(record, 'error', None, _('Donation receipt not sent. WhatsApp failed: %s '
+                                                          '(SMS is switched off in Settings).', whatsapp_error))
+            return self._log(record, 'skipped', None, _('Donation receipt not sent: the donor has no WhatsApp '
+                                                        'number and SMS is switched off in Settings.'))
+        mobile = partner.mobile or partner.phone or whatsapp_number
         if not mobile:
             return self._log(record, 'error', None,
                              _('Donation receipt not sent: the donor has no WhatsApp or mobile number.'))

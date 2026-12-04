@@ -108,6 +108,8 @@ class ResPartner(models.Model):
     def _send_sadqa_profile_whatsapp(self, attachment):
         """The profile form as the document of the approved profile template (the donation receipt one has the wrong text)"""
         company = self.env.company
+        if not company.send_whatsapp:
+            raise UserError(_("WhatsApp is switched off in Settings"))
         if not company.institution_profile_whatsapp_template:
             raise UserError(_("set the Profile Form WhatsApp Template in the Company settings"))
         number = self.whatsapp or self.mobile
