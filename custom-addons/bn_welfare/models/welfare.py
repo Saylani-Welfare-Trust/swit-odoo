@@ -922,7 +922,7 @@ class Welfare(models.Model):
         lines = self.welfare_line_ids.filtered(lambda l: l.state != 'cancel')
         dates = [d for d in lines.mapped('collection_date') if d]
         # In Kind / Monetary Support Wedding lines only
-        marriage_dates = [d for d in lines.filtered('is_wedding_category').mapped('marriage_date') if d]
+        marriage_dates = [d for d in lines.filtered('is_wedding_type').mapped('marriage_date') if d]
         return {
             "formNumber": self.name,
             # lines can have their own date: the first one here, each line's below
@@ -932,13 +932,13 @@ class Welfare(models.Model):
             "products": [{
                 "productId": line.product_id.id,
                 "productName": line.product_id.display_name,
-                "disbursementCategory": line.disbursement_category_id.name or None,
+                "applicationType": line.disbursement_application_type_id.name or None,
                 "quantity": line.quantity,
                 "amount": line.amount,
                 "totalAmount": line.total_amount,
                 "collectionDate": str(line.collection_date) if line.collection_date else None,
                 "marriageDate": str(line.marriage_date)
-                                if line.is_wedding_category and line.marriage_date else None,
+                                if line.is_wedding_type and line.marriage_date else None,
             } for line in lines],
         }
 
@@ -947,9 +947,9 @@ class Welfare(models.Model):
         as the user sees them: 'line 2 (Monetary Support Wedding)'"""
         self.ensure_one()
         return [
-            f"line {number} ({line.disbursement_category_id.name})"
+            f"line {number} ({line.disbursement_application_type_id.name})"
             for number, line in enumerate(self.welfare_line_ids, start=1)
-            if line.state != 'cancel' and line.is_wedding_category and not line.marriage_date
+            if line.state != 'cancel' and line.is_wedding_type and not line.marriage_date
         ]
 
     def _lines_without_product(self):

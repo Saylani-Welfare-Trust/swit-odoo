@@ -33,10 +33,10 @@ state_selection = [
 PAYMENT_VOUCHER_STATES = ('approve', 'recurring', 'disbursed')
 
 
-def is_wedding_category(category):
-    """In Kind Support Wedding / Monetary Support Wedding: by name, like In Kind and Cash
-    (categories are made in master setup), any case. These lines need the Marriage Date."""
-    return 'wedding' in (category.name or '').lower()
+def is_wedding_type(application_type):
+    """Application types In Kind Support Wedding / Monetary Support Wedding: by name (types are made
+    in master setup), any case. These lines need the Marriage Date."""
+    return 'wedding' in (application_type.name or '').lower()
 
 recurring_duration_selection = [
     ('3_M', '3 Months'),
@@ -115,9 +115,9 @@ class WelfareLine(models.Model):
     show_deliver_button = fields.Boolean(string="Show Deliver Button", compute='_compute_show_deliver_button', store=False)
     is_collection_point_readonly = fields.Boolean(string="Is Collection Point Readonly", compute='_compute_is_collection_point_readonly', store=False)
 
-    # no default: required for the wedding categories, a date of today would pass unchecked
+    # no default: required for the wedding application types, a date of today would pass unchecked
     marriage_date = fields.Date('Marriage Date')
-    is_wedding_category = fields.Boolean('Is Wedding Category', compute='_compute_is_wedding_category')
+    is_wedding_type = fields.Boolean('Is Wedding Application Type', compute='_compute_is_wedding_type')
     collection_date = fields.Date('Collection Date', default=fields.Date.context_today)
     quantity = fields.Float('Quantity', default=1.0)
     amount = fields.Float(
@@ -317,17 +317,18 @@ class WelfareLine(models.Model):
         for rec in self:
             rec.is_cash_category = rec.disbursement_category_id.name == "Cash"
 
-    @api.depends('disbursement_category_id.name')
-    def _compute_is_wedding_category(self):
+    @api.depends('disbursement_application_type_id.name')
+    def _compute_is_wedding_type(self):
         for rec in self:
-            rec.is_wedding_category = is_wedding_category(rec.disbursement_category_id)
+            rec.is_wedding_type = is_wedding_type(rec.disbursement_application_type_id)
 
-    @api.constrains('disbursement_category_id', 'marriage_date')
+    @api.constrains('disbursement_application_type_id', 'marriage_date')
     def _check_marriage_date(self):
         """The Marriage Date goes to the inquiry officer on the portal"""
         for line in self:
-            if line.state != 'cancel' and line.is_wedding_category and not line.marriage_date:
-                raise ValidationError(_("Marriage Date is required for %s.") % line.disbursement_category_id.name)
+            if line.state != 'cancel' and line.is_wedding_type and not line.marriage_date:
+                raise ValidationError(_("Marriage Date is required for %s.")
+                                      % line.disbursement_application_type_id.name)
 
     @api.depends('disbursement_category_id')
     def _compute_is_collection_point_readonly(self):
@@ -410,6 +411,9 @@ class WelfareLine(models.Model):
         """Take the category set on the application type in master setup"""
         if self.disbursement_application_type_id.disbursement_category_id:
             self.disbursement_category_id = self.disbursement_application_type_id.disbursement_category_id
+        # only the wedding application types have a Marriage Date: don't keep a hidden one
+        if not is_wedding_type(self.disbursement_application_type_id):
+            self.marriage_date = False
 
     @api.onchange('disbursement_category_id')
     def _onchange_disbursement_category_id(self):
@@ -420,9 +424,6 @@ class WelfareLine(models.Model):
         # Quantity is read-only for Cash, so don't leave a quantity from another category
         if self.disbursement_category_id.name == "Cash":
             self.quantity = 1
-        # only the wedding categories have a Marriage Date: don't keep a hidden one
-        if not is_wedding_category(self.disbursement_category_id):
-            self.marriage_date = False
 
     def _check_welfare_payable(self):
         """Lines are paid once their welfare is approved (HOD lines from HOD

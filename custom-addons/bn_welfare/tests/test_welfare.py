@@ -145,31 +145,32 @@ class TestWelfare(TransactionCase):
         self.assertEqual([p['productId'] for p in products], [self.product.id])
 
     def test_wedding_lines_need_the_marriage_date(self):
-        """In Kind / Monetary Support Wedding lines need the Marriage Date, which goes to the portal;
-        other categories have none."""
+        """Lines of the application types In Kind / Monetary Support Wedding need the Marriage Date,
+        which goes to the portal; other types have none."""
         welfare = self._welfare()
         line = welfare.welfare_line_ids
-        self.assertFalse(line.is_wedding_category)
+        self.assertFalse(line.is_wedding_type)
         self.assertFalse(line.marriage_date)  # no default date any more
+        AppType = self.env['disbursement.application.type']
         for name in ('In Kind Support Wedding', 'Monetary support Wedding'):
-            wedding = self.env['disbursement.category'].create({'name': name})
+            wedding = AppType.create({'name': name})
             with self.assertRaisesRegex(ValidationError, 'Marriage Date is required'):
-                line.write({'disbursement_category_id': wedding.id})
-        line.write({'disbursement_category_id': wedding.id, 'marriage_date': '2026-12-20'})
-        self.assertTrue(line.is_wedding_category)
+                line.write({'disbursement_application_type_id': wedding.id})
+        line.write({'disbursement_application_type_id': wedding.id, 'marriage_date': '2026-12-20'})
+        self.assertTrue(line.is_wedding_type)
         with self.assertRaisesRegex(ValidationError, 'Marriage Date is required'):
             line.marriage_date = False
         info = welfare._portal_disbursement_info()
         self.assertEqual(info['marriageDate'], '2026-12-20')
         self.assertEqual(info['products'][0]['marriageDate'], '2026-12-20')
-        self.assertEqual(info['products'][0]['disbursementCategory'], 'Monetary support Wedding')
+        self.assertEqual(info['products'][0]['applicationType'], 'Monetary support Wedding')
         # saved before the date was required: stopped at Complete
         self.env.cr.execute("UPDATE welfare_line SET marriage_date = NULL WHERE id = %s", [line.id])
         line.invalidate_recordset(['marriage_date'])
         with self.assertRaisesRegex(ValidationError, 'Enter the Marriage Date'):
             welfare.with_user(self.user).action_complete()
-        # a Cash line sends no marriage date
-        line.write({'disbursement_category_id': self.cash.id})
+        # another application type sends no marriage date
+        line.write({'disbursement_application_type_id': AppType.create({'name': 'Ration'}).id})
         self.assertIsNone(welfare._portal_disbursement_info()['marriageDate'])
 
     def test_approval_certificate(self):
