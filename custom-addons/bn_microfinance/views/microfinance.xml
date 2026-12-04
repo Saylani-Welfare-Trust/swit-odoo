@@ -107,9 +107,6 @@
                             <field name="microfinance_scheme_line_id" string="Application For" domain="[('id', 'in', microfinance_scheme_line_ids)]" options="{'no_create': True, 'no_edit': True, 'no_open': True}" required="1" readonly="state != 'draft'" />
                             <field name="asset_type" options="{'horizontal': True}" widget="radio" />
                             <field name="donee_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" required="1" readonly="state != 'draft'" />
-                            <!-- products: varied by the officer in Draft and the HOD in HOD Approval -->
-                            <field name="combo_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"
-                                   readonly="state not in ('draft', 'hod_approve')" invisible="not microfinance_scheme_line_id"/>
                             <field name="product_amount" readonly="1" />
                             <field name="security_deposit" readonly="1" />
                             <field name="advance_donation_ids" widget="many2many_tags" readonly="1" invisible="not advance_donation_ids"/>
@@ -173,7 +170,6 @@
                                     <field name="inst_amount" sum="Installment" optional="hide"/>
                                     <field name="advance_donation_id" optional="show"/>
                                     <field name="advance_donation_amount" sum="Contribution" optional="show"/>
-                                    <field name="combo_id" optional="hide"/>
                                 </tree>
                             </field>
                         </page>

@@ -55,6 +55,9 @@ state_selection = [
 ]
 # a loan can be sent for recovery once an installment is unpaid this many days past its due date
 RECOVERY_OVERDUE_DAYS = 60
+# the loan's amounts follow its products, the scheme and the advance donations in
+# these states; from Approved on they are kept as approved
+AMOUNT_STATES = ('draft', 'hod_approve', 'mem_approve')
 
 USER = 'bn_microfinance.microfinance_user_group'
 HOD = 'bn_microfinance.microfinance_hod_group'
@@ -84,11 +87,8 @@ class Microfinance(models.Model):
     old_system_record = fields.Char('Old System Record')
     microfinance_pdc_line_ids = fields.One2many('microfinance.pdc.line', 'microfinance_id', string="PDC Lines")
     donee_id = fields.Many2one('res.partner', string="Donee", domain=tag_domain('donee', 'individual', 'microfinance', registered=True))
-    # the products given (several, each with its quantity; a combo fills them)
+    # the products given (several, each with its quantity)
     product_line_ids = fields.One2many('microfinance.product.line', 'microfinance_id', string='Products', copy=True)
-    combo_id = fields.Many2one('microfinance.combo', string='Combo',
-                               domain="[('microfinance_scheme_line_id', '=', microfinance_scheme_line_id)]",
-                               help="Fills the products with the combo's items; they can then be varied.")
     # the first product: kept for the lists, filters and older reports
     product_id = fields.Many2one('product.product', string="Main Product", compute='_compute_product_id',
                                  inverse='_inverse_product_id', store=True, readonly=True,
@@ -414,10 +414,11 @@ class Microfinance(models.Model):
             rec.total_amount = rec.product_amount - rec.security_deposit - rec.advance_donation_amount
     
     def _amounts_locked(self):
-        """Approved past the HOD: the loan's plan is kept as it was approved, whatever
-        later changes to the scheme or to the products' prices."""
+        """Approved by the Member: the loan's plan is kept as it was approved, whatever
+        later changes to the scheme or to the products' prices (until then the
+        products and their advance donations can still change)."""
         self.ensure_one()
-        return bool(self._origin.id) and self.state not in (False, 'draft', 'hod_approve')
+        return bool(self._origin.id) and self.state not in (False,) + AMOUNT_STATES
 
     @api.depends('amount', 'no_of_installment_id', 'total_amount')
     def _set_installment_amount(self):
@@ -507,13 +508,10 @@ class Microfinance(models.Model):
             # amounts still to be computed are computed in the state they were changed
             # in: past the HOD they are kept as approved (_amounts_locked)
             self.env.flush_all()
-        if {'combo_id', 'no_of_installment_id'} & set(vals):
+        if 'no_of_installment_id' in vals:
             # varied with the products: by the officer in Draft, the HOD in HOD Approval
             self.env['microfinance.product.line']._check_editable(self)
-        res = super().write(vals)
-        if vals.get('combo_id') and 'product_line_ids' not in vals:
-            self._apply_combo()
-        return res
+        return super().write(vals)
 
     def _mf_security_deposit_paid(self):
         """Raise unless the security deposit (if any) was received."""
@@ -529,17 +527,6 @@ class Microfinance(models.Model):
             states = tuple(states) + ('hod_approve',)
         return states
 
-    @api.onchange('combo_id')
-    def _onchange_combo_id(self):
-        """The combo's items become the products (they can then be varied)."""
-        if self.combo_id:
-            self.product_line_ids = [(5, 0, 0)] + self.combo_id._line_vals()
-
-    def _apply_combo(self):
-        for rec in self.filtered('combo_id'):
-            rec.product_line_ids.unlink()
-            rec.write({'product_line_ids': rec.combo_id._line_vals()})
-
     def _message_product_change(self, what, lines):
         for rec in self:
             if rec.env.context.get('mf_migration') or (
@@ -553,7 +540,7 @@ class Microfinance(models.Model):
         """Every product is set up on the scheme line (Security Deposit, installment)."""
         for rec in self:
             if not rec.product_line_ids:
-                raise ValidationError(_('%s: please add the products given (or choose a combo).') % rec.name)
+                raise ValidationError(_('%s: please add the products given.') % rec.name)
             missing = rec.product_line_ids.filtered(lambda l: not l.loan_product_line_id)
             if missing:
                 raise ValidationError(_('%(loan)s: %(products)s are not set up on %(line)s (Security Deposit, '
@@ -1001,10 +988,7 @@ class Microfinance(models.Model):
             if vals.get('product_id') and not vals.get('product_line_ids'):
                 vals['product_line_ids'] = [(0, 0, {'product_id': vals['product_id'], 'quantity': 1})]
             vals.pop('product_id', None)
-        records = super().create(vals_list)
-        # a combo chosen without products given (imports, RPC): its items become the products
-        records.filtered(lambda r: r.combo_id and not r.product_line_ids)._apply_combo()
-        return records
+        return super().create(vals_list)
     
     # --- Recovery Process: New Methods and State Flow ---
     def action_temp_recovered(self):

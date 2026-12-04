@@ -126,3 +126,23 @@ class TestMicrofinanceAdvanceDonation(TransactionCase):
         self.assertEqual(loan.state, 'reject')
         self.assertFalse(battery.advance_donation_id, 'a rejected application gives the money back')
         self.assertFalse(donation_line.is_reserved)
+
+    def test_donation_removed_in_member_approval_updates_the_plan(self):
+        """The advance donation can still change in Member Approval: the loan's
+        amount and installments follow it until the Member approves."""
+        loan = self._loan()
+        plates = loan.product_line_ids.filtered(lambda l: l.product_id == self.plate)
+        self._fund(plates, self._donation('Donor M', self.plate))
+        loan.no_of_installment_id = loan.installment_domain[:1]
+        loan.with_user(self.officer).action_move_to_hod()
+        loan.with_user(self.hod).action_move_to_member()
+        self.assertEqual(loan.state, 'mem_approve')
+        funded = (loan.total_amount, loan.installment_amount)
+        donated = loan.advance_donation_amount
+        self.assertGreater(donated, 0)
+        plates.sudo().action_remove_advance_donation()
+        self.env.flush_all()
+        self.assertEqual(loan.advance_donation_amount, 0)
+        self.assertAlmostEqual(loan.total_amount, funded[0] + donated, 2)
+        self.assertAlmostEqual(loan.installment_amount, loan.total_amount / loan.installment_period, 2)
+        self.assertGreater(loan.installment_amount, funded[1])
