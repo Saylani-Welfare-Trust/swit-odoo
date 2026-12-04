@@ -162,9 +162,9 @@
                                     <!-- Right Column -->
                                     <div class="flex-column flex-right">
                                         <div class="flex-row">
-                                            <div class="flex-label">Product:</div>
+                                            <div class="flex-label">Products:</div>
                                             <div class="flex-value">
-                                                <t t-esc="doc.product_id.name or '-'"/>
+                                                <t t-esc="', '.join('%s x %g' % (l.product_id.name, l.quantity) for l in doc.product_line_ids) or '-'"/>
                                             </div>
                                         </div>
                                         <div class="flex-row">

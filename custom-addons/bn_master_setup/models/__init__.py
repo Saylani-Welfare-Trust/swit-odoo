@@ -7,3 +7,5 @@ from . import step_activity
 from . import res_groups
 from . import mail_thread
 from . import program_product
+from . import state_form
+from . import upgrade_guard

@@ -9,7 +9,7 @@
             <field name="binding_model_id" ref="bn_donation_in_kind.model_donation_in_kind"/>
             <field name="state">code</field>
             <field name="code">
-action = model.action_open_transfer_wizard()
+action = records.action_open_transfer_wizard()
             </field>
         </record>
 

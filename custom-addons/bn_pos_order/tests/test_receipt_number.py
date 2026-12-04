@@ -28,7 +28,10 @@ class TestReceiptNumber(PosSessionCase):
         stored with 0000 is corrected."""
         order = self._order([(self.cash, 500)])
         old_dn = order._dn_number().rsplit('-', 1)[0] + '-0000'
-        order.write({'pos_order_seq': False, 'source_document': old_dn})
+        vals = {'pos_order_seq': False, 'source_document': old_dn}
+        if 'dn_number' in order._fields:  # the DN # stored when paid (bn_livestock_slaugther)
+            vals['dn_number'] = old_dn
+        order.write(vals)
         filled = self.env['pos.order']._fill_missing_pos_order_seq()
         self.assertIn(order, filled)
         self.assertTrue(order.pos_order_seq)

@@ -13,6 +13,14 @@ class WelfareOfficerWizard(models.TransientModel):
     mode = fields.Selection([('reopen', 'Reopen Inquiry'), ('change', 'Change Inquiry Officer')], required=True, readonly=True)
     employee_domain = fields.Char(compute='_compute_employee_domain')
     employee_id = fields.Many2one('hr.employee', string='Inquiry Officer', required=True, domain="employee_domain")
+    # the officer works in the applications' City (one Branch / Site selected)
+    node_id = fields.Many2one('account.analytic.account', compute='_compute_node_id')
+
+    @api.depends('welfare_ids.node_id')
+    def _compute_node_id(self):
+        for wizard in self:
+            nodes = wizard.welfare_ids.node_id
+            wizard.node_id = nodes if len(nodes) == 1 else False
 
     @api.depends('welfare_ids.employee_domain')
     def _compute_employee_domain(self):

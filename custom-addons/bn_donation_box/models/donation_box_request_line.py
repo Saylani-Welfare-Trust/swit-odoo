@@ -40,7 +40,7 @@ class DonationBoxRequestLine(models.Model):
 
     on_hand_qty = fields.Float(
         string="On Hand Qty",
-        compute="_compute_on_hand_qty",
+        compute="_compute_on_hand_qty", compute_sudo=True,
         store=False
     )
 
@@ -165,6 +165,9 @@ class DonationBoxRequestLine(models.Model):
             source = request.source_location_id
             if source.usage != 'internal':
                 # e.g. a Receipt: the boxes come from outside, there is no stock to check.
+                continue
+            if not (source.company_id or self.env.company).stop_negative_stock:
+                # the stock check is Stop Negative Stock's
                 continue
             lot = line.lot_id if line.product_id.tracking != 'none' else None
             available = Quant._get_available_quantity(line.product_id, source, lot_id=lot, strict=False)

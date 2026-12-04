@@ -9,6 +9,13 @@ class POSOrder(models.Model):
     _inherit = 'pos.order'
 
     @api.model
+    def _pos_process_products(self):
+        """Security deposit taken or returned by the Medical Equipment POS Actions."""
+        res = super()._pos_process_products()
+        res['medical_equipment_security_depsoit_product'] = ('medical_equipment',)
+        return res
+
+    @api.model
     def _process_order(self, order, draft, existing_order):
         """Medical equipment payments are applied once the order is saved
         (not from the POS before validation, which would update the request

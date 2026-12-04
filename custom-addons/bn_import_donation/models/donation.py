@@ -14,7 +14,8 @@ state_selection = [
 notification_selection = [
     ('pending', 'Pending'),
     ('sent', 'Sent'),
-    ('failed', 'Failed')
+    ('failed', 'Failed'),
+    ('skipped', 'Not Sent (switched off)'),
 ]
 
 
@@ -50,19 +51,19 @@ class Donation(models.Model):
     # ---------- DONATION NOTIFICATION ----------
     def _build_donation_receipt_message(self):
         self.ensure_one()
-
-        return f"""Dear {self.donor_id.name},
-
-Thank you for your donation!
-
-Reference: {self.name}
-Transaction ID: {self.transaction_id or '-'}
-Amount: {self.amount:,.2f} {self.currency_id.name or 'PKR'}
-Purpose: {self.product_id.name or '-'}
-
-May Allah bless you!
-
-- SWIT"""
+        currency = self.currency_id or self.env.company.currency_id
+        if 'donor.notifier' not in self.env:
+            amount = '%s %s' % (currency.symbol or 'Rs.', '{:,.2f}'.format(self.amount or 0.0))
+            return (f"Dear {self.donor_id.name or ''},\n\nThank you for your donation!\n\n"
+                    f"Reference: {self.name}\nTransaction ID: {self.transaction_id or '-'}\n"
+                    f"Amount: {amount}\nPurpose: {self.product_id.name or '-'}\n\nMay Allah bless you!\n\n- SWIT")
+        Notifier = self.env['donor.notifier']
+        amount = Notifier._fmt_amount(self.amount, currency)
+        return Notifier._receipt_message(
+            self, 'donation', donor=self.donor_id.name, reference=self.name, amount=amount,
+            items=self.product_id.name or '',
+            details='Transaction ID: %s\nAmount: %s\nPurpose: %s' % (
+                self.transaction_id or '-', amount, self.product_id.name or '-'))
 
     def _send_donation_notification(self):
         """Donation receipt to the donor of an imported / online donation:
@@ -95,7 +96,7 @@ May Allah bless you!
             try:
                 result = donation._send_donation_notification()
                 donation.write({
-                    'notification_state': 'failed' if result['status'] == 'error' else 'sent',
+                    'notification_state': {'error': 'failed', 'skipped': 'skipped'}.get(result['status'], 'sent'),
                     'notification_result': result['message'],
                 })
                 self.env.cr.commit()

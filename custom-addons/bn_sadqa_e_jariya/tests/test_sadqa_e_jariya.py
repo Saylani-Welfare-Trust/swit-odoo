@@ -295,3 +295,33 @@ class TestSadqaEJariya(TransactionCase):
         self.env['sadqa.jariya.line']._auto_create_bank_bills()
         self.assertFalse(line.bill_id)
         self.assertEqual(line.state, 'draft')
+
+    # --- Settings > SMS & WhatsApp switched off -----------------------------------
+    def test_portal_login_by_hand_when_messaging_off(self):
+        """WhatsApp and SMS off: the password is still reset on the portal and the
+        officer is shown the login to give the donee (no message is sent)."""
+        from unittest.mock import patch
+        self.env.company.write({'send_sms': False, 'send_whatsapp': False})
+        donee = self._institution('Switch Masjid')
+        donee.write({'mobile': '3001234567', 'sadqa_portal_login': 'switch@portal.test'})
+        application = self.env['sadqa.jariya'].create({'donee_id': donee.id})
+        self.assertIsNone(application._portal_login_channel())
+        Model = type(application)
+        with patch.object(Model, '_portal_call', return_value={}) as portal, \
+                patch('requests.get') as get, patch('requests.post') as post:
+            action = application.action_reset_portal_password()
+            portal.assert_called_once()
+            get.assert_not_called()
+            post.assert_not_called()
+        password = portal.call_args[0][1]['password']
+        self.assertTrue(action['params']['sticky'])
+        self.assertIn('switch@portal.test', action['params']['message'])
+        self.assertIn(password, action['params']['message'])
+        self.assertNotIn(password, ' '.join(application.message_ids.mapped('body')), 'not kept on the chatter')
+        # SMS back on: the login goes by SMS
+        self.env.company.send_sms = True
+        self.assertEqual(application._portal_login_channel(), 'SMS')
+        # profile form: WhatsApp off is reported, not sent
+        self.env.company.send_whatsapp = False
+        with self.assertRaisesRegex(UserError, 'switched off'):
+            donee._send_sadqa_profile_whatsapp(self.env['ir.attachment'])

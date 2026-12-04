@@ -1,4 +1,5 @@
-from odoo import models, fields, api
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError
 
 
 installment_selection = [
@@ -6,28 +7,52 @@ installment_selection = [
     ('monthly', 'Monthly')
 ]
 
+# used when a scheme's Recovery Config is left at 0
+DEFAULT_RECOVERY_DAYS = 60
+
 
 class MicrofinanceScheme(models.Model):
     _name = 'microfinance.scheme'
     _description = "Microfinance Scheme"
     _inherit = ["mail.thread", "mail.activity.mixin"]
 
+    name = fields.Char('Name', required=True, tracking=True)
+    prefix = fields.Char('Prefix', tracking=True, help="Starts the number of the scheme's applications (MF/<prefix>0000001).")
 
-    name = fields.Char('Name', tracking=True)
-    prefix = fields.Char('Prefix', tracking=True)
-    
     installment_type = fields.Selection(selection=installment_selection, string='Installment Type', default='daily', tracking=True)
 
-    daily_recovery_days = fields.Integer('Daily Recovery Days', default=0, tracking=True)
-    monthly_recovery_days = fields.Integer('Monthly Recovery Days', default=0, tracking=True)
+    daily_recovery_days = fields.Integer(
+        'Daily Recovery Days', default=0, tracking=True,
+        help="Daily installments: a loan can be sent for recovery once an installment is unpaid this many days "
+             "after its due date (0: %s days)." % DEFAULT_RECOVERY_DAYS)
+    monthly_recovery_days = fields.Integer(
+        'Monthly Recovery Days', default=0, tracking=True,
+        help="Monthly installments: a loan can be sent for recovery once an installment is unpaid this many days "
+             "after its due date (0: %s days)." % DEFAULT_RECOVERY_DAYS)
 
     microfinance_scheme_line_ids = fields.One2many('microfinance.scheme.line', 'microfinance_scheme_id', string="Microfinance Scheme Line")
+
+    _sql_constraints = [
+        ('recovery_days_positive', 'CHECK(daily_recovery_days >= 0 AND monthly_recovery_days >= 0)',
+         'The recovery days cannot be negative.'),
+    ]
+
+    def _recovery_days(self, installment_type):
+        """Days an installment may stay unpaid after its due date before the loan
+        can be sent for recovery: the scheme's Recovery Config for its type."""
+        self.ensure_one()
+        days = self.monthly_recovery_days if installment_type == 'monthly' else self.daily_recovery_days
+        return days or DEFAULT_RECOVERY_DAYS
+
+    def _sequence(self):
+        self.ensure_one()
+        return self.env['ir.sequence'].sudo().search([('code', '=', 'microfinance.%s' % self.id)], limit=1)
 
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
         for record in records:
-            self.env['ir.sequence'].create({
+            self.env['ir.sequence'].sudo().create({
                 'name': f"{record.name} Sequence",
                 'code': f"microfinance.{record.id}",
                 'padding': 7,
@@ -36,10 +61,16 @@ class MicrofinanceScheme(models.Model):
         return records
 
     def write(self, vals):
-        record = super(MicrofinanceScheme, self).write(vals)
-        
-        seq_record = self.env['ir.sequence'].search([('code', '=', f"microfinance.{self.id}")])
-        
-        seq_record.write({'prefix': self.prefix})
-        
-        return record
+        result = super().write(vals)
+        if 'prefix' in vals or 'name' in vals:
+            for record in self:
+                record._sequence().write({'prefix': record.prefix, 'name': f"{record.name} Sequence"})
+        return result
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_unless_used(self):
+        used = self.env['microfinance'].sudo().with_context(active_test=False).search(
+            [('microfinance_scheme_id', 'in', self.ids)], limit=1)
+        if used:
+            raise UserError(_('%(scheme)s has applications (%(loan)s): it cannot be deleted.') % {
+                'scheme': used.microfinance_scheme_id.display_name, 'loan': used.name})

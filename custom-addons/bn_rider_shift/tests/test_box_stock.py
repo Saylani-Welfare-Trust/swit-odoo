@@ -15,7 +15,7 @@ class TestBoxStock(BoxFlowCase):
             self.product, location, lot_id=self.lot, strict=True, allow_negative=True)
 
     def _lost(self, registration, recovered):
-        officer = self.env['hr.employee'].create({'name': 'Officer O'})
+        officer = self.env['hr.employee'].create({'name': 'Officer O', 'analytic_account_id': self.zone.id})
         complaint = self._complaint(registration, box_status='missing', complain_officer_id=officer.id,
                                     complain_officer_remark='reported', box_recovered=recovered)
         complaint.action_process()

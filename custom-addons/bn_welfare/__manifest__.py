@@ -1,6 +1,6 @@
 {
     'name': 'Welfare',
-    'version': '17.0.1.6.31',
+    'version': '17.0.1.6.36',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -47,7 +47,7 @@
         'wizards/check_marfat_shift.xml',
         'wizards/wizard_view.xml',
         'wizards/welfare_officer_wizard.xml',
-        'data/program_types.xml', 'data/refresh_product_domain.xml',
+        'data/program_types.xml',
         'views/pos_link_views.xml',
         'views/search_views.xml',
         'views/search_filters.xml',

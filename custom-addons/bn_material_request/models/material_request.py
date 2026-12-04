@@ -26,6 +26,8 @@ class MemberApproval(models.Model):
         'purchase.requisition', 'purchase_requisition_material_request_rel', 'material_request_id', 'requisition_id',
         string='Purchase Requests', readonly=True, copy=False)
     picking_ids = fields.One2many('stock.picking', 'material_request_id', string='Transfers', readonly=True)
+    # Counted as superuser: approvers (Admin, Audit, CFO, COO) need not have Inventory rights.
+    transfer_count = fields.Integer('Transfer Count', compute='_compute_transfer_count', compute_sudo=True)
     # Not available at the source location at approval: to purchase. Set at
     # approval on each line (shortage_qty); the request is then offered on
     # Purchase Requests.
@@ -33,10 +35,10 @@ class MemberApproval(models.Model):
         'Shortage', compute='_compute_has_shortage', store=True, index=True,
         help='Part of the request was not available at the source location at approval: it is to be purchased.')
     shortage_warning = fields.Boolean(
-        'Not enough stock', compute='_compute_shortage_warning',
+        'Not enough stock', compute='_compute_shortage_warning', compute_sudo=True,
         help='Some products are not available in the quantity requested at the source location now.')
     has_remaining = fields.Boolean(
-        'Remaining to transfer', compute='_compute_has_remaining',
+        'Remaining to transfer', compute='_compute_has_remaining', compute_sudo=True,
         help='Part of the request is not on a transfer yet (it was short at approval).')
     is_requisition_free = fields.Boolean(
         'Not on a Purchase Request', compute='_compute_is_requisition_free', search='_search_is_requisition_free',
@@ -119,7 +121,12 @@ class MemberApproval(models.Model):
     line_ids = fields.One2many('material.request.line', 'approval_id', string='Products', copy=True)
     # Products already on the lines, so the line's product dropdown can hide them.
     selected_product_ids = fields.Many2many(
-        'product.product', compute='_compute_selected_product_ids')
+        'product.product', compute='_compute_selected_product_ids', compute_sudo=True)
+
+    @api.depends('picking_ids')
+    def _compute_transfer_count(self):
+        for rec in self:
+            rec.transfer_count = len(rec.picking_ids)
 
     @api.depends('line_ids.shortage_qty')
     def _compute_has_shortage(self):
@@ -464,6 +471,8 @@ class MemberApproval(models.Model):
         
         if not self.rejection_reason:
             raise ValidationError(_('Please provide a rejection reason.'))
+        # who decides at this step rejects (the button shows only to them)
+        self._check_decider(_('reject'))
 
         self.state = 'rejected'
         
@@ -712,14 +721,25 @@ class MemberApproval(models.Model):
             raise ValidationError(_('A request in "%(state)s" cannot be reverted to "%(target)s".') % {
                 'state': dict(self._fields['state'].selection).get(self.state),
                 'target': dict(self._fields['state'].selection).get(target_state, target_state)})
+        self._check_decider(_('revert'))
+
+    def _check_decider(self, action):
+        """Only who decides at the current step: the HOD in HOD Approval, the
+        CFO or the COO in Budget Approval, the CFO in Shariah Hold."""
+        self.ensure_one()
         if self.env.su or self.env.user.has_group('base.group_system'):
             return
+        user = self.env.user
         if self.state == 'hod_approval':
-            if self.department_id and self.department_id.manager_id != self.env.user.employee_id:
-                raise AccessError(_('Only the HOD of the department can revert this request.'))
-        elif not (self.env.user.has_group('bn_material_request.menu_group_material_request_cfo')
-                  or self.env.user.has_group('bn_material_request.menu_group_material_request_coo')):
-            raise AccessError(_('Only the CFO or the COO can revert a request in Budget Approval.'))
+            if not self.is_current_user_hod:
+                raise AccessError(_('Only the HOD of the department can %s this request.') % action)
+        elif self.state == 'committee_approval':
+            if not (user.has_group('bn_material_request.menu_group_material_request_cfo')
+                    or user.has_group('bn_material_request.menu_group_material_request_coo')):
+                raise AccessError(_('Only the CFO or the COO can %s a request in Budget Approval.') % action)
+        elif self.state == 'shariah_hold':
+            if not user.has_group('bn_material_request.menu_group_material_request_cfo'):
+                raise AccessError(_('Only the CFO can %s a request on Shariah Hold.') % action)
 
     def action_process_revert(self, reason, target_state):
         """Process the revert action based on the selected target state."""

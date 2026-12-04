@@ -21,8 +21,12 @@
             </xpath>
 
             <xpath expr="//header" position="inside">
+                <!-- Confirm (a request entered by hand, after its Confirm), and Draft for a
+                     request made for the products of Material Requests: it has no Confirm step
+                     and nothing else moved it on (the server already allowed it) -->
                 <button string="Procurement Approve" name="action_procurement_approve" type="object"
-                        class="oe_highlight" invisible="state != 'confirm'"
+                        class="oe_highlight"
+                        invisible="is_blanket_order or not (state == 'confirm' or (state == 'draft' and material_request_ids))"
                         groups="bn_procurement_workflow.group_procurement_manager"/>
                 <button string="Defer" name="action_open_defer_wizard" type="object"
                         invisible="state not in ('draft', 'confirm')"
@@ -52,7 +56,7 @@
                  lines not yet on an RFQ, through "Create RFQs for Remaining Products".
                  Once someone is assigned to the request, only they see either button. -->
             <xpath expr="//button[@name='action_create_multi_vendor_rfqs']" position="attributes">
-                <attribute name="invisible">state not in ('procurement_approval') or not is_rfq_creator_allowed</attribute>
+                <attribute name="invisible">state != 'procurement_approval' or not is_rfq_creator_allowed or not has_lines_to_rfq</attribute>
             </xpath>
 
             <xpath expr="//field[@name='user_id']" position="after">

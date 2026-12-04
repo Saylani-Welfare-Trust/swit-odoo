@@ -38,7 +38,9 @@ class WelfareRecurringLine(models.Model):
     employee_category_id_officer = fields.Many2one('hr.employee.category', string='Officer Employee Category', default=lambda self: self.env.ref('bn_welfare.assigned_officer_hr_employee_category', raise_if_not_found=False).id)
         
     donee_id = fields.Many2one('res.partner', string="Donee", related='welfare_id.donee_id', store=True)
-    product_id = fields.Many2one('product.product', string="Product")
+    # the products of its welfare line: Is Welfare, or the HOD products added at HOD Approval
+    product_id = fields.Many2one('product.product', string="Product",
+                                 domain="['|', ('product_tmpl_id.is_welfare', '=', True), ('product_tmpl_id.is_hod', '=', True)]")
     analytic_account_id = fields.Many2one('account.analytic.account', string="Branch", index='btree_not_null')
     analytic_account_domain = fields.Char('Analytic Account Domain', compute='_compute_analytic_account_domain', default="[]", store=True)
     disbursement_category_id = fields.Many2one('disbursement.category', string="Disbursement Category")
@@ -55,7 +57,7 @@ class WelfareRecurringLine(models.Model):
     amount = fields.Monetary('Amount', currency_field='currency_id')
     quantity = fields.Float('Quantity', default=1.0)
     on_hand_qty = fields.Float(
-        string='On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        string='On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
         help="On hand in the warehouse of the line's Branch / Site.")
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 

@@ -7,7 +7,7 @@
         <field name="inherit_id" ref="account.account_analytic_distribution_model_form_inherit"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='product_categ_id']" position="after">
-                <field name="analytic_account_id" string="Branch" options="{'no_create': True, 'no_edit': True, 'no_open': True}" domain="[('location_option_id.name', '=', 'Branch')]" />
+                <field name="analytic_account_id" string="Branch" options="{'no_create': True, 'no_edit': True, 'no_open': True}" domain="[('location_level', '=', 'branch')]" />
             </xpath>
 
             <xpath expr="//field[@name='product_id']" position="attributes">

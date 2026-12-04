@@ -41,6 +41,17 @@ class AccountMove(models.Model):
         help="Comma-separated references of the related Goods Receipt Notes."
     )
 
+    # buttons of the bill form: Finance confirms and Treasury pays only the
+    # bills of a Purchase Order
+    po_bill = fields.Boolean(string='Purchase Order Bill', compute='_compute_po_bill',
+                             help='A vendor bill of a Purchase Order: posted only by Finance Confirm & Post, '
+                                  'paid only once Finance has confirmed it.')
+
+    @api.depends('move_type', 'line_ids.purchase_line_id')
+    def _compute_po_bill(self):
+        for move in self:
+            move.po_bill = move.move_type == 'in_invoice' and bool(move.line_ids.purchase_line_id)
+
     @api.depends('line_ids.purchase_line_id.order_id.picking_ids')
     def _compute_grn_ids(self):
         for move in self:
@@ -75,6 +86,9 @@ class AccountMove(models.Model):
             raise UserError(_('%s is cancelled: it cannot be confirmed.') % self.display_name)
         if self.finance_confirmed:
             raise UserError(_('%s is already confirmed by Finance.') % self.display_name)
+        if not self._waiting_for_finance():
+            raise UserError(_('%s is posted and is not the bill of a Purchase Order: Finance has '
+                              'nothing to confirm.') % self.display_name)
 
         now = fields.Datetime.now()
         self.write({
@@ -96,6 +110,39 @@ class AccountMove(models.Model):
         if self.state == 'draft':
             self.action_post()
         return True
+
+    def _waiting_for_finance(self):
+        """The bill shows a Finance button: a draft vendor bill (Finance Confirm
+        & Post), or a Purchase Order bill posted without Finance (Finance
+        Confirm), as in the form's buttons."""
+        self.ensure_one()
+        if self.move_type != 'in_invoice' or self.finance_confirmed:
+            return False
+        return self.state == 'draft' or (self.state == 'posted' and self.po_bill)
+
+    def action_finance_confirm_and_post_selected(self):
+        """Finance Confirm & Post on the vendor bills selected in the list: each
+        is confirmed and posted as from its form. Bills already confirmed,
+        cancelled or not vendor bills are left as they are; if one bill
+        cannot be posted, none is (the message names it)."""
+        if not self.env.su and not self.env.user.has_group('bn_procurement_finance.group_finance'):
+            raise ValidationError(_('Only Finance users can confirm vendor bills.'))
+        bills = self.filtered(lambda m: m._waiting_for_finance())
+        if not bills:
+            raise UserError(_('None of the selected bills is waiting for Finance: they are already '
+                              'confirmed, posted without a Purchase Order, cancelled or not vendor bills.'))
+        for bill in bills:
+            try:
+                bill.action_finance_confirm_and_post()
+            except (UserError, ValidationError) as error:
+                raise UserError(_('%(bill)s: %(error)s\nNo bill was confirmed.',
+                                  bill=bill.display_name, error=error.args[0])) from error
+        message = _('%s bill(s) confirmed by Finance and posted, forwarded to Treasury.', len(bills))
+        skipped = len(self) - len(bills)
+        if skipped:
+            message += ' ' + _('%s selected bill(s) left as they are (not waiting for Finance).', skipped)
+        return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+            'type': 'success', 'message': message, 'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'}}}
 
     def action_bulk_set_date_reference(self):
         """Open the wizard to set the bill date and vendor reference on all
@@ -150,6 +197,16 @@ class AccountMove(models.Model):
         return action
 
     def _post(self, soft=True):
+        # a Purchase Order bill is posted by Finance Confirm & Post only (which
+        # confirms it first), not by Confirm / Post Entries: else it is posted
+        # without the Finance match and cannot be paid
+        unconfirmed = self.filtered(lambda m: m._is_purchase_order_bill() and not m.finance_confirmed)
+        if unconfirmed:
+            raise UserError(_(
+                '%s: the bill of a Purchase Order is posted by Finance with "Finance Confirm & Post", '
+                'after matching it with the vendor invoice (from the bill, or for several bills: select '
+                'them in the Bills list and click "Finance Confirm & Post"). Nothing was posted.')
+                % ', '.join(unconfirmed.mapped('display_name')))
         posted = super()._post(soft)
         posted.filtered(lambda move: move.move_type == 'in_invoice')._apply_po_advance_payments()
         return posted
@@ -230,6 +287,48 @@ class AccountMove(models.Model):
                 'bill of that order and cannot be allocated to another bill.',
                 ', '.join(advance.purchase_order_id.mapped('display_name'))))
         return super().js_assign_outstanding_line(line_id)
+
+    def button_draft(self):
+        """A bill reset to draft is matched again by Finance before it is
+        posted and paid again: its Finance confirmation is withdrawn."""
+        paid = self.filtered(lambda m: m.move_type == 'in_invoice' and m.payment_state in ('partial', 'in_payment', 'paid'))
+        if paid:
+            raise UserError(_(
+                '%s is already (partly) paid: cancel or unreconcile its payment first, then reset it to draft.')
+                % ', '.join(paid.mapped('display_name')))
+        confirmed = self.filtered(lambda m: m.move_type == 'in_invoice' and (m.finance_confirmed or m.forwarded_to_treasury))
+        res = super().button_draft()
+        if confirmed:
+            confirmed.write({
+                'finance_confirmed': False, 'finance_confirmed_by': False, 'finance_confirmed_date': False,
+                'forwarded_to_treasury': False, 'treasury_forwarded_by': False, 'treasury_forwarded_date': False,
+            })
+            for bill in confirmed:
+                bill.message_post(body=_('Reset to draft: Finance confirms it again before it is posted and paid.'))
+        return res
+
+    def unlink(self):
+        # checked before Odoo deletes the journal items (its own messages and
+        # access errors on the lines would come first otherwise)
+        self._check_vendor_bill_unlink()
+        return super().unlink()
+
+    def _check_vendor_bill_unlink(self):
+        """A vendor bill is deleted only in Draft. Of the Purchase users, only
+        the Purchase Administrator deletes one (the Accounting users keep
+        Odoo's right to delete a draft)."""
+        if self.env.su:
+            return
+        bills = self.filtered(lambda m: m.move_type in ('in_invoice', 'in_refund'))
+        if not bills:
+            return
+        not_draft = bills.filtered(lambda m: m.state != 'draft')
+        if not_draft:
+            raise UserError(_('Only a draft vendor bill can be deleted. Not deleted: %s',
+                              ', '.join(not_draft.mapped('display_name'))))
+        user = self.env.user
+        if not (user.has_group('purchase.group_purchase_manager') or user.has_group('account.group_account_invoice')):
+            raise UserError(_('Only a Purchase Administrator can delete a draft vendor bill.'))
 
     @api.ondelete(at_uninstall=False)
     def _unlink_except_po_advance_payment(self):

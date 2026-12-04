@@ -18,6 +18,12 @@ class AdvanceDonationLineSync(models.Model):
         help='The amount reserved for this donation line'
     )   
 
+    def _release_reservation(self, amount):
+        """A record no longer uses `amount` of this line (removed, rejected)."""
+        for line in self:
+            line.write({'reserved_amount': max((line.reserved_amount or 0.0) - (amount or 0.0), 0.0),
+                        'is_reserved': False})
+
     def _register_disbursement(self, amount, total_amount, welfare=None, welfare_line=None, record_name=''):
         """A welfare / recurring line funded by this donation line was paid:
         record the disbursement and mark the line disbursed once all of it is used."""

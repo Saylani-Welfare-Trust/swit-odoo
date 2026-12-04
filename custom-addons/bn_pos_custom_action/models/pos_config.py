@@ -13,7 +13,7 @@ class PosConfig(models.Model):
     # paid at it are tagged with it (not with the cashier's branch).
     analytic_account_id = fields.Many2one(
         'account.analytic.account', string="Branch", index='btree_not_null',
-        domain="[('location_option_id.name', '=', 'Branch')]",
+        domain="[('location_level', '=', 'branch')]",
         help="Analytic account (Branch) of this shop: its sessions, orders, receipts (DN #) "
              "and the POS records made at it carry this branch.")
     branch_code = fields.Char(related='analytic_account_id.code', string="Branch Code")

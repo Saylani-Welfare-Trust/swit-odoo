@@ -20,29 +20,36 @@ class ReturnMicrofinanceProduct(models.TransientModel):
 
     def action_recovery_done(self):
         self.microfinance_id._mf_check(_('Recover'), ('in_recovery',), 'bn_microfinance.microfinance_recovery_group')
-        if not self.product_id or not self.destination_location_id:
-            raise UserError(_('Please select the product and the destination location.'))
+        if not self.destination_location_id:
+            raise UserError(_('Please select the destination location.'))
+        loan = self.microfinance_id
+        # every product the donee got, at its quantity (a loan of one product: that one)
+        products = [(line.product_id, line.quantity) for line in loan.product_line_ids] \
+            or ([(self.product_id, 1.0)] if self.product_id else [])
+        if not products:
+            raise UserError(_('%s has no products to take back.') % loan.display_name)
         # once: the loan stays In Recovery until its recovery receipt is validated
-        open_recovery = self.microfinance_id.sudo().picking_ids.filtered(
+        open_recovery = loan.sudo().picking_ids.filtered(
             lambda p: p.picking_type_id.program_type == 'microfinance_recovery' and p.state not in ('done', 'cancel'))
         if open_recovery:
             raise UserError(_('The recovery of %(loan)s is already on its way (%(receipt)s): validate or cancel it first.') % {
-                'loan': self.microfinance_id.display_name, 'receipt': ', '.join(open_recovery.mapped('name'))})
+                'loan': loan.display_name, 'receipt': ', '.join(open_recovery.mapped('name'))})
         # Stock created as superuser: the Recovery group checked above is the gate.
-        stock_move = self.env['stock.move'].sudo().create({
+        customers = self.env.ref('stock.stock_location_customers')
+        stock_move = self.env['stock.move'].sudo().create([{
             'name': f'Recovered Product of Loan {self.source_document}',
-            'product_id': self.product_id.id,
-            'product_uom': self.product_id.uom_id.id,
-            'product_uom_qty': 1,  # Decrease 1 unit
-            'location_id': self.env.ref('stock.stock_location_customers').id,
-            'location_dest_id': self.destination_location_id.id
-        })
+            'product_id': product.id,
+            'product_uom': product.uom_id.id,
+            'product_uom_qty': quantity,
+            'location_id': customers.id,
+            'location_dest_id': self.destination_location_id.id,
+        } for product, quantity in products])
 
         picking = self.env['stock.picking'].sudo().create({
             'partner_id': self.donee_id.id,
             'picking_type_id': self.env['stock.warehouse']._get_program_type(
                 'microfinance_recovery', self.destination_location_id).id,
-            'move_ids_without_package': [(6, 0, [stock_move.id])],
+            'move_ids_without_package': [(6, 0, stock_move.ids)],
             'origin': self.source_document,
             'source_record_ref': '%s,%s' % (self.microfinance_id._name, self.microfinance_id.id) if self.microfinance_id else False,
             'location_id': self.env.ref('stock.stock_location_customers').id,

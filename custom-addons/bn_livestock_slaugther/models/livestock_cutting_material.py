@@ -119,7 +119,7 @@ class LivestockCuttingMaterial(models.Model):
 
     on_hand_qty = fields.Float(
         string='On Hand',
-        compute='_compute_on_hand_qty'
+        compute='_compute_on_hand_qty', compute_sudo=True
     )
 
     @api.depends('product_id')
@@ -210,7 +210,8 @@ class LivestockCuttingMaterial(models.Model):
         if qty <= 0:
             return self.env['stock.move']
         # the button is the Livestock group's: the stock step itself is done as superuser
-        if source.usage == 'internal':
+        # only with Stop Negative Stock: otherwise stock may go below zero
+        if source.usage == 'internal' and (source.company_id or self.env.company).stop_negative_stock:
             available = product.sudo().with_context(location=source.id).qty_available
             if available < qty:
                 raise ValidationError(

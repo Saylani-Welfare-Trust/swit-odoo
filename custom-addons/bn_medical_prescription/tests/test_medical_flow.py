@@ -103,6 +103,7 @@ class TestMedicalFlow(TransactionCase):
         self.assertFalse(self.session.pos_get_medical_prescriptions(self.patient.id, ''))
 
     def test_approval_needs_stock(self):
+        self.env.company.stop_negative_stock = True
         _order, prescription = self._till()
         prescription = prescription.with_user(self.doctor_user)
         self.assertEqual(prescription.category_name, 'OPD Consultation', "shown outside the user's product categories")
@@ -213,7 +214,16 @@ class TestMedicalFlow(TransactionCase):
             'groups_id': [(6, 0, [self.env.ref('base.group_user').id, self.env.ref('bn_medical_pos.group_medical_manager').id])]})
         self.assertIn('name="price_unit"', self.env['medical.prescription'].with_user(manager).get_view(view.id)['arch'])
 
+    def test_approval_without_stop_negative_stock(self):
+        """Stop Negative Stock off: no stock is needed on hand to prescribe."""
+        self.env.company.stop_negative_stock = False
+        _order, prescription = self._till()
+        prescription.write({'line_ids': [(0, 0, {'product_id': self.medicine.id, 'qty': 2, 'price_unit': 50})]})
+        prescription.action_approve()
+        self.assertEqual(prescription.state, 'approved')
+
     def test_doctor_chooses_the_location(self):
+        self.env.company.stop_negative_stock = True
         _order, prescription = self._till()
         self.assertEqual(prescription.location_id, self.location, "the counter's stock location by default")
         shelf = self.env['stock.location'].create({'name': 'MH Shelf', 'usage': 'internal', 'location_id': self.location.location_id.id})

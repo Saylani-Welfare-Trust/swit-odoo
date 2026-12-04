@@ -34,7 +34,9 @@ class ArrangeBudgetWizard(models.TransientModel):
             raise UserError(_('Only the CFO can arrange the budget.'))
         if not order.shariah_hold:
             raise UserError(_('This RFQ is not waiting for the CFO.'))
-        transfer_model = self.env['shariah.transfer']
+        # The CFO role is checked above; the Shariah ledger is written by Shariah users only,
+        # so the transfers are made and posted as superuser.
+        transfer_model = self.env['shariah.transfer'].sudo()
         transfers = transfer_model
         for line in self.line_ids:
             if not line.source_id:

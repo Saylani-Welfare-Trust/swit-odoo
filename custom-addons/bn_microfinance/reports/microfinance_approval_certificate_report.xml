@@ -238,8 +238,8 @@
                                     <span><t t-esc="doc.donee_id.name or '-'"/></span>
                                 </div>
                                 <div class="summary-row">
-                                    <span><strong>Approved Product:</strong></span>
-                                    <span><t t-esc="doc.product_id.name or '-'"/></span>
+                                    <span><strong>Approved Products:</strong></span>
+                                    <span><t t-esc="', '.join('%s x %g' % (l.product_id.name, l.quantity) for l in doc.product_line_ids) or '-'"/></span>
                                 </div>
                                 <div class="summary-row">
                                     <span><strong>Total Loan Amount:</strong></span>

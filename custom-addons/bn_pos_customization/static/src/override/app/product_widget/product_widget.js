@@ -21,7 +21,10 @@ patch(ProductsWidget.prototype, {
                 list = [];
             }
         }
-        
+        // products never shown on the list (Odoo's tip product; the program
+        // products added only by their POS Action, bn_pos_custom_action)
+        const hidden = this.getProductListToNotDisplay();
+        list = list.filter((product) => !hidden.includes(product.id));
         return list.sort(function (a, b) {
             return a.display_name.localeCompare(b.display_name);
         });

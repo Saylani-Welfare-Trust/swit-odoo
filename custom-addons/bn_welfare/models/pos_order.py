@@ -1,8 +1,15 @@
-from odoo import models
+from odoo import api, models
 
 
 class PosOrder(models.Model):
     _inherit = 'pos.order'
+
+    @api.model
+    def _pos_process_products(self):
+        """Welfare disbursement / return: added by the Welfare POS Actions."""
+        res = super()._pos_process_products()
+        res['welfare_product'] = ('welfare', 'welfare_return')
+        return res
 
     def _pos_documents(self, extra_data):
         res = super()._pos_documents(extra_data)

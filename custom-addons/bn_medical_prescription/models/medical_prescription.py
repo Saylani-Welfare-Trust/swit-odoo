@@ -146,6 +146,9 @@ class MedicalPrescription(models.Model):
     def _check_on_hand(self):
         """Stock-tracked products must be on hand at the counter's location"""
         for prescription in self.sudo():
+            # only with Stop Negative Stock: otherwise stock may go below zero
+            if not prescription.company_id.stop_negative_stock:
+                continue
             products = prescription.line_ids.product_id.filtered(lambda p: p.detailed_type == 'product')
             empty = prescription._stock_products(products).filtered(lambda p: p.qty_available <= 0)
             if empty:

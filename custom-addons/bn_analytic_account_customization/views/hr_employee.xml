@@ -7,7 +7,7 @@
         <field name="inherit_id" ref="hr.view_employee_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='work_location_id']" position="after">
-                <field name="analytic_account_id" string="Branch Location" options="{'no_create': True, 'no_edit': True, 'no_open': True}" domain="[('location_option_id.name', '=', 'Branch')]" required="1" />
+                <field name="analytic_account_id" string="Branch Location" options="{'no_create': True, 'no_edit': True, 'no_open': True}" domain="[('location_level', '=', 'branch')]" required="1" />
                 <field name="zone_id" options="{'no_open': True}" invisible="not zone_id"/>
                 <field name="city_id" options="{'no_open': True}"/>
             </xpath>

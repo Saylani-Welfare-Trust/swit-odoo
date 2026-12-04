@@ -61,7 +61,8 @@ class WelfareLine(models.Model):
         store=True,
         readonly=True,
     )    
-    product_domain = fields.Char('Product Domain', compute='_compute_product_domain', default="[]", store=True)
+    # computed live (not saved): a saved filter kept the old rule on older lines
+    product_domain = fields.Char('Product Domain', compute='_compute_product_domain')
     analytic_account_domain = fields.Char('Analytic Account Domain', compute='_compute_analytic_account_domain', default="[]", store=True)
     employee_category_id_officer = fields.Many2one(
         'hr.employee.category', 
@@ -86,7 +87,7 @@ class WelfareLine(models.Model):
     
 
     on_hand_qty = fields.Float(
-        string='On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        string='On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
         help="On hand in the warehouse of the line's Branch / Site.")
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 
@@ -352,14 +353,6 @@ class WelfareLine(models.Model):
         
         return result
             
-    @api.model
-    def _refresh_product_domain(self):
-        """Upgrade: lines saved with the old "all products" domain get the Is Welfare one."""
-        lines = self.search([('product_domain', 'in', ('[]', False))])
-        if lines:
-            self.env.add_to_compute(self._fields['product_domain'], lines)
-            lines.flush_recordset(['product_domain'])
-
     @api.constrains('product_id', 'is_hod', 'disbursement_application_type_id')
     def _check_welfare_product(self):
         """What the product picker offers, also on save (import / RPC). HOD lines are

@@ -367,6 +367,33 @@ class TestSources(PlanningCase):
         self.assertEqual(self._line_of(inst[1]).status, 'cancelled', 'written off: the unpaid instalment is not due')
         self.assertEqual(self._line_of(inst[0]).status, 'done')
 
+    def test_microfinance_one_plan_line_per_product(self):
+        env = self.env
+        scheme = env['microfinance.scheme'].create({'name': 'PL Scheme 2', 'prefix': 'PLS2/', 'installment_type': 'monthly'})
+        scheme_line = env['microfinance.scheme.line'].create(
+            {'microfinance_scheme_id': scheme.id, 'name': 'Solar', 'asset_type': 'movable_asset'})
+        Product = env['product.product']
+        plate = Product.create({'name': 'PL Plate', 'type': 'product', 'list_price': 30000, 'is_microfinance': True})
+        battery = Product.create({'name': 'PL Battery', 'type': 'product', 'list_price': 40000, 'is_microfinance': True})
+        loan = env['microfinance'].create({
+            'donee_id': self.donee.id, 'microfinance_scheme_id': scheme.id, 'microfinance_scheme_line_id': scheme_line.id,
+            'warehouse_location_id': self.wh_gulshan.lot_stock_id.id, 'delivery_date': self.d(5),
+            'product_line_ids': [(0, 0, {'product_id': plate.id, 'quantity': 2}),
+                                 (0, 0, {'product_id': battery.id, 'quantity': 1})]})
+        loan.state = 'hod_approve'
+        lines = env['planning.line'].search([('source_model', '=', 'microfinance'), ('source_id', '=', loan.id)])
+        self.assertEqual(sorted(lines.mapped(lambda l: (l.product_id.name, l.quantity))),
+                         [('PL Battery', 1.0), ('PL Plate', 2.0)], 'each product is planned out')
+        self.assertEqual(set(lines.mapped('direction')), {'out'})
+        # the HOD varies the products: the plan follows
+        loan.product_line_ids.filtered(lambda l: l.product_id == plate).sudo().quantity = 3
+        lines = env['planning.line'].search([('source_model', '=', 'microfinance'), ('source_id', '=', loan.id)])
+        self.assertEqual(lines.filtered(lambda l: l.product_id == plate).quantity, 3)
+        loan.product_line_ids.filtered(lambda l: l.product_id == battery).sudo().unlink()
+        lines = env['planning.line'].search([('source_model', '=', 'microfinance'), ('source_id', '=', loan.id),
+                                             ('status', '!=', 'cancelled')])
+        self.assertEqual(lines.product_id, plate)
+
     def test_resync_repairs_missed_updates(self):
         welfare = self._welfare(self.d(3))
         welfare.state = 'approve'
@@ -703,3 +730,131 @@ class TestAccess(PlanningCase):
         week.with_user(self.head).unlink()
         self.assertEqual(auto.plan_id, month, 'its program lines go to the next plan covering them')
         self.assertFalse(manual.exists(), 'its manual lines are deleted with it')
+
+
+@tagged('post_install', '-at_install')
+class TestSchedules(PlanningCase):
+    """Plan Schedules create the daily, weekly and monthly plans, and the
+    program lines (Welfare, Microfinance) land in them."""
+
+    def _schedule(self, period, warehouses=None, programs=None, **vals):
+        vals = dict({'period': period, 'warehouse_ids': [(6, 0, (warehouses or self.wh_gulshan).ids)]}, **vals)
+        if programs:
+            vals['program_ids'] = [(6, 0, programs.ids)]
+        return self.env['planning.schedule'].with_user(self.head).create(vals)
+
+    def _microfinance(self, date):
+        env = self.env
+        scheme = env['microfinance.scheme'].create({'name': 'PS Scheme', 'prefix': 'PSS/', 'installment_type': 'monthly'})
+        scheme_line = env['microfinance.scheme.line'].create(
+            {'microfinance_scheme_id': scheme.id, 'name': 'Solar', 'asset_type': 'movable_asset'})
+        plate = env['product.product'].create(
+            {'name': 'PS Plate', 'type': 'product', 'list_price': 30000, 'is_microfinance': True})
+        loan = env['microfinance'].create({
+            'donee_id': self.donee.id, 'microfinance_scheme_id': scheme.id, 'microfinance_scheme_line_id': scheme_line.id,
+            'warehouse_location_id': self.wh_gulshan.lot_stock_id.id, 'delivery_date': date,
+            'product_line_ids': [(0, 0, {'product_id': plate.id, 'quantity': 1})]})
+        loan.state = 'hod_approve'
+        return self.env['planning.line'].search([('source_model', '=', 'microfinance'), ('source_id', '=', loan.id)])
+
+    def test_dates_of_each_period(self):
+        wed = date(2026, 12, 2)  # a Wednesday
+        daily = self._schedule('daily', periods_ahead=3)
+        self.assertEqual(daily._starts(wed), [wed, date(2026, 12, 3), date(2026, 12, 4)])
+        weekly = self._schedule('weekly', weekday='0', periods_ahead=2)
+        self.assertEqual(weekly._starts(wed), [date(2026, 11, 30), date(2026, 12, 7)], 'weeks start on Monday')
+        weekly.weekday = '2'
+        self.assertEqual(weekly._starts(wed)[0], wed)
+        monthly = self._schedule('monthly', month_day=15, periods_ahead=2)
+        self.assertEqual(monthly._starts(wed), [date(2026, 11, 15), date(2026, 12, 15)])
+        monthly.month_day = 1
+        self.assertEqual(monthly._starts(wed), [date(2026, 12, 1), date(2027, 1, 1)])
+        self.assertEqual(len(monthly.upcoming.splitlines()), 2, 'the next plans are shown')
+
+    def test_defaults_and_limits(self):
+        self.assertEqual(self._schedule('daily').periods_ahead, 7)
+        self.assertEqual(self._schedule('weekly').periods_ahead, 2)
+        self.assertEqual(self._schedule('monthly').periods_ahead, 1)
+        typed = self.env['planning.type'].create({'name': 'PS Food', 'program_ids': [(6, 0, self.p_kitchen.ids)]})
+        schedule = self._schedule('daily', planning_type_id=typed.id)
+        self.assertEqual(schedule.program_ids, self.p_kitchen, 'the type fills the programs')
+        self.assertEqual(schedule.name, 'Daily plan: PS Food')
+        with self.assertRaises(ValidationError):
+            self._schedule('monthly', month_day=30)
+        with self.assertRaises(ValidationError):
+            self._schedule('weekly', periods_ahead=20)
+
+    def test_weekly_schedule_creates_plans_once_per_warehouse(self):
+        schedule = self._schedule('weekly', self.wh_gulshan | self.wh_lahore, self.p_welfare,
+                                  weekday=str(self.today.weekday()))
+        schedule.with_user(self.head).action_create_plans()
+        plans = schedule.plan_ids
+        self.assertEqual(len(plans), 4, '2 weeks x 2 warehouses')
+        self.assertEqual(set(plans.mapped('period')), {'weekly'})
+        self.assertEqual(set(plans.mapped('state')), {'draft'})
+        self.assertEqual(sorted(set(plans.mapped('from_date'))), [self.today, self.d(7)])
+        self.assertEqual(plans.program_ids, self.p_welfare)
+        self.assertEqual(schedule.plan_count, 4)
+        # run again (the nightly job): nothing new
+        self.assertFalse(self.env['planning.schedule']._cron_create_plans())
+        self.assertEqual(len(schedule.plan_ids), 4)
+        self.assertIn('0 plan(s) created', schedule.last_result)
+        self.assertFalse(schedule.message_ids.tracking_value_ids.filtered(
+            lambda t: t.field_id.name in ('last_run', 'last_result')), 'the run log stays out of the chatter')
+
+    def test_welfare_and_microfinance_lines_land_in_scheduled_plans(self):
+        welfare = self._welfare(self.d(3))
+        welfare.state = 'approve'
+        w_line = self._line_of(welfare.welfare_line_ids)
+        mf_lines = self._microfinance(self.d(5))
+        self.assertTrue(mf_lines)
+        self.assertFalse(w_line.plan_id, 'no plan yet: the line waits')
+        waiting = self.p_welfare.waiting_count
+        self.assertGreaterEqual(waiting, 1)
+
+        daily = self._schedule('daily', programs=self.p_welfare)
+        monthly = self._schedule('monthly', month_day=min(self.today.day, 28))
+        (daily | monthly)._create_plans()
+        self.assertEqual(w_line.plan_id.schedule_id, daily, 'Welfare goes to its daily plan')
+        self.assertEqual(w_line.plan_id.from_date, self.d(3))
+        self.assertEqual(mf_lines.plan_id.schedule_id, monthly, 'Microfinance (not daily) goes to the monthly plan')
+        self.p_welfare.invalidate_recordset(['waiting_count'])
+        self.assertEqual(self.p_welfare.waiting_count, waiting - 1)
+
+    def test_clashing_plan_is_skipped(self):
+        existing = self._plan('weekly', self.today, programs=self.p_welfare)
+        schedule = self._schedule('weekly', programs=self.p_welfare, weekday=str(self.today.weekday()))
+        new = schedule._create_plans()
+        self.assertEqual(new.mapped('from_date'), [self.d(7)], 'the week already planned is left alone')
+        self.assertIn(existing.display_name, schedule.last_result)
+        # another program does not clash
+        other = self._schedule('weekly', programs=self.p_kitchen, weekday=str(self.today.weekday()))
+        self.assertEqual(len(other._create_plans()), 2)
+
+    def test_warehouse_without_branch_and_paused(self):
+        bare = self.env['stock.warehouse'].create({'name': 'PS Bare', 'code': 'PSB'})
+        schedule = self._schedule('daily', bare, periods_ahead=1)
+        self.assertFalse(schedule._create_plans())
+        self.assertIn('no Branch / Site', schedule.last_result)
+        paused = self._schedule('daily', periods_ahead=1, active=False)
+        self.assertFalse(paused._create_plans())
+
+    def test_access(self):
+        schedule = self._schedule('daily', periods_ahead=1)
+        schedule.with_user(self.planner).read(['name'])
+        with self.assertRaises(AccessError):
+            schedule.with_user(self.planner).action_create_plans()
+        with self.assertRaises(AccessError):
+            self.env['planning.schedule'].with_user(self.planner).create(
+                {'period': 'daily', 'warehouse_ids': [(6, 0, self.wh_gulshan.ids)]})
+
+    def test_program_setup_helpers(self):
+        self.assertIn('Automatic', self.p_welfare.how_it_works)
+        self.assertIn('Manual', self.p_kitchen.how_it_works)
+        action = self.p_kitchen.with_user(self.head).action_new_schedule()
+        self.assertEqual(action['context']['default_period'], 'daily')
+        schedule = self.env['planning.schedule'].with_user(self.head).with_context(action['context']).create(
+            {'warehouse_ids': [(6, 0, self.wh_gulshan.ids)]})
+        self.assertEqual((schedule.period, schedule.program_ids, schedule.periods_ahead),
+                         ('daily', self.p_kitchen, 7))
+        self.assertEqual(self.p_kitchen.schedule_count, 1)

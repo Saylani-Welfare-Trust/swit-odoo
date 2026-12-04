@@ -123,13 +123,13 @@ class PlanningLine(models.Model):
                                                 readonly=True, copy=False)
     transfer_picking_id = fields.Many2one('stock.picking', string='Internal Transfer', readonly=True, copy=False)
     transferred = fields.Boolean(compute='_compute_transferred', store=True)
-    on_hand_qty = fields.Float('On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+    on_hand_qty = fields.Float('On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
                                help="On hand in the line's warehouse.")
     covered_qty = fields.Float(
-        'Covered', compute='_compute_stock_cover', digits='Product Unit of Measure',
+        'Covered', compute='_compute_stock_cover', compute_sudo=True, digits='Product Unit of Measure',
         help="What the free stock of the line's warehouse covers, shared out over the planned goods lines "
              "of the product by date (earliest first).")
-    short_qty = fields.Float('Short', compute='_compute_stock_cover', digits='Product Unit of Measure',
+    short_qty = fields.Float('Forecast', compute='_compute_stock_cover', compute_sudo=True, digits='Product Unit of Measure',
                              help='Quantity not covered by the free stock of its warehouse.')
     supply_picking_ids = fields.Many2many(
         'stock.picking', 'planning_line_supply_picking_rel', 'line_id', 'picking_id',
@@ -453,7 +453,6 @@ class PlanningLine(models.Model):
     def _sync_records(self, records):
         Line = self.sudo().with_context(planning_sync=True, active_test=False)
         model = records._name
-        spec = SOURCES[model]
         existing = Line.search([('source_model', '=', model), ('source_id', 'in', records.ids)])
         index = {(line.source_id, line.source_role): line for line in existing}
         programs = self._program_by_code()

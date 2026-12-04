@@ -12,6 +12,7 @@
                     <field name="welfare_line_id" invisible="1"/>
                     <field name="recurring_line_id" invisible="1"/>
                     <field name="microfinance_id" invisible="1"/>
+                    <field name="microfinance_product_line_id" invisible="1"/>
                     <field name="livestock_slaughter_id" invisible="1"/>  <!-- NEW -->
                 </group>
                 <footer>
@@ -35,6 +36,7 @@
                     <field name="welfare_line_id" invisible="1"/>
                     <field name="recurring_line_id" invisible="1"/>
                     <field name="microfinance_id" invisible="1"/>
+                    <field name="microfinance_product_line_id" invisible="1"/>
                     <field name="livestock_slaughter_id" invisible="1"/>  <!-- NEW -->
                 </group>
                 <field name="donation_line_ids">

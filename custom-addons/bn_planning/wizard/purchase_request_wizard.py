@@ -251,7 +251,7 @@ class MonthlyPlanningPrWizardLine(models.TransientModel):
     warehouse_id = fields.Many2one('stock.warehouse', string='Warehouse')
     on_hand_qty = fields.Float('Free Here', digits='Product Unit of Measure',
                                help='On hand and not reserved in the warehouse of the lines: used first.')
-    need_qty = fields.Float('Short', digits='Product Unit of Measure',
+    need_qty = fields.Float('Forecast', digits='Product Unit of Measure',
                             help='Demand (less Already Ordered) not covered by the stock here.')
     available_elsewhere_qty = fields.Float(
         'Spare Elsewhere', digits='Product Unit of Measure',

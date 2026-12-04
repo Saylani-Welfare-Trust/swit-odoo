@@ -9,7 +9,8 @@ class PosOrder(models.Model):
     _inherit = 'pos.order'
 
     donor_receipt_state = fields.Selection(
-        [('sent', 'Sent'), ('failed', 'Failed'), ('skipped', 'Not Needed')],
+        [('sent', 'Sent'), ('failed', 'Failed'), ('skipped', 'Not Needed'),
+         ('off', 'Held (switched off)'), ('resend', 'To Send (switched on again)')],
         string='Donor Receipt (WhatsApp / SMS)', copy=False, index='btree_not_null', readonly=True)
     donor_receipt_result = fields.Char('Donor Receipt Result', copy=False, readonly=True)
 
@@ -31,25 +32,33 @@ class PosOrder(models.Model):
         if order.donor_receipt_state == 'sent':
             return {'status': 'skipped', 'message': 'The donor receipt was already sent'}
 
+        Notifier = self.env['donor.notifier']
+        text = Notifier._receipt_message(
+            order, 'pos',
+            donor=order.partner_id.name,
+            amount=Notifier._fmt_amount(order.amount_total, order.currency_id),
+            reference=order._receipt_dn_number(),
+            date=order.date_order and order._dn_datetime()[:10])
+
         def sms_message(link):
-            text = (
-                f"Thank you for donation of Rs. {order.amount_total}. "
-                f"{order._branch_code()}-"
-                f"{order.date_order.year if order.date_order else ''}-"
-                f"{order.pos_order_seq} to Saylani Welfare Trust. "
-                f"Your generosity will make an immediate difference in the lives of needy families."
-            )
             return text + (f"\n\nReceipt: {link}" if link else '')
 
         result = self.env['donor.notifier']._send(
             order, order.partner_id, sms_message,
             report_name='bn_pos_order.pos_whatsapp_donation_receipt_template',
             filename=f"Receipt_{order.name.replace('/', '_')}.pdf")
+        state = 'off' if result.get('switched_off') else \
+            {'error': 'failed', 'skipped': 'skipped'}.get(result['status'], 'sent')
         order.sudo().write({
-            'donor_receipt_state': 'failed' if result['status'] == 'error' else 'sent',
+            'donor_receipt_state': state,
             'donor_receipt_result': result['message'],
         })
         return result
+
+    def _receipt_dn_number(self):
+        """DN # as printed on the receipt; the order reference until it has its number."""
+        self.ensure_one()
+        return self._dn_number() if self.pos_order_seq else (self.name or '')
 
     @api.model
     def _cron_send_missing_donor_receipts(self, limit=50):
@@ -60,10 +69,13 @@ class PosOrder(models.Model):
         asked again."""
         now = fields.Datetime.now()
         orders = self.search([
-            ('donor_receipt_state', '=', False),
             ('partner_id', '!=', False),
             ('amount_total', '>', 0),
             ('state', 'in', ('paid', 'done', 'invoiced')),
+            '|',
+            # held while SMS / WhatsApp was off, queued again when switched on
+            ('donor_receipt_state', '=', 'resend'),
+            '&', '&', ('donor_receipt_state', '=', False),
             ('create_date', '<', now - timedelta(minutes=10)),
             ('create_date', '>', now - timedelta(days=2)),
         ], order='id', limit=limit)
@@ -71,9 +83,11 @@ class PosOrder(models.Model):
             try:
                 with self.env.cr.savepoint():
                     result = order.sms_or_whatsapp_send_receipt(order.id)
-                    if result.get('status') == 'skipped' and not order.donor_receipt_state:
+                    if result.get('status') == 'skipped' and order.donor_receipt_state in (False, 'resend'):
                         order.write({'donor_receipt_state': 'skipped',
                                      'donor_receipt_result': result.get('message')})
                 self.env.cr.commit()
             except Exception as e:  # noqa: BLE001 - next order
                 _logger.error('POS order %s: donor receipt failed: %s', order.name, e)
+        if len(orders) == limit:
+            self.env.ref('bn_sms_whatsapp.cron_send_missing_donor_receipts')._trigger()

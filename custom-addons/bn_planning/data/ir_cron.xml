@@ -41,5 +41,18 @@
             <field name="doall" eval="False"/>
         </record>
 
+        <!-- plan schedules keep their daily / weekly / monthly plans ready -->
+        <record id="ir_cron_planning_schedule" model="ir.cron">
+            <field name="name">Planning: Create Scheduled Plans</field>
+            <field name="model_id" ref="model_planning_schedule"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_create_plans()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="numbercall">-1</field>
+            <field name="active" eval="True"/>
+            <field name="doall" eval="False"/>
+        </record>
+
     </data>
 </odoo>

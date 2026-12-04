@@ -59,8 +59,11 @@ class ProfileManagementDashboard(models.AbstractModel):
         Partner = self.env['res.partner']
         
         def safe_count(model, dom):
-            try: return model.search_count(dom)
-            except: return 0
+            try:
+                return model.search_count(dom)
+            except Exception as e:  # noqa: BLE001
+                _logger.error("Profile dashboard: count of %s failed: %s", model._name, e)
+                return 0
 
         # --- KPIs ---
         registered = safe_count(Partner, domain + [('state', '=', 'register')])
@@ -76,14 +79,16 @@ class ProfileManagementDashboard(models.AbstractModel):
             regs = Partner.read_group(domain, ['create_date'], ['create_date:month'])
             for r in regs:
                 if r['create_date:month']: regs_by_month[r['create_date:month']] = r['create_date_count']
-        except: pass
+        except Exception as e:  # noqa: BLE001
+            _logger.error("Profile dashboard: registrations by month failed: %s", e)
 
         cat_dist = {}
         try:
             cats = Partner.read_group(domain, ['category_id'], ['category_id'])
             for c in cats:
                 if c['category_id']: cat_dist[c['category_id'][1]] = c['category_id_count']
-        except: pass
+        except Exception as e:  # noqa: BLE001
+            _logger.error("Profile dashboard: tags by category failed: %s", e)
 
         # =========================================================================
         # HELPER: Dynamic Top 10 Aggregation (Scans fields automatically)
@@ -119,40 +124,32 @@ class ProfileManagementDashboard(models.AbstractModel):
                 if date_from: dom.append((date_field, '>=', date_from + ' 00:00:00' if 'datetime' in Model._fields[date_field].type else date_from))
                 if date_to: dom.append((date_field, '<=', date_to + ' 23:59:59' if 'datetime' in Model._fields[date_field].type else date_to))
                 
-            # Try fast read_group first
-            if amount_field:
+            # Grouped in the database when the amount is stored; errors are logged, not hidden
+            if amount_field and Model._fields[amount_field].store:
                 try:
-                    groups = Model.read_group(dom, [partner_field, f'{amount_field}:sum'], [partner_field], limit=10, orderby=f'{amount_field} desc')
-                    res = []
-                    for g in groups:
-                        if g[partner_field]:
-                            val = g.get(amount_field) or g.get(f'{amount_field}:sum', 0.0)
-                            res.append({'name': g[partner_field][1], 'amount': val, 'count': g.get('__count', 0)})
-                    if res:
-                        return res
-                except Exception:
-                    pass
-            
-            # Fallback to manual Python aggregation
+                    groups = Model._read_group(dom, [partner_field], [f'{amount_field}:sum', '__count'],
+                                               order=f'{amount_field}:sum desc', limit=10)
+                except Exception as e:  # noqa: BLE001 - one model must not stop the dashboard
+                    _logger.error("Top 10 of %s failed: %s", model_name, e)
+                    return []
+                return [{'name': partner.name, 'amount': amount or 0.0, 'count': count}
+                        for partner, amount, count in groups if partner]
+
+            # Amount not stored (or none): add up every record in Python - no cap,
+            # so the top 10 is right on a large database too
             try:
-                records = Model.search(dom, limit=5000)
                 agg = {}
-                for rec in records:
-                    partner = getattr(rec, partner_field)
-                    if not partner: continue
-                    
-                    val = 0.0
-                    if amount_field:
-                        try: val = float(getattr(rec, amount_field) or 0.0)
-                        except: val = 0.0
-                        
-                    if partner.id not in agg:
-                        agg[partner.id] = {'name': partner.name, 'amount': 0.0, 'count': 0}
-                    agg[partner.id]['amount'] += val
-                    agg[partner.id]['count'] += 1
+                for rec in Model.search(dom):
+                    partner = rec[partner_field]
+                    if not partner:
+                        continue
+                    val = float(rec[amount_field] or 0.0) if amount_field else 0.0
+                    entry = agg.setdefault(partner.id, {'name': partner.name, 'amount': 0.0, 'count': 0})
+                    entry['amount'] += val
+                    entry['count'] += 1
                 return sorted(agg.values(), key=lambda x: x['amount'], reverse=True)[:10]
-            except Exception as e:
-                _logger.error(f"Manual Top 10 Error {model_name}: {e}")
+            except Exception as e:  # noqa: BLE001
+                _logger.error("Top 10 of %s failed: %s", model_name, e)
                 return []
 
         # =========================================================================
