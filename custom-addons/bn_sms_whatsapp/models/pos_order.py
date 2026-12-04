@@ -9,7 +9,8 @@ class PosOrder(models.Model):
     _inherit = 'pos.order'
 
     donor_receipt_state = fields.Selection(
-        [('sent', 'Sent'), ('failed', 'Failed'), ('skipped', 'Not Needed')],
+        [('sent', 'Sent'), ('failed', 'Failed'), ('skipped', 'Not Needed'),
+         ('off', 'Held (switched off)'), ('resend', 'To Send (switched on again)')],
         string='Donor Receipt (WhatsApp / SMS)', copy=False, index='btree_not_null', readonly=True)
     donor_receipt_result = fields.Char('Donor Receipt Result', copy=False, readonly=True)
 
@@ -46,8 +47,10 @@ class PosOrder(models.Model):
             order, order.partner_id, sms_message,
             report_name='bn_pos_order.pos_whatsapp_donation_receipt_template',
             filename=f"Receipt_{order.name.replace('/', '_')}.pdf")
+        state = 'off' if result.get('switched_off') else \
+            {'error': 'failed', 'skipped': 'skipped'}.get(result['status'], 'sent')
         order.sudo().write({
-            'donor_receipt_state': {'error': 'failed', 'skipped': 'skipped'}.get(result['status'], 'sent'),
+            'donor_receipt_state': state,
             'donor_receipt_result': result['message'],
         })
         return result
@@ -66,10 +69,13 @@ class PosOrder(models.Model):
         asked again."""
         now = fields.Datetime.now()
         orders = self.search([
-            ('donor_receipt_state', '=', False),
             ('partner_id', '!=', False),
             ('amount_total', '>', 0),
             ('state', 'in', ('paid', 'done', 'invoiced')),
+            '|',
+            # held while SMS / WhatsApp was off, queued again when switched on
+            ('donor_receipt_state', '=', 'resend'),
+            '&', '&', ('donor_receipt_state', '=', False),
             ('create_date', '<', now - timedelta(minutes=10)),
             ('create_date', '>', now - timedelta(days=2)),
         ], order='id', limit=limit)
@@ -77,9 +83,11 @@ class PosOrder(models.Model):
             try:
                 with self.env.cr.savepoint():
                     result = order.sms_or_whatsapp_send_receipt(order.id)
-                    if result.get('status') == 'skipped' and not order.donor_receipt_state:
+                    if result.get('status') == 'skipped' and order.donor_receipt_state in (False, 'resend'):
                         order.write({'donor_receipt_state': 'skipped',
                                      'donor_receipt_result': result.get('message')})
                 self.env.cr.commit()
             except Exception as e:  # noqa: BLE001 - next order
                 _logger.error('POS order %s: donor receipt failed: %s', order.name, e)
+        if len(orders) == limit:
+            self.env.ref('bn_sms_whatsapp.cron_send_missing_donor_receipts')._trigger()

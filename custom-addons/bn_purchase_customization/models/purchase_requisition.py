@@ -125,7 +125,7 @@ class PurchaseRequisitionLine(models.Model):
     _inherit = 'purchase.requisition.line'
 
     on_hand_qty = fields.Float(
-        string='On Hand', compute='_compute_on_hand_qty', digits='Product Unit of Measure',
+        string='On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
         help="On hand in the warehouse the request receives in (its Operation Type's), else company-wide.")
 
     @api.depends('product_id')

@@ -44,10 +44,10 @@ class StockWarehouse(models.Model):
         Default Warehouse, else the closest one up the tree); company-wide when
         the branch has none. Read as superuser: program users need not have
         Inventory rights."""
+        product = product.sudo()
         if not product or product.type != 'product':
             return 0.0
         warehouse = self.sudo()._warehouse_for_branch(branch) if branch else self.browse()
-        product = product.sudo()
         if warehouse:
             product = product.with_context(warehouse=warehouse.id)
         return product.qty_available
@@ -57,7 +57,7 @@ class StockMove(models.Model):
     _inherit = 'stock.move'
 
     source_on_hand_qty = fields.Float(
-        'On Hand at Source', compute='_compute_source_on_hand_qty', digits='Product Unit of Measure',
+        'On Hand at Source', compute='_compute_source_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
         help='On hand at the source location (in the product unit).')
 
     @api.depends('product_id', 'location_id')

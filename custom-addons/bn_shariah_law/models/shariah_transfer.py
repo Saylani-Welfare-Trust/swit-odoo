@@ -44,46 +44,43 @@ class ShariahTransfer(models.Model):
     rule_id = fields.Many2one('segment.transfer.rule', string='Transfer Rule', readonly=True)
     requires_approval = fields.Boolean(string='Requires Approval', compute='_compute_approval_info', store=False)
 
+    def _matching_rule(self):
+        """The Segment Transfer Rule of this transfer, or the reason it is refused."""
+        self.ensure_one()
+        if not (self.source_analytic_account_id and self.destination_analytic_account_id and self.amount):
+            return self.env['segment.transfer.rule'], None
+        try:
+            rule = self.env['segment.transfer.rule'].check_transfer_allowed(
+                self.source_analytic_account_id.id, self.destination_analytic_account_id.id, self.amount)
+        except (UserError, ValidationError) as e:
+            return self.env['segment.transfer.rule'], e.args[0] if e.args else str(e)
+        return rule, None
+
     @api.depends('source_analytic_account_id', 'destination_analytic_account_id', 'amount')
     def _compute_approval_info(self):
-        """Compute if transfer requires approval based on rules."""
+        """Approval needed by the matching rule. Reading only: the rule itself
+        is recorded on the transfer when it is posted."""
         for rec in self:
-            rec.requires_approval = False
-            if rec.source_analytic_account_id and rec.destination_analytic_account_id and rec.amount:
-                try:
-                    rule = self.env['segment.transfer.rule'].check_transfer_allowed(
-                        rec.source_analytic_account_id.id,
-                        rec.destination_analytic_account_id.id,
-                        rec.amount
-                    )
-                    rec.requires_approval = rule.requires_approval
-                    rec.rule_id = rule.id
-                except:
-                    pass
+            rule, _refused = rec._matching_rule()
+            rec.requires_approval = bool(rule.requires_approval)
 
     @api.onchange('source_analytic_account_id', 'destination_analytic_account_id', 'amount')
     def _onchange_check_approval(self):
-        """Check if approval is required and update fields."""
-        if self.source_analytic_account_id and self.destination_analytic_account_id and self.amount:
-            try:
-                rule = self.env['segment.transfer.rule'].check_transfer_allowed(
-                    self.source_analytic_account_id.id,
-                    self.destination_analytic_account_id.id,
-                    self.amount
-                )
-                if rule.requires_approval:
-                    return {
-                        'warning': {
-                            'title': _('Approval Required'),
-                            'message': _(
-                                'This transfer requires member approval. '
-                                'Please make sure to select a Shariah Law Person and get member approval '
-                                'before posting.'
-                            ),
-                        }
-                    }
-            except:
-                pass
+        """Warn now when no rule allows the transfer or a member must approve it."""
+        rule, refused = self._matching_rule()
+        if refused:
+            return {'warning': {'title': _('Transfer Not Allowed'), 'message': refused}}
+        if rule.requires_approval:
+            return {
+                'warning': {
+                    'title': _('Approval Required'),
+                    'message': _(
+                        'This transfer requires member approval. '
+                        'Please make sure to select a Shariah Law Person and get member approval '
+                        'before posting.'
+                    ),
+                }
+            }
 
     @api.constrains('shariah_law_person_id', 'requires_approval', 'member_posted')
     def _check_approval_requirements(self):

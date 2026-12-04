@@ -186,7 +186,20 @@ class TestDonorNotifier(TransactionCase):
             get.assert_not_called()
             post.assert_not_called()
         self.assertEqual(result['status'], 'skipped')
-        self.assertEqual(order.donor_receipt_state, 'skipped', 'the cron does not try it again')
+        self.assertEqual(order.donor_receipt_state, 'off', 'held while switched off')
+
+        # switched on again: queued for the cron, which then sends it
+        with patch.object(type(self.env['ir.cron']), '_trigger') as trigger:
+            self._switch(sms=True, whatsapp=False)
+        self.assertEqual(order.donor_receipt_state, 'resend')
+        trigger.assert_called()
+        SMS = type(self.env['sms.service'])
+        with patch.object(SMS, 'send_sms', lambda *a, **k: True), \
+                patch(REPORT, lambda *a, **k: (b'%PDF-1.4', 'pdf')), \
+                patch.object(type(self.env['ir.cron']), '_trigger'), \
+                patch.object(type(self.env.cr), 'commit', lambda *a: None):
+            self.env['pos.order']._cron_send_missing_donor_receipts()
+        self.assertEqual(order.donor_receipt_state, 'sent')
 
     def test_settings_page_has_the_switches(self):
         settings = self.env['res.config.settings'].create({'send_sms': False, 'send_whatsapp': True,

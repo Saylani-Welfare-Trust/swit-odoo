@@ -152,6 +152,17 @@ class TestAdvanceDonation(TransactionCase):
         with self.assertRaises(AccessError):
             cheque.action_paid()  # treasury confirms
         cheque.with_user(self.treasury).action_paid()
+        self.assertEqual(cheque.state, 'paid')
+        # Treasury bounces a deposited cheque without write rights on receipts
+        bounced = Receipt.create({'donor_id': self.donor.id, 'amount': 200, 'payment_type': 'cheque',
+                                  'product_id': self.product.id, 'bounced_reason': 'No funds'})
+        bounced.action_pending()
+        with self.assertRaises(AccessError):
+            bounced.with_user(self.user).action_bounced()
+        bounced.with_user(self.treasury).action_bounced()
+        self.assertEqual(bounced.state, 'bounced')
+        with self.assertRaises(AccessError):
+            bounced.with_user(self.treasury).write({'amount': 1})  # still read-only otherwise
 
         donation = self._donation()
         other = self.env['res.partner'].create({'name': 'Other donor'})

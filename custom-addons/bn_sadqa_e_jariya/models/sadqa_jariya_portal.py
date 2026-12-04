@@ -161,8 +161,10 @@ class SadqaJariya(models.Model):
             'tag': 'display_notification',
             'params': {
                 'title': title,
-                'message': _("WhatsApp and SMS are switched off in Settings: give donee %s this portal login. "
-                             "Email: %s  Password: %s") % (self.donee_id.name, login, password_text),
+                'message': _("WhatsApp and SMS are switched off in Settings: give donee %s this portal login "
+                             "in person and ask them to change the password after the first login. "
+                             "Email: %s  Password: %s (shown only now, not kept)") % (
+                                 self.donee_id.name, login, password_text),
                 'type': 'warning',
                 'sticky': True,
                 'next': {'type': 'ir.actions.client', 'tag': 'reload'},

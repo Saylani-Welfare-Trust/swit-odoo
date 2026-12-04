@@ -26,6 +26,8 @@ class MemberApproval(models.Model):
         'purchase.requisition', 'purchase_requisition_material_request_rel', 'material_request_id', 'requisition_id',
         string='Purchase Requests', readonly=True, copy=False)
     picking_ids = fields.One2many('stock.picking', 'material_request_id', string='Transfers', readonly=True)
+    # Counted as superuser: approvers (Admin, Audit, CFO, COO) need not have Inventory rights.
+    transfer_count = fields.Integer('Transfer Count', compute='_compute_transfer_count', compute_sudo=True)
     # Not available at the source location at approval: to purchase. Set at
     # approval on each line (shortage_qty); the request is then offered on
     # Purchase Requests.
@@ -33,10 +35,10 @@ class MemberApproval(models.Model):
         'Shortage', compute='_compute_has_shortage', store=True, index=True,
         help='Part of the request was not available at the source location at approval: it is to be purchased.')
     shortage_warning = fields.Boolean(
-        'Not enough stock', compute='_compute_shortage_warning',
+        'Not enough stock', compute='_compute_shortage_warning', compute_sudo=True,
         help='Some products are not available in the quantity requested at the source location now.')
     has_remaining = fields.Boolean(
-        'Remaining to transfer', compute='_compute_has_remaining',
+        'Remaining to transfer', compute='_compute_has_remaining', compute_sudo=True,
         help='Part of the request is not on a transfer yet (it was short at approval).')
     is_requisition_free = fields.Boolean(
         'Not on a Purchase Request', compute='_compute_is_requisition_free', search='_search_is_requisition_free',
@@ -119,7 +121,12 @@ class MemberApproval(models.Model):
     line_ids = fields.One2many('material.request.line', 'approval_id', string='Products', copy=True)
     # Products already on the lines, so the line's product dropdown can hide them.
     selected_product_ids = fields.Many2many(
-        'product.product', compute='_compute_selected_product_ids')
+        'product.product', compute='_compute_selected_product_ids', compute_sudo=True)
+
+    @api.depends('picking_ids')
+    def _compute_transfer_count(self):
+        for rec in self:
+            rec.transfer_count = len(rec.picking_ids)
 
     @api.depends('line_ids.shortage_qty')
     def _compute_has_shortage(self):

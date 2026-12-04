@@ -25,18 +25,20 @@ class POSCheque(models.Model):
         # call the real action, not a raw write — this also handles
         # advance_donation_line_id disbursement creation and calls
         # welfare_id._auto_disburse_if_all_lines_delivered() internally
-        payable_lines = self.welfare_line_ids.filtered(lambda l: l.state in ('draft', 'delivered'))
+        # Clearing is a cheque step (cheque rights checked by the caller); the
+        # welfare lines are only writable by Welfare roles, so it runs as superuser.
+        payable_lines = self.welfare_line_ids.sudo().filtered(lambda l: l.state in ('draft', 'delivered'))
         if payable_lines:
             payable_lines.action_disbursed()
 
-        payable_recurring = self.welfare_recurring_line_ids.filtered(lambda l: l.state in ('draft', 'delivered'))
+        payable_recurring = self.welfare_recurring_line_ids.sudo().filtered(lambda l: l.state in ('draft', 'delivered'))
         if payable_recurring:
             payable_recurring.action_disbursed()
 
     def _bounce_welfare(self):
         self.ensure_one()
-        lines = self.welfare_line_ids
-        recurring_lines = self.welfare_recurring_line_ids
+        lines = self.welfare_line_ids.sudo()
+        recurring_lines = self.welfare_recurring_line_ids.sudo()
 
         if lines:
             lines.write({'state': 'draft'})

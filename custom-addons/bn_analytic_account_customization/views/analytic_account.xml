@@ -8,9 +8,10 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='code']" position="after">
                 <field name="location_option_id" string="Location Option" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
+                <field name="location_level" readonly="1"/>
                 <field name="address" />
-                <field name="zone_id" invisible="not zone_id or location_option_id.name == 'Zone'"/>
-                <field name="city_id" invisible="not city_id or location_option_id.name == 'City'"/>
+                <field name="zone_id" invisible="not zone_id or location_level == 'zone'"/>
+                <field name="city_id" invisible="not city_id or location_level == 'city'"/>
             </xpath>
 
             <xpath expr="//div[@name='button_box']" position="inside">
@@ -35,6 +36,7 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='partner_id']" position="after">
                 <field name="location_option_id" string="Location Option" />
+                <field name="location_level" optional="show"/>
                 <field name="zone_id" optional="hide"/>
                 <field name="city_id" optional="show"/>
             </xpath>
@@ -57,13 +59,14 @@
             </xpath>
             <xpath expr="//filter[@name='inactive']" position="after">
                 <separator/>
-                <filter name="filter_city" string="Cities" domain="[('location_option_id.name', '=', 'City')]"/>
-                <filter name="filter_zone" string="Zones" domain="[('location_option_id.name', '=', 'Zone')]"/>
-                <filter name="filter_branch" string="Branches" domain="[('location_option_id.name', '=', 'Branch')]"/>
+                <filter name="filter_city" string="Cities" domain="[('location_level', '=', 'city')]"/>
+                <filter name="filter_zone" string="Zones" domain="[('location_level', '=', 'zone')]"/>
+                <filter name="filter_branch" string="Branches" domain="[('location_level', '=', 'branch')]"/>
                 <group expand="0" string="Group By" name="group_by_location_levels">
                     <filter name="groupby_city_id" string="City" context="{'group_by': 'city_id'}"/>
                     <filter name="groupby_zone_id" string="Zone" context="{'group_by': 'zone_id'}"/>
                     <filter name="groupby_location_option_id" string="Location Option" context="{'group_by': 'location_option_id'}"/>
+                    <filter name="groupby_location_level" string="Location Level" context="{'group_by': 'location_level'}"/>
                 </group>
             </xpath>
         </field>

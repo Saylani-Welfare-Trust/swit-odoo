@@ -6,7 +6,7 @@ class StockMove(models.Model):
 
     on_hand_qty = fields.Float(
         string="On Hand Qty",
-        compute="_compute_on_hand_qty",
+        compute="_compute_on_hand_qty", compute_sudo=True,
         digits='Product Unit of Measure',
     )
 

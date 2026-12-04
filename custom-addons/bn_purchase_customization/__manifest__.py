@@ -1,6 +1,6 @@
 {
     'name': 'Purchase Customization',
-    'version': '17.0.1.1.4',
+    'version': '17.0.1.1.5',
     'author': 'Syed Owais Noor',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
