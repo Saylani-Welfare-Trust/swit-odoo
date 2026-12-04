@@ -19,12 +19,12 @@
                         help="Create multiple RFQs (Purchase Orders) for different vendors with same products"/>
             </xpath>
 
-            <xpath expr="//header/button[2]" position="attributes">
+            <xpath expr="//header/button[@type='action' and @class='btn-primary']" position="attributes">
                 <attribute name="invisible">1</attribute>
             </xpath>
             <!-- Odoo's own New Quotation and Close are never offered: RFQs come from the
                  Vendor Selection Wizard, and the request closes with its last Purchase Order -->
-            <xpath expr="//header/button[1]" position="attributes">
+            <xpath expr="//header/button[@type='action' and not(@class)]" position="attributes">
                 <attribute name="invisible">1</attribute>
             </xpath>
             <xpath expr="//header/button[@name='action_done']" position="attributes">
