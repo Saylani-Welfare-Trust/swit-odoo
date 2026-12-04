@@ -1,6 +1,6 @@
 {
     'name': 'Procurement Finance & Treasury',
-    'version': '17.0.1.4.1',
+    'version': '17.0.1.4.2',
     'author': 'BytesNode',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
@@ -34,4 +34,9 @@
     'installable': True,
     'auto_install': False,
     'application': False,
+    'assets': {
+        'web.assets_backend': [
+            'bn_procurement_finance/static/src/js/bill_delete.js',
+        ],
+    },
 }

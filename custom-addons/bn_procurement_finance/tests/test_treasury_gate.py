@@ -40,7 +40,10 @@ class TestTreasuryGate(TransactionCase):
 
     def test_po_bill_posted_without_finance_is_held(self):
         bill = self._bill()
+        # a bill posted before Finance Confirm & Post was the only way to post it
+        bill.finance_confirmed = True
         bill.action_post()
+        bill.finance_confirmed = False
         self.assertFalse(bill.forwarded_to_treasury)
         with self.assertRaises(UserError):
             self._pay(bill, self.accountant)
