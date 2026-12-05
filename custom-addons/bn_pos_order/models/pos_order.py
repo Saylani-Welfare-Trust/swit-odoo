@@ -103,6 +103,8 @@ class POSOrder(models.Model):
             if order.state not in ('paid', 'done', 'invoiced'):
                 raise UserError(_('Only paid orders can be refunded (%s is "%s").') % (
                     order.name, dict(self._fields['state'].selection).get(order.state)))
+            if order.refunded_order_ids:
+                raise UserError(_('%s is itself a refund: it cannot be returned.') % order.name)
         self.write({'state': 'refund'})
         return {
             'name': _('Return Products'),

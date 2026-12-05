@@ -76,6 +76,12 @@
 
             <xpath expr="//button[@name='action_pos_order_invoice']" position="replace" />
 
+            <!-- only a paid order with something left to return; never a refund itself
+                 (Refunded, CFO Approval, Rejected: the server refuses them) -->
+            <xpath expr="//button[@name='refund']" position="attributes">
+                <attribute name="invisible">state not in ('paid', 'done', 'invoiced') or not has_refundable_lines or refunded_orders_count</attribute>
+            </xpath>
+
             <xpath expr="//header" position="inside">
                 <button string="CFO Approval" name="action_cfo_approval" type="object" class="oe_highlight" invisible="state != 'draft'" groups="bn_pos_order.pos_order_cfo_approval_group" />
                 <button string="Reject" name="action_reject" type="object" class="oe_highlight" invisible="state != 'draft'" groups="bn_pos_order.pos_order_cfo_approval_group" />
