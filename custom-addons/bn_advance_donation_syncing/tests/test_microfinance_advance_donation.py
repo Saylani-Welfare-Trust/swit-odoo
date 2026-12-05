@@ -146,3 +146,26 @@ class TestMicrofinanceAdvanceDonation(TransactionCase):
         self.assertAlmostEqual(loan.total_amount, funded[0] + donated, 2)
         self.assertAlmostEqual(loan.installment_amount, loan.total_amount / loan.installment_period, 2)
         self.assertGreater(loan.installment_amount, funded[1])
+
+    def test_donation_statement_lists_funded_products(self):
+        """The Donation Statement of a donor whose donation funds a Microfinance
+        product: it opens (it failed on the application's old single link) and
+        shows the product under the application's number, once."""
+        loan = self._loan()
+        plates = loan.product_line_ids.filtered(lambda l: l.product_id == self.plate)
+        donor_a = self._donation('Donor Statement', self.plate)
+        self._fund(plates, donor_a)
+        Statement = self.env['advance.donation.statement.wizard']
+
+        def microfinance_rows():
+            data = Statement.get_statement_data(donor_id=donor_a.donor_id.id)
+            return [row for row in data['lines'] if row.get('purpose') == 'Microfinance']
+        rows = microfinance_rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['reference'], loan.display_name)
+        self.assertEqual(rows[0]['amount_out'], plates.advance_donation_amount)
+        self.assertIn(self.plate.display_name, rows[0]['description'])
+        # another donor's statement does not show it
+        other = self._donation('Donor Other', self.battery)
+        self.assertFalse([row for row in Statement.get_statement_data(donor_id=other.donor_id.id)['lines']
+                          if row.get('purpose') == 'Microfinance'])
