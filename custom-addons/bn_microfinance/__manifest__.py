@@ -1,6 +1,6 @@
 {
     'name': 'Microfinance',
-    'version': '17.0.1.6.7',
+    'version': '17.0.1.6.8',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -47,6 +47,7 @@
         'views/res_company.xml',
         'views/advance_donation.xml',
         'data/program_types.xml',
+        'data/server_actions.xml',
         'views/pos_link_views.xml',
         'views/search_views.xml',
         'views/search_filters.xml',
