@@ -76,6 +76,34 @@ class MicrofinanceProductLine(models.Model):
             return self.env['loan.product.line']
         return scheme_line.loan_product_line_ids.filtered(lambda s: s.product_id == self.product_id)[:1]
 
+    # ------------------------------------------------------------------
+    # Repair: lines left without amounts
+    # ------------------------------------------------------------------
+    def _is_empty(self):
+        self.ensure_one()
+        return bool(self.product_id) and not (self.price_unit or self.subtotal or self.sd_amount or self.inst_amount)
+
+    def _fill_empty_amounts(self):
+        """Give the lines that have no amounts at all (price, subtotal, Security
+        Deposit and installment all 0) their amounts: the product's price and the
+        scheme's product setup x the quantity, as on a new application. Lines that
+        have any amount are left as they are. The applications' totals follow;
+        their Installment Amount and Installment Period are kept once approved.
+        Returns the lines filled and the lines that have no setup on the scheme."""
+        filled = self.browse()
+        no_setup = self.browse()
+        for line in self.filtered(lambda l: l._is_empty()):
+            setup = line._scheme_setup()
+            price = line.product_id.lst_price
+            values = {'loan_product_line_id': setup.id or False, 'price_unit': price,
+                      'subtotal': price * line.quantity, 'sd_amount': setup.sd_amount * line.quantity,
+                      'inst_amount': setup.inst_amount * line.quantity}
+            line.sudo().with_context(mf_migration=True).write(values)
+            filled |= line
+            if not setup:
+                no_setup |= line
+        return filled, no_setup
+
     @api.depends('product_id', 'microfinance_id.warehouse_location_id')
     def _compute_on_hand_qty(self):
         for line in self:

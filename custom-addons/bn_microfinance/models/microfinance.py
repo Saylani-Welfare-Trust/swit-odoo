@@ -408,6 +408,32 @@ class Microfinance(models.Model):
             rec.security_deposit = sum(lines.mapped('sd_amount'))
             rec.amount = sum(lines.mapped('inst_amount'))
 
+    def action_fill_product_line_amounts(self):
+        """Server action (Microfinance Administrator): fill the product lines that
+        have no amounts from the product's price and the scheme's product setup."""
+        if not self.env.user.has_group('bn_microfinance.microfinance_admin_group'):
+            raise AccessError(_('Only a Microfinance Administrator can fill the product line amounts.'))
+        filled, no_setup = self.product_line_ids._fill_empty_amounts()
+        for application in filled.microfinance_id:
+            lines = filled.filtered(lambda l: l.microfinance_id == application)
+            body = _('Product line amounts filled: %s.') % '; '.join(
+                _('%(product)s x %(qty)s: price %(price)s, Security Deposit %(sd)s, installment %(inst)s') % {
+                    'product': l.product_id.display_name, 'qty': l.quantity, 'price': l.price_unit,
+                    'sd': l.sd_amount, 'inst': l.inst_amount} for l in lines)
+            missing = lines & no_setup
+            if missing:
+                body += ' ' + _('No setup on the scheme for %s: their Security Deposit and installment are 0.') \
+                    % ', '.join(missing.mapped('product_id.display_name'))
+            application.message_post(body=body)
+        message = _('%(lines)s product line(s) filled on %(apps)s application(s).') % {
+            'lines': len(filled), 'apps': len(filled.microfinance_id)}
+        if no_setup:
+            message += ' ' + _('%s line(s) have no setup on their scheme: only their price was set.') % len(no_setup)
+        return {'type': 'ir.actions.client', 'tag': 'display_notification',
+                'params': {'title': _('Fill Product Line Amounts'), 'message': message,
+                           'type': 'warning' if no_setup or not filled else 'success', 'sticky': bool(no_setup),
+                           'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'}}}
+
     @api.depends('product_amount', 'security_deposit', 'advance_donation_amount')
     def _set_total_amount(self):
         for rec in self:
