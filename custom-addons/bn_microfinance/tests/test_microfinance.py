@@ -475,3 +475,65 @@ class TestMicrofinance(TransactionCase):
         for model in ('welfare', 'sadqa.jariya', 'medical.equipment', 'donation.home.service'):
             if model in self.env:
                 self.assertTrue(self.env[model]._bn_edit_states, model)
+
+    # ------------------------------------------------------------------
+    # Server action: fill product lines left without amounts
+    # ------------------------------------------------------------------
+    def _empty_lines(self, loan):
+        """As the upgrade left them: approved, with the lines' amounts at 0."""
+        loan.product_line_ids.sudo().with_context(mf_migration=True).write(
+            {'price_unit': 0, 'subtotal': 0, 'sd_amount': 0, 'inst_amount': 0, 'loan_product_line_id': False})
+        self.assertEqual((loan.product_amount, loan.security_deposit, loan.amount), (0, 0, 0))
+
+    def _mf_admin(self):
+        return _with_stock_scope(self.env['res.users'].create({
+            'name': 'mf_t_admin', 'login': 'mf_t_admin', 'groups_id': [(6, 0, [
+                self.env.ref('base.group_user').id, self.env.ref('bn_microfinance.microfinance_admin_group').id])]}))
+
+    def test_fill_product_line_amounts(self):
+        line, plate, battery = self._solar_setup()
+        loan = self._solar_loan(line, plate, battery)
+        loan.no_of_installment_id = line.loan_product_line_ids[1].installment_ids
+        loan.action_move_to_hod()
+        loan.with_user(self.hod).action_move_to_member()
+        loan.with_user(self.member).action_approve()
+        installment, period = loan.installment_amount, loan.installment_period
+        self._empty_lines(loan)
+        admin = self._mf_admin()
+        with self.assertRaises(AccessError):
+            loan.with_user(self.user).action_fill_product_line_amounts()
+        result = loan.with_user(admin).action_fill_product_line_amounts()
+        self.assertEqual(result['params']['type'], 'success')
+        plates = loan.product_line_ids.filtered(lambda l: l.product_id == plate)
+        self.assertEqual((plates.price_unit, plates.subtotal, plates.sd_amount, plates.inst_amount),
+                         (30000, 60000, 6000, 5400))
+        self.assertEqual(plates.loan_product_line_id.product_id, plate)
+        self.assertEqual((loan.product_amount, loan.security_deposit, loan.amount), (100000, 10000, 8400))
+        self.assertEqual(loan.total_amount, 90000)
+        self.assertEqual((loan.installment_amount, loan.installment_period), (installment, period),
+                         'the approved plan is kept')
+        self.assertIn('Product line amounts filled', ' '.join(loan.message_ids.mapped('body')))
+
+        # a line with amounts is not changed; running again changes nothing
+        plates.sudo().with_context(mf_migration=True).write({'sd_amount': 1234})
+        result = loan.with_user(admin).action_fill_product_line_amounts()
+        self.assertEqual(plates.sd_amount, 1234)
+        self.assertEqual(result['params']['type'], 'warning', 'nothing to fill')
+
+    def test_fill_product_line_amounts_without_scheme_setup(self):
+        line, plate, battery = self._solar_setup()
+        loan = self._solar_loan(line, plate, battery)
+        self._empty_lines(loan)   # unlinks the lines from their setup, so it can be removed
+        line.loan_product_line_ids.filtered(lambda s: s.product_id == battery).unlink()
+        self._empty_lines(loan)
+        result = loan.with_user(self._mf_admin()).action_fill_product_line_amounts()
+        self.assertEqual(result['params']['type'], 'warning')
+        batteries = loan.product_line_ids.filtered(lambda l: l.product_id == battery)
+        self.assertEqual((batteries.price_unit, batteries.sd_amount, batteries.inst_amount), (40000, 0, 0))
+        self.assertEqual(loan.product_line_ids.filtered(lambda l: l.product_id == plate).sd_amount, 6000)
+        self.assertIn('No setup on the scheme for', ' '.join(loan.message_ids.mapped('body')))
+
+    def test_fill_product_line_amounts_server_action(self):
+        action = self.env.ref('bn_microfinance.action_fill_product_line_amounts')
+        self.assertEqual(action.binding_model_id.model, 'microfinance')
+        self.assertEqual(action.groups_id, self.env.ref('bn_microfinance.microfinance_admin_group'))

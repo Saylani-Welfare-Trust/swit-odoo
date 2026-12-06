@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Fill the product lines left without amounts (price, Security Deposit,
+         installment) from the product's price and the scheme's product setup -->
+    <record id="action_fill_product_line_amounts" model="ir.actions.server">
+        <field name="name">Fill Product Line Amounts</field>
+        <field name="model_id" ref="model_microfinance"/>
+        <field name="binding_model_id" ref="model_microfinance"/>
+        <field name="binding_view_types">list,form</field>
+        <field name="groups_id" eval="[(6, 0, [ref('microfinance_admin_group')])]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_fill_product_line_amounts()</field>
+    </record>
+</odoo>
