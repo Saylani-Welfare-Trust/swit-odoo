@@ -616,14 +616,20 @@ class Welfare(models.Model):
                 self._create_donee_in_portal()
 
         application = self._search_portal_applications()
-        message     = self._apply_portal_application(application)
+        message, pulled = self._apply_portal_application(application)
+        if pulled:
+            # Last step: all the portal data is saved in Odoo, now mark the application synced on the portal
+            self.env.flush_all()
+            result = self._handle_existing_application(application)
+            message += f" | 📋 {result['message']}"
         return self._show_notification('Portal Status Check', message, 'info')
 
     def _apply_portal_application(self, application):
         """Pull a completed inquiry from the portal application into this record.
 
         Shared by the Check Portal Status button and the scheduled action.
-        Returns the status message.
+        Returns (status message, pulled): the caller marks the application synced
+        on the portal once pulled is True, as its last step.
         """
         self.ensure_one()
         app_state       = application.get('status') if application else None
@@ -718,14 +724,9 @@ class Welfare(models.Model):
             # ── 2. Then download and save images ──────────────────
             self.sudo()._save_portal_images_to_document_model()
 
-            result  = self._handle_existing_application(application)
-            message = f" | 📋 application status: {app_state}"
-            message += f" | 📋 {result['message']}"
+            return f" | 📋 application status: {app_state}", True
 
-        else:
-            message = " | 📋 No applications found"
-
-        return message
+        return " | 📋 No applications found", False
 
     @api.model
     def _auto_check_portal_status(self):
@@ -765,7 +766,11 @@ class Welfare(models.Model):
             record = records_by_id[odoo_id]
             try:
                 with self.env.cr.savepoint():
-                    message = record._apply_portal_application(application)
+                    message, pulled = record._apply_portal_application(application)
+                    if pulled:
+                        # as on the button: mark it synced on the portal last, once everything is saved
+                        self.env.flush_all()
+                        message += f" | 📋 {record._handle_existing_application(application)['message']}"
                 # The portal has been told this application is synced, so commit now:
                 # a later failure or cron timeout must not roll this record back.
                 self.env.cr.commit()
