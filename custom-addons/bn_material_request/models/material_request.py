@@ -439,8 +439,10 @@ class MemberApproval(models.Model):
         if self.state != 'pending':
             raise ValidationError(_('Only a request waiting for delivery can transfer its remaining products.'))
         free = self._source_quantities()
-        quantities = {line: min(line.remaining_qty, line._to_line_uom(free[line.product_id]))
+        quantities = {line: line.remaining_qty
                       for line in self.line_ids if line.remaining_qty > 0}
+        # quantities = {line: min(line.remaining_qty, line._to_line_uom(free[line.product_id]))
+        #               for line in self.line_ids if line.remaining_qty > 0}
         # if not any(quantity > 0 for quantity in quantities.values()):
         #     raise ValidationError(_('The remaining products are still not available at %s.',
         #                             self.source_location_id.display_name))
