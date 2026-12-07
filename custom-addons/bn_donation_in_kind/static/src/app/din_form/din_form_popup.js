@@ -1,0 +1,166 @@
+/** @odoo-module */
+
+// POS Action Donation In Kind: the Donation In Kind form, in Draft, filled at
+// the counter (donor, Register Name, the products given) and saved as one
+// record. The products are the POS's Donation In Kind products, which are not
+// sold through the cart.
+
+import { AbstractAwaitablePopup } from "@point_of_sale/app/popup/abstract_awaitable_popup";
+import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
+import { usePos } from "@point_of_sale/app/store/pos_hook";
+import { useService } from "@web/core/utils/hooks";
+import { onWillStart, useState } from "@odoo/owl";
+import { _t } from "@web/core/l10n/translation";
+
+let nextLineKey = 1;
+
+export class DonationInKindFormPopup extends AbstractAwaitablePopup {
+    static template = "bn_donation_in_kind.DonationInKindFormPopup";
+    static defaultProps = { confirmText: _t("Save"), cancelText: _t("Discard") };
+
+    setup() {
+        super.setup();
+        this.pos = usePos();
+        this.orm = useService("orm");
+        this.popup = useService("popup");
+        this.report = useService("report");
+        this.notification = useService("notification");
+        // keystrokes go to the form, not to the order line underneath
+        useService("number_buffer").use();
+        const order = this.pos.get_order();
+        this.donor = order.get_partner();
+        this.state = useState({
+            favor: order.favor || "",
+            lines: [this.newLine()],
+            products: [],
+            saving: false,
+        });
+        onWillStart(() => this.loadProducts());
+    }
+
+    newLine() {
+        return { key: nextLineKey++, product_id: "", quantity: 1, remarks: "" };
+    }
+
+    async loadProducts() {
+        // loaded with the POS (they are hidden from its product list)
+        let products = Object.values(this.pos.db.product_by_id || {})
+            .filter((p) => p.is_donation_in_kind)
+            .map((p) => ({ id: p.id, name: p.display_name, uom: this.unitName(p.uom_id) }));
+        if (!products.length) {
+            try {
+                const records = await this.orm.searchRead(
+                    "product.product", [["is_donation_in_kind", "=", true]], ["display_name", "uom_id"]);
+                products = records.map((p) => ({ id: p.id, name: p.display_name, uom: this.unitName(p.uom_id) }));
+            } catch {
+                products = [];
+            }
+        }
+        products.sort((a, b) => a.name.localeCompare(b.name));
+        this.state.products = products;
+    }
+
+    unitName(uom) {
+        if (!uom) {
+            return "";
+        }
+        const id = Array.isArray(uom) ? uom[0] : uom;
+        return this.pos.units_by_id?.[id]?.name || (Array.isArray(uom) ? uom[1] : "") || "";
+    }
+
+    productOf(line) {
+        return this.state.products.find((p) => p.id === Number(line.product_id));
+    }
+
+    addLine() {
+        this.state.lines.push(this.newLine());
+    }
+
+    removeLine(line) {
+        this.state.lines = this.state.lines.filter((l) => l.key !== line.key);
+        if (!this.state.lines.length) {
+            this.addLine();
+        }
+    }
+
+    get filledLines() {
+        return this.state.lines.filter((l) => l.product_id);
+    }
+
+    get totalQuantity() {
+        return this.filledLines.reduce((sum, l) => sum + (parseFloat(l.quantity) || 0), 0);
+    }
+
+    showError(body) {
+        this.popup.add(ErrorPopup, { title: _t("Donation In Kind"), body });
+    }
+
+    validate() {
+        if (!this.donor) {
+            return _t("Select the donor first (Customer button).");
+        }
+        const lines = this.filledLines;
+        if (!lines.length) {
+            return _t("Add at least one product.");
+        }
+        const seen = new Set();
+        for (const line of lines) {
+            const product = this.productOf(line);
+            if (!((parseFloat(line.quantity) || 0) > 0)) {
+                return _t("The quantity of %s must be more than zero.", product?.name || "");
+            }
+            if (seen.has(line.product_id)) {
+                return _t("%s is on two lines: put its whole quantity on one line.", product?.name || "");
+            }
+            seen.add(line.product_id);
+        }
+        return false;
+    }
+
+    async confirm() {
+        if (this.state.saving) {
+            return;
+        }
+        const error = this.validate();
+        if (error) {
+            return this.showError(error);
+        }
+        this.state.saving = true;
+        try {
+            const data = await this.orm.call("donation.in.kind", "create_din_record", [{
+                donor_id: this.donor.id,
+                // the register name given with the Donor button, printed on the receipt instead of the donor's name
+                favor: (this.state.favor || "").trim() || false,
+                lines: this.filledLines.map((l) => ({
+                    product_id: Number(l.product_id),
+                    quantity: parseFloat(l.quantity),
+                    remarks: (l.remarks || "").trim(),
+                })),
+            }]);
+            if (data.status !== "success") {
+                // nothing was recorded: the form stays open to be corrected
+                return this.showError(data.body);
+            }
+            const notification = data.notification;
+            this.notification.add(
+                notification && notification.status !== "success"
+                    ? notification.message
+                    : _t("%s saved", data.origin),
+                { type: !notification || notification.status === "success" ? "info" : "warning" }
+            );
+            const order = this.pos.get_order();
+            this.pos.removeOrder(order);
+            this.pos.add_new_order();
+            super.confirm();
+            this.report.doAction("bn_donation_in_kind.action_report_donation_in_kind_combined", data.ids || [data.id]);
+        } catch (error) {
+            this.showError(error?.data?.message || error?.message || _t("The donation could not be saved. Check the connection and save again."));
+        } finally {
+            this.state.saving = false;
+        }
+    }
+
+    getPayload() {
+        return true;
+    }
+}

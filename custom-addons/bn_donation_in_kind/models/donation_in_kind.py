@@ -60,7 +60,11 @@ class DonationInKind(models.Model):
     donor_id = fields.Many2one('res.partner', string="Donor", domain=tag_domain('donor'), tracking=True)
     # the name the donation is registered in at the POS (Donor button): printed on the receipt instead of the donor's
     favor = fields.Char('Register Name', tracking=True)
-    product_id = fields.Many2one('product.product', string="Product", tracking=True, domain=[('is_donation_in_kind', '=', True)])
+    # until Validate the header follows the lines: their first product and their
+    # total quantity (kept for the list, the filters and the Shariah sync); from
+    # Validate it is what came in and is kept
+    product_id = fields.Many2one('product.product', string="Product", tracking=True, domain=[('is_donation_in_kind', '=', True)],
+                                 compute='_compute_header_from_lines', store=True, readonly=False, precompute=True)
     # always the product's own unit: it is not chosen on the screen
     product_uom_id = fields.Many2one('uom.uom', string='Unit of Measure', related='product_id.uom_id', store=True)
     picking_type_id = fields.Many2one('stock.picking.type', string='Operations Types', default=lambda self: self.default_set_value('picking_type_id'),
@@ -80,7 +84,8 @@ class DonationInKind(models.Model):
     state = fields.Selection(selection=status_selection, string='Status', default='draft', tracking=True)
     check_bool = fields.Selection(selection=type_selection, string='Check Bool', default='default')
 
-    quantity = fields.Float('Quantity')
+    quantity = fields.Float('Quantity', compute='_compute_header_from_lines', store=True, readonly=False, precompute=True)
+    products_summary = fields.Char('Products', compute='_compute_products_summary')
     truk_number = fields.Char('Truck Number')
     warehouse_name = fields.Char(string='Warehouse', compute='_compute_warehouse_name')
     is_sync = fields.Boolean('Is Sync', default=False)
@@ -142,6 +147,26 @@ class DonationInKind(models.Model):
     valuation_committee_line_ids = fields.One2many('valuation.committee.line', 'donation_in_kind_id', string="Product Valuation Committee Lines")
 
 
+    @api.depends('donation_in_kind_line_ids.product_id', 'donation_in_kind_line_ids.quantity')
+    def _compute_header_from_lines(self):
+        for record in self:
+            lines = record.donation_in_kind_line_ids.filtered('product_id')
+            if record.state not in (False, 'draft', 'delivered') or not lines:
+                # validated: the goods came in as they were; without lines: as entered
+                record.product_id = record.product_id
+                record.quantity = record.quantity
+                continue
+            record.product_id = lines[0].product_id
+            record.quantity = sum(lines.mapped('quantity'))
+
+    @api.depends('donation_in_kind_line_ids.product_id', 'donation_in_kind_line_ids.quantity')
+    def _compute_products_summary(self):
+        for record in self:
+            lines = record.donation_in_kind_line_ids.filtered('product_id')
+            record.products_summary = ', '.join(
+                '%s x %s' % (line.product_id.display_name, ('%g' % line.quantity)) for line in lines
+            ) or record.product_id.display_name or False
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
@@ -168,6 +193,22 @@ class DonationInKind(models.Model):
     def _din_picking_type(self, location):
         return self.env['stock.warehouse']._get_program_type('donation_in_kind', location or None)
 
+    def _incoming_products(self):
+        """[(product, unit, quantity)] that come in at Validate: the lines, one
+        per product (a record without lines: its header product)."""
+        self.ensure_one()
+        lines = self.donation_in_kind_line_ids.filtered('product_id')
+        if not lines:
+            if not self.product_id or not self.quantity:
+                raise ValidationError(_('Add the products given on %s first.') % self.name)
+            return [(self.product_id, self.product_uom_id or self.product_id.uom_id, self.quantity)]
+        totals = {}
+        for line in lines:
+            if line.quantity <= 0:
+                raise ValidationError(_('The quantity of %s must be more than zero.') % line.product_id.display_name)
+            totals[line.product_id] = totals.get(line.product_id, 0.0) + line.quantity
+        return [(product, product.uom_id, qty) for product, qty in totals.items()]
+
     def action_validate(self):
         self._check_din_state(('delivered',), _('Validate'))
         for record in self:
@@ -189,15 +230,16 @@ class DonationInKind(models.Model):
             stock_picking = self.env['stock.picking'].sudo().search([('id', '=', record.picking_id.id), ('picking_type_id', '=', record.picking_type_id.id)])
             
             if not stock_picking:
-                move_ids.append((0, 0, {
-                    'product_id': record.product_id.id,
-                    'description_picking': record.product_id.name,
-                    'name': record.product_id.name,
-                    'product_uom_qty': record.quantity,
-                    'product_uom': record.product_uom_id.id or record.product_id.uom_id.id,
-                    'location_dest_id': record.location_id.id,
-                    'location_id': vendor_location_id,
-                }))
+                for product, uom, qty in record._incoming_products():
+                    move_ids.append((0, 0, {
+                        'product_id': product.id,
+                        'description_picking': product.name,
+                        'name': product.name,
+                        'product_uom_qty': qty,
+                        'product_uom': uom.id,
+                        'location_dest_id': record.location_id.id,
+                        'location_id': vendor_location_id,
+                    }))
                 move_vals = {
                     'partner_id': record.donor_id.id,
                     'picking_type_id': record.picking_type_id.id,
@@ -474,6 +516,7 @@ class DonationInKind(models.Model):
             # of the item's own category (not the box product's)
             amount = 0.0
             stock_debits = {}
+            income_credits = {}
             for line in record.donation_in_kind_line_ids:
                 qty = line.product_uom_id._compute_quantity(line.quantity, line.product_id.uom_id) if line.product_uom_id else line.quantity
                 value = self.env.company.currency_id.round(qty * line.avg_price)
@@ -490,13 +533,17 @@ class DonationInKind(models.Model):
                 if not stock_account:
                     raise ValidationError(_('Set a Stock Valuation Account on the category of %s.') % line.product_id.display_name)
                 stock_debits[stock_account] = stock_debits.get(stock_account, 0.0) + value
+                # the income of each item: its own (else its category's, else the box product's)
+                income_account = (line.product_id.property_account_income_id
+                                  or line.product_id.categ_id.property_account_income_categ_id
+                                  or record.product_id.property_account_income_id
+                                  or record.product_id.categ_id.property_account_income_categ_id)
+                if not income_account:
+                    raise ValidationError(_('Set an Income Account on %s or its category.') % line.product_id.display_name)
+                income_credits[income_account] = income_credits.get(income_account, 0.0) + value
                 amount += value
             if not amount:
                 raise ValidationError(_('The items of %s have no value.') % record.name)
-            income_account = (record.product_id.property_account_income_id
-                              or record.product_id.categ_id.property_account_income_categ_id)
-            if not income_account:
-                raise ValidationError(_('Set an Income Account on %s or its category.') % record.product_id.display_name)
             box_lines = [
                 {
                     'account_id': stock_account.id,
@@ -512,8 +559,9 @@ class DonationInKind(models.Model):
                     'partner_id': record.donor_id.id,
                     'name': f'Donation In Kind {record.name}',
                     'debit': 0.0,
-                    'credit': amount,
+                    'credit': value,
                 }
+                for income_account, value in income_credits.items()
             ]
             box_lines_tuples = [(0, 0, line) for line in box_lines]
             vals = {
@@ -628,18 +676,36 @@ class DonationInKind(models.Model):
 
     @api.model
     def create_din_record(self, data):
+        """POS Action Donation In Kind: the form filled at the counter (donor,
+        Register Name and its product lines) is saved as one Draft record
+        received at this counter's location. ``data``: {donor_id, favor,
+        lines: [{product_id, quantity, remarks}]} (``order_lines`` is read too)."""
         self._check_din_pos_access()
         # records made here carry the POS session / POS they come from
         self = self.with_context(pos_link_create=True)
-        din = None
-        dins = self.browse()
-        
-        if not data or not data.get('order_lines'):
-            return {
-                "status": "error",
-                "body": "No data receive."
-            }
-        
+        data = data or {}
+        lines = [line for line in (data.get('lines') or data.get('order_lines') or [])
+                 if isinstance(line, dict) and line.get('product_id')]
+        if not data.get('donor_id'):
+            return {"status": "error", "body": _("Select the donor first.")}
+        if not lines:
+            return {"status": "error", "body": _("Add at least one product.")}
+        product_ids = list({line['product_id'] for line in lines})
+        products = self.env['product.product'].browse(product_ids).exists()
+        wrong = products.filtered(lambda p: not p.is_donation_in_kind)
+        if len(products) != len(product_ids) or wrong:
+            return {"status": "error", "body": _("%s is not a Donation In Kind product.")
+                    % (', '.join(wrong.mapped('display_name')) or _('A product'))}
+        for line in lines:
+            try:
+                quantity = float(line.get('quantity') or 0)
+            except (TypeError, ValueError):
+                quantity = 0
+            if quantity <= 0:
+                return {"status": "error", "body": _("The quantity of %s must be more than zero.")
+                        % products.browse(line['product_id']).display_name}
+            line['quantity'] = quantity
+
         # the goods are received at this counter: its warehouse's Donation In Kind location (else stock)
         session = self._current_pos_session()
         warehouse = session.config_id.warehouse_id
@@ -651,40 +717,34 @@ class DonationInKind(models.Model):
         location = self._din_location(warehouse)
 
         favor = (data.get('favor') or '').strip() or False
-
-        for line in data['order_lines']:
-            din = self.create({
-                'donor_id': data['donor_id'],
-                'favor': favor,
-                'location_id': location.id,
-                'picking_type_id': self._din_picking_type(location).id,
+        din = self.create({
+            'donor_id': data['donor_id'],
+            'favor': favor,
+            'location_id': location.id,
+            'picking_type_id': self._din_picking_type(location).id,
+            'donation_in_kind_line_ids': [(0, 0, {
                 'product_id': line['product_id'],
                 'quantity': line['quantity'],
-                'donation_in_kind_line_ids': [(0, 0, {
-                    'product_id': line['product_id'],
-                    'quantity': line['quantity'],
-                    'avg_price': self.env['product.product'].browse(line['product_id']).standard_price,
-                    'location_id': location.id,
-                    'remarks': line.get('remarks') or '',
-                })]
-            })
-            din.set_remarks()
-            dins |= din
+                'avg_price': products.browse(line['product_id']).standard_price,
+                'location_id': location.id,
+                'remarks': (line.get('remarks') or '').strip(),
+            }) for line in lines],
+        })
+        din.set_remarks()
 
         try:
-            notification = dins._send_din_notification()
-        except Exception as e:  # noqa: BLE001 - the records are created; the message can be resent
-            _logger.exception('DIN %s: notification step failed', ', '.join(dins.mapped('name')))
+            notification = din._send_din_notification()
+        except Exception as e:  # noqa: BLE001 - the record is created; the message can be resent
+            _logger.exception('DIN %s: notification step failed', din.name)
             notification = {'status': 'error', 'message': str(e)}
 
         return {
             "status": "success",
-            "origin": ', '.join(dins.mapped('name')),
+            "origin": din.name,
             "id": din.id,
-            "ids": dins.ids,
+            "ids": din.ids,
             "notification": notification,
         }
-    
 
 
 class DonationInKindTransferWizard(models.TransientModel):
@@ -730,6 +790,7 @@ class DonationInKindTransferWizard(models.TransientModel):
                 'location_id': self.location_id.id,
                 'state': 'delivered',
             })
+            record.donation_in_kind_line_ids.write({'location_id': self.location_id.id})
 
         report_action = self.env.ref(
             'bn_donation_in_kind.action_report_donation_in_kind_transfer'

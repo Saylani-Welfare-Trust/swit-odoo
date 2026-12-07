@@ -13,8 +13,8 @@ class TestPosLocation(TransactionCase):
         env = cls.env
         cls.warehouse = env['stock.warehouse'].create({'name': 'DIN Counter WH', 'code': 'DINC'})
         cls.donor = env['res.partner'].create({'name': 'DIN Donor'})
-        cls.product = env['product.product'].create({
-            'name': 'DIN Rice', 'detailed_type': 'product', 'standard_price': 100, 'is_donation_in_kind': True})
+        cls.product = env['product.template'].create({
+            'name': 'DIN Rice', 'detailed_type': 'product', 'standard_price': 100, 'is_donation_in_kind': True}).product_variant_id
         env['donation.in.kind.config'].search([]).unlink()
 
     def _create(self, warehouse):
