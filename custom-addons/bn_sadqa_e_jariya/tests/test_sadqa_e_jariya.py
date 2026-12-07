@@ -325,3 +325,30 @@ class TestSadqaEJariya(TransactionCase):
         self.env.company.send_whatsapp = False
         with self.assertRaisesRegex(UserError, 'switched off'):
             donee._send_sadqa_profile_whatsapp(self.env['ir.attachment'])
+
+    def test_portal_login_falls_back_to_sms(self):
+        """WhatsApp set up but failing: the login still reaches the donee by SMS"""
+        from unittest.mock import patch
+        self.env.company.write({
+            'send_sms': True, 'send_whatsapp': True,
+            'institution_login_whatsapp_template': 'login_tpl', 'institution_login_whatsapp_namespace': 'ns',
+        })
+        donee = self._institution('Fallback Masjid')
+        donee.write({'mobile': '3001234567', 'sadqa_portal_login': 'fallback@portal.test'})
+        application = self.env['sadqa.jariya'].create({'donee_id': donee.id})
+        self.assertEqual(application._portal_login_channels(), ['WhatsApp', 'SMS'])
+        WhatsApp, SMS = type(self.env['whatsapp.service']), type(self.env['sms.service'])
+        with patch.object(type(application), '_portal_call', return_value={}), \
+                patch.object(WhatsApp, 'send_text_template', side_effect=Exception('template rejected')), \
+                patch.object(SMS, 'send_sms', return_value=True) as sms:
+            action = application.action_reset_portal_password()
+        sms.assert_called_once()
+        self.assertEqual(action['params']['type'], 'warning')
+        self.assertIn('SMS', action['params']['message'])
+        self.assertIn('template rejected', action['params']['message'])
+        # both fail: nothing reached the donee, the officer is told
+        with patch.object(type(application), '_portal_call', return_value={}), \
+                patch.object(WhatsApp, 'send_text_template', side_effect=Exception('template rejected')), \
+                patch.object(SMS, 'send_sms', side_effect=Exception('no credit')):
+            with self.assertRaisesRegex(UserError, 'no credit'):
+                application.action_reset_portal_password()
