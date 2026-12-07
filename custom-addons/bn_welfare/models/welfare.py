@@ -48,7 +48,6 @@ STEP_GROUPS = {
     'return': WF % 'group_welfare_member',
 }
 
-
 assest_availability_selection = [
     ('not_available', 'Not Available'),
     ('available', 'Available')
