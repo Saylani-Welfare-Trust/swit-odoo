@@ -799,17 +799,38 @@ class Welfare(models.Model):
         return None
 
     def _iter_portal_application_pages(self):
-        """Yield (page number, applications) for each page of the portal search endpoint.
+        """Yield (page number, applications) for the portal search endpoint.
 
-        Each page is requested with {"limit", "cursor"}, where cursor is the portal id
-        ("id", or Mongo "_id") of the last record on the previous page (no cursor for
-        the first page). The portal may answer with a plain list or {"data": [...]}.
+        First one call without a body (yielded as page 0): the portal answers it with its
+        whole list in one reply, in about 2 seconds, where paging takes one request per
+        100 applications. A reply longer than a page is that whole list, and nothing more
+        is requested.
+        Otherwise each page is requested with {"limit", "cursor"}, where cursor is the
+        portal id ("id", or Mongo "_id") of the last record on the previous page (no cursor
+        for the first page). The portal may answer with a plain list or {"data": [...]}.
         Paging stops on a short or empty page, or when the cursor stops advancing;
         callers stop early by breaking out of the loop.
         """
         endpoint = self.env.company.search_endpoint
         cursor = None
         seen_cursors = set()
+
+        def applications_of(result):
+            if isinstance(result, dict):
+                return result.get('data') or []
+            return result or []
+
+        try:
+            result = self._make_sadqa_api_call(endpoint)
+        except Exception as e:
+            _logger.info(f"Portal search without paging failed ({e}); paging instead")
+        else:
+            applications = applications_of(result)
+            _logger.info(f"Portal search without paging: {len(applications)} applications")
+            yield 0, applications
+            # a page holds at most PORTAL_SEARCH_PAGE_LIMIT applications: this was the whole list
+            if len(applications) > PORTAL_SEARCH_PAGE_LIMIT:
+                return
 
         for page in range(1, PORTAL_SEARCH_MAX_PAGES + 1):
             payload = {"json": {"limit": PORTAL_SEARCH_PAGE_LIMIT}}
@@ -819,21 +840,10 @@ class Welfare(models.Model):
             try:
                 result = self._make_sadqa_api_call(endpoint, 'POST', payload)
             except Exception as e:
-                if page > 1:
-                    _logger.warning(f"Portal search failed on page {page}: {e}")
-                    return
-                # The endpoint may not accept a paging body: fall back to the old unpaged call.
-                _logger.info(f"Paged portal search failed ({e}); retrying without paging")
-                try:
-                    result = self._make_sadqa_api_call(endpoint)
-                except Exception as fallback_error:
-                    _logger.warning(f"No unsynced applications found: {fallback_error}")
-                    return
+                _logger.warning(f"Portal search failed on page {page}: {e}")
+                return
 
-            if isinstance(result, dict):
-                applications = result.get('data') or []
-            else:
-                applications = result or []
+            applications = applications_of(result)
 
             # Cursor for the next page = portal id of the last record that has one.
             next_cursor = next(
