@@ -39,7 +39,7 @@ export class DonationInKindFormPopup extends AbstractAwaitablePopup {
     }
 
     newLine() {
-        return { key: nextLineKey++, product_id: "", quantity: 1, remarks: "" };
+        return { key: nextLineKey++, product_id: "", query: "", open: false, active: 0, quantity: 1, remarks: "" };
     }
 
     async loadProducts() {
@@ -70,6 +70,63 @@ export class DonationInKindFormPopup extends AbstractAwaitablePopup {
 
     productOf(line) {
         return this.state.products.find((p) => p.id === Number(line.product_id));
+    }
+
+    // ---- product search on a line -------------------------------------
+    matches(line) {
+        const words = (line.query || "").toLowerCase().split(/\s+/).filter(Boolean);
+        const taken = new Set(this.state.lines.filter((l) => l !== line && l.product_id).map((l) => Number(l.product_id)));
+        return this.state.products
+            .filter((p) => !taken.has(p.id))
+            .filter((p) => words.every((w) => p.name.toLowerCase().includes(w)))
+            .slice(0, 50);
+    }
+
+    onSearchInput(line, ev) {
+        line.query = ev.target.value;
+        line.product_id = "";
+        line.open = true;
+        line.active = 0;
+    }
+
+    onSearchFocus(line) {
+        line.open = true;
+        line.active = 0;
+    }
+
+    onSearchBlur(line) {
+        // let a click on a result land first
+        setTimeout(() => {
+            line.open = false;
+            const product = this.productOf(line);
+            line.query = product ? product.name : "";
+        }, 200);
+    }
+
+    onSearchKeydown(line, ev) {
+        const results = this.matches(line);
+        if (ev.key === "ArrowDown") {
+            line.open = true;
+            line.active = Math.min(line.active + 1, results.length - 1);
+            ev.preventDefault();
+        } else if (ev.key === "ArrowUp") {
+            line.active = Math.max(line.active - 1, 0);
+            ev.preventDefault();
+        } else if (ev.key === "Enter") {
+            if (line.open && results[line.active]) {
+                this.selectProduct(line, results[line.active]);
+            }
+            ev.preventDefault();
+        } else if (ev.key === "Escape") {
+            line.open = false;
+            ev.stopPropagation();
+        }
+    }
+
+    selectProduct(line, product) {
+        line.product_id = product.id;
+        line.query = product.name;
+        line.open = false;
     }
 
     addLine() {
