@@ -201,7 +201,6 @@ class MemberApproval(models.Model):
             if warehouse_ids:
                 rec.source_location_domain = str([
                     ('warehouse_id', 'in', warehouse_ids),
-                    ('complete_name', 'ilike', 'Stock'),
                 ])
             else:
                 rec.source_location_domain = "[]"
