@@ -45,8 +45,8 @@
                     <button name="action_draft" type="object" string="Draft" invisible="state not in ['validated', 'uploaded', 'sync_donor']" confirm="Reset to Draft deletes the valid and invalid lines and the donations of this import (they are not posted yet). Continue?" />
                     <button name="action_validate_excel_file" type="object" string="Validate Excel File" class="oe_highlight" invisible="state != 'draft'" />
                     <button name="action_upload" type="object" string="Upload Excel File" class="oe_highlight" invisible="state != 'validated'" />
-                    <button name="action_sync_partner" type="object" string="Sync Donor" invisible="state != 'confirmed'" />
-                    <button name="action_confirm" type="object" string="Confirm" class="oe_highlight" invisible="state != 'uploaded'" groups="bn_import_donation.import_donation_manager_group" />
+                    <button name="action_sync_partner" type="object" string="Sync Donor" invisible="state not in ['uploaded', 'sync_donor']" />
+                    <button name="action_confirm" type="object" string="Confirm" class="oe_highlight" invisible="state not in ['uploaded', 'sync_donor']" groups="bn_import_donation.import_donation_manager_group" />
 
                     <field name="state" widget="statusbar" statusbar_visible="draft,validated,uploaded,confirmed,sync_donor"/>
                 </header>

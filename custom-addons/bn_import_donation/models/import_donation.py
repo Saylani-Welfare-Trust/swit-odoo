@@ -457,7 +457,7 @@ class ImportDonation(models.Model):
         duplicate contacts were merged or contact details were completed."""
         self.ensure_one()
         self._check_group(USER_GROUP, _('Sync Donor'))
-        self._check_state(('confirmed',), _('Sync Donor'))
+        self._check_state(('uploaded', 'sync_donor'), _('Sync Donor'))
         Partner = self.env['res.partner']
         lines = {line.transaction_id: line for line in self.valid_import_donation_ids}
         relinked = 0
@@ -484,7 +484,7 @@ class ImportDonation(models.Model):
     def action_confirm(self):
         self.ensure_one()
         self._check_group(MANAGER_GROUP, _('Confirm'))
-        self._check_state(('uploaded',), _('Confirm'))
+        self._check_state(('uploaded', 'sync_donor'), _('Confirm'))
 
         # The Import Manager group is the gate: the transfer and the (Draft)
         # entry are created as superuser, like the API fetch does, so the

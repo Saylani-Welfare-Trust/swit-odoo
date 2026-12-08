@@ -14,15 +14,19 @@ import { isConnectionLost, isOfflinePartner } from "@bn_pos_customization/offlin
 const STORE_KEY = "bn_offline_din";
 const RETRY_MS = 60000;
 
-export function newDinRef() {
-    const random = Math.random().toString(36).slice(2, 10);
-    return `DIN-${odoo.pos_session_id || 0}-${Date.now()}-${random}`;
+/** Printed on the receipt and kept on the record: short enough to read out. */
+export function newDinRef(sessionId) {
+    const d = new Date();
+    const two = (n) => String(n).padStart(2, "0");
+    const stamp = `${two(d.getFullYear() % 100)}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+    const random = Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, "0");
+    return `DIN-${sessionId || 0}-${stamp}-${random}`;
 }
 
 /** The form as the server reads it; the donor may be one created offline. */
 export function dinPayload(pos, donor, favor, lines) {
     const payload = {
-        offline_ref: newDinRef(),
+        offline_ref: newDinRef(pos.pos_session.id),
         pos_session_id: pos.pos_session.id,
         donor_id: isOfflinePartner(donor) ? false : donor.id,
         favor: favor || false,

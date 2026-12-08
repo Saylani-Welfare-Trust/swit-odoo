@@ -13,6 +13,7 @@ import { onWillStart, useState } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
 import { dinPayload } from "../offline/offline_din";
+import { DonationInKindReceipt, dinReceiptData } from "../din_receipt/din_receipt";
 
 let nextLineKey = 1;
 
@@ -26,6 +27,7 @@ export class DonationInKindFormPopup extends AbstractAwaitablePopup {
         this.orm = useService("orm");
         this.popup = useService("popup");
         this.report = useService("report");
+        this.printer = useService("printer");
         this.notification = useService("notification");
         // keystrokes go to the form, not to the order line underneath
         useService("number_buffer").use();
@@ -209,7 +211,10 @@ export class DonationInKindFormPopup extends AbstractAwaitablePopup {
                     _t("You are offline: the donation in kind is saved on this POS and will be recorded when the connection is back."),
                     { type: "warning" }
                 );
+                // the donor's receipt, printed by the POS: the server is not needed
+                const receipt = dinReceiptData(this.pos, this.donor, payload, this.state.products);
                 this.done();
+                await this.printer.print(DonationInKindReceipt, { data: receipt }, { webPrintFallback: true });
                 return;
             }
             if (data.status !== "success") {
