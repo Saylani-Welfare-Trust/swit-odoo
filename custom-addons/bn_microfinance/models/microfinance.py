@@ -83,7 +83,7 @@ class Microfinance(models.Model):
     _inherit = ['step.activity.mixin', 'mail.thread', 'mail.activity.mixin']
 
 
-    name = fields.Char('Name', default="NEW")
+    name = fields.Char('Name', default="NEW", copy=False)
     old_system_record = fields.Char('Old System Record')
     microfinance_pdc_line_ids = fields.One2many('microfinance.pdc.line', 'microfinance_id', string="PDC Lines")
     donee_id = fields.Many2one('res.partner', string="Donee", domain=tag_domain('donee', 'individual', 'microfinance', registered=True))
