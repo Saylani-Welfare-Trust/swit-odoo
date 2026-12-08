@@ -48,6 +48,7 @@ class ImportDonation(models.Model):
     file_name = fields.Char('File Name', tracking=True)
 
     gateway_config_id = fields.Many2one('gateway.config', tracking=True)
+    is_fee = fields.Boolean(related='gateway_config_id.is_fee', string="Student Fees")
 
     company_id = fields.Many2one('res.company', string="Company", default=lambda self: self.env.company)
     warehouse_id = fields.Many2one(
@@ -89,6 +90,13 @@ class ImportDonation(models.Model):
     @api.model
     def _default_picking_type_id(self):
         return self.env['stock.warehouse']._get_program_type('online_donation').id
+
+    @api.onchange('gateway_config_id')
+    def _onchange_gateway_config_id_fee(self):
+        # fees move no stock: no warehouse / operation type
+        if self.gateway_config_id.is_fee:
+            self.warehouse_id = False
+            self.picking_type_id = False
 
     @api.onchange('warehouse_id')
     def _onchange_warehouse_id_program_type(self):
@@ -229,8 +237,10 @@ class ImportDonation(models.Model):
             raise ValidationError(_(
                 'Column(s) %s of the gateway configuration were not found in the first row of the file.'
             ) % ', '.join('"%s"' % name for name in missing))
-        required = [HEADER_KEYS['transaction_id'], HEADER_KEYS['amount'],
-                    HEADER_KEYS['course'] if self.gateway_config_id.is_fee else HEADER_KEYS['product']]
+        # fees: the product is the gateway's Fee Product, the Course is information only
+        required = [HEADER_KEYS['transaction_id'], HEADER_KEYS['amount']]
+        if not self.gateway_config_id.is_fee:
+            required.append(HEADER_KEYS['product'])
         absent = [key for key in required if key not in positions]
         if absent:
             raise ValidationError(_(
@@ -275,9 +285,14 @@ class ImportDonation(models.Model):
             return _('Amount must be greater than zero.')
 
         vals['product'] = self._norm_text(vals.get('product'))
-        if not vals['product']:
-            return _('Course is missing.') if vals.get('is_student') else _('Product is missing.')
-        product = self.gateway_config_id._get_product(vals['product'])
+        if self.gateway_config_id.is_fee:
+            product = self.gateway_config_id.product_id
+            if not product:
+                return _('Set the Fee Product on the gateway configuration "%s".') % self.gateway_config_id.display_name
+        elif not vals['product']:
+            return _('Product is missing.')
+        else:
+            product = self.gateway_config_id._get_product(vals['product'])
         if not product:
             return _('"%(product)s" is not mapped to a product in the gateway configuration "%(gateway)s".') % {
                 'product': vals['product'], 'gateway': self.gateway_config_id.display_name}
@@ -439,6 +454,7 @@ class ImportDonation(models.Model):
                 'reference': line.reference,
                 'gateway_config_id': self.gateway_config_id.id,
                 'is_fee': line.is_student,
+                'course': line.product if line.is_student else False,
             })
 
         self.env['donation'].create(donation_vals)
@@ -506,8 +522,9 @@ class ImportDonation(models.Model):
         if not donations:
             raise ValidationError(_("No donations found to confirm for this import batch."))
 
+        # fees move no stock, whatever their product
         needs_stock = donations.filtered(
-            lambda d: d.product_id and d.product_id.detailed_type == 'product')
+            lambda d: not d.is_fee and d.product_id and d.product_id.detailed_type == 'product')
         if needs_stock and not self.picking_type_id:
             raise ValidationError(_(
                 'Some donated products are storable and require a stock transfer, but no '
@@ -536,7 +553,7 @@ class ImportDonation(models.Model):
                      'product': d.product_id.display_name if d.product_id else _('(none)')})
             credit_groups[acc] = credit_groups.get(acc, 0.0) + d.amount
 
-            if d.product_id and d.product_id.detailed_type == 'product':
+            if d in needs_stock:
                 stock_map.setdefault(d.product_id.id, {'product': d.product_id, 'qty': 0})
                 stock_map[d.product_id.id]['qty'] += 1
 
