@@ -595,54 +595,8 @@ class WelfareLine(models.Model):
             raise ValidationError(_("Failed to process return: %s" % str(e)))
 
     def _create_return_receipt(self):
-        """
-        Create a journal entry for money returned from Donee
-        This INCREASES company cash (money coming IN)
-        """
-        # the configured Welfare Return Journal and its own account
-        journal = (self.company_id or self.env.company)._get_welfare_return_journal()
-        cash_account = journal.default_account_id
-        if not cash_account:
-            raise ValidationError(_("The Welfare Return Journal %s has no default account.") % journal.display_name)
-        
-        # Find expense/income account for the product
-        expense_account = self.product_id.property_account_expense_id or \
-                        self.product_id.categ_id.property_account_expense_categ_id
-        
-        if not expense_account:
-            raise UserError(_('Set an expense account on %s or its category.') % self.product_id.display_name)
-        
-        move_vals = {
-            'move_type': 'entry',
-            'journal_id': journal.id,
-            'date': fields.Date.today(),
-            'ref': f"WELFARE-RETURN-{self.welfare_id.name}",
-            'line_ids': [
-                (0, 0, {
-                    'name': f'Return from {self.welfare_id.donee_id.name}',
-                    'account_id': cash_account.id,
-                    'debit': self.total_amount,  # Money IN - Cash increases
-                    'analytic_distribution': {str(self.analytic_account_id.id): 100} if self.analytic_account_id else False,
-                    'credit': 0,
-                    'partner_id': self.welfare_id.donee_id.id,
-                }),
-                (0, 0, {
-                    'name': f'Welfare Return - {self.product_id.name}',
-                    'account_id': expense_account.id,
-                    'debit': 0,
-                    'credit': self.total_amount,  # Reduce expense/record return
-                    'analytic_distribution': {str(self.analytic_account_id.id): 100} if self.analytic_account_id else False,
-                    'partner_id': self.welfare_id.donee_id.id,
-                }),
-            ]
-        }
-        
-        move = self.env['account.move'].with_context(default_source_record_ref='%s,%s' % (self[:1]._name, self[:1].id)).create(move_vals)
-        move.action_post()
-        
-        _logger.info(f"Created return journal entry {move.name} for amount {self.total_amount}")
-        
-        return move
+        """Journal entry for money returned by the donee (cash comes IN)."""
+        return create_return_receipt(self, self.total_amount, self.company_id)
 
     def _check_payment_voucher(self):
         blocked = self.filtered(lambda l: l.welfare_id.state not in PAYMENT_VOUCHER_STATES or l.state == 'cancel')
@@ -670,3 +624,36 @@ class WelfareLine(models.Model):
             'type': 'ir.actions.client',
             'tag': 'reload',
         }
+
+
+def create_return_receipt(line, amount, company=False):
+    """Journal entry for money a donee returns at the POS (one-time or
+    recurring Marfat line): cash in, against the product's expense."""
+    journal = (company or line.env.company)._get_welfare_return_journal()
+    cash_account = journal.default_account_id
+    if not cash_account:
+        raise ValidationError(_("The Welfare Return Journal %s has no default account.") % journal.display_name)
+    expense_account = line.product_id.property_account_expense_id or \
+        line.product_id.categ_id.property_account_expense_categ_id
+    if not expense_account:
+        raise UserError(_('Set an expense account on %s or its category.') % line.product_id.display_name)
+    analytic = {str(line.analytic_account_id.id): 100} if line.analytic_account_id else False
+    donee = line.welfare_id.donee_id
+    move = line.env['account.move'].with_context(
+        default_source_record_ref='%s,%s' % (line._name, line.id)).create({
+            'move_type': 'entry',
+            'journal_id': journal.id,
+            'date': fields.Date.today(),
+            'ref': f"WELFARE-RETURN-{line.welfare_id.name}",
+            'line_ids': [
+                (0, 0, {'name': f'Return from {donee.name}', 'account_id': cash_account.id,
+                        'debit': amount, 'credit': 0, 'analytic_distribution': analytic,
+                        'partner_id': donee.id}),
+                (0, 0, {'name': f'Welfare Return - {line.product_id.name}', 'account_id': expense_account.id,
+                        'debit': 0, 'credit': amount, 'analytic_distribution': analytic,
+                        'partner_id': donee.id}),
+            ],
+        })
+    move.action_post()
+    _logger.info("Created return journal entry %s for amount %s", move.name, amount)
+    return move

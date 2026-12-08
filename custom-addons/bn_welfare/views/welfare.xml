@@ -195,6 +195,7 @@
                                     <field name="collection_date" readonly="state != 'return'" />
                                     <field name='quantity' />
                                     <field name="amount" />
+                                    <field name="return_bill_id" optional="hide" />
                                     <field name="show_deliver_button" column_invisible="1"/>
                                     <button name="action_return_to_draft" string="Return to Draft" type="object" class="btn-secondary" invisible="state != 'return'" groups="bn_welfare.group_bn_welfare_user"/>
 

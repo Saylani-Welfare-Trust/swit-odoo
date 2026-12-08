@@ -1,6 +1,7 @@
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError, ValidationError
 import logging
+from .welfare_line import create_return_receipt
 _logger = logging.getLogger(__name__)
 
 
@@ -47,6 +48,7 @@ class WelfareRecurringLine(models.Model):
     currency_id = fields.Many2one('res.currency', 'Currency', default=lambda self: self.env.company.currency_id)
     disbursement_application_type_id = fields.Many2one('disbursement.application.type', string="Disbursement Application Type")
     bill_id = fields.Many2one('account.move', string="Bill", readonly=True)
+    return_bill_id = fields.Many2one('account.move', string="Return Receipt", readonly=True, copy=False)
 
     collection_point = fields.Selection(selection=collection_point_selection, string="Collection Point")
     payment_type = fields.Selection(selection=payment_type_selection, string="Payment Type", default='self', store=True)
@@ -350,7 +352,9 @@ class WelfareRecurringLine(models.Model):
         if not self.welfare_id.donee_id:
             raise ValidationError(_("No donee associated with this recurring welfare line."))
 
-        self.write({'state': 'return'})
+        # the money comes back in cash, as for a one-time return
+        receipt = create_return_receipt(self, self.amount)
+        self.write({'state': 'return', 'return_bill_id': receipt.id})
         self.welfare_id.write({'state': 'return'})
         self.welfare_id._message_log(body=_(
             "Recurring welfare line returned from POS. Product: %s, Amount: %s. "

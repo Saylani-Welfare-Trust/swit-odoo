@@ -1,7 +1,7 @@
 /** @odoo-module */
 
 import { ReceivingPopup } from "@bn_pos_custom_action/app/receiving_popup/receiving_popup";
-import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
+import { getConfiguredProduct } from "@bn_pos_custom_action/app/utils/configured_product";
 import { patch } from "@web/core/utils/patch";
 
 
@@ -44,16 +44,17 @@ patch(ReceivingPopup.prototype, {
                 return false;
             }
 
-            const record = await this.orm.searchRead(
-                'welfare',
-                ['|', ['name', '=', this.state.record_number], ['old_system_id', '=', this.state.record_number]],
-                ['id', 'name', 'state', 'donee_id', 'welfare_line_ids', 'welfare_recurring_line_ids', 'order_type'],
-                { limit: 1 }
-            );
-
-            if (!record.length) return this.handleRecordNotFound();
-
-            const welfareRecord = record[0];
+            // from the server, or offline from the copy kept on this POS
+            const { request: welfareRecord, offline } = await this.pos.bnWfFindRequest(this.state.record_number);
+            if (!welfareRecord) {
+                if (offline) {
+                    this.notification.add(
+                        "Record not found on this POS (offline): it can be paid once the connection is back.",
+                        { type: "warning" });
+                    return;
+                }
+                return this.handleRecordNotFound();
+            }
 
             // Validate state based on request type
             if (!isRecurring) {
@@ -76,32 +77,9 @@ patch(ReceivingPopup.prototype, {
                 }
             }
 
-            // Get the company-configured welfare product
-            const wfProduct = await this.orm.searchRead(
-                'product.product',
-                [
-                    ['name', '=', this.pos.company.welfare_product],
-                    ['detailed_type', '=', 'service'],
-                    ['available_in_pos', '=', true]
-                ],
-                ['id'],
-                { limit: 1 }
-            );
-
-            if (!wfProduct.length) {
-                await this.popup.add(ErrorPopup, {
-                    title: "Error",
-                    body: `${this.pos.company.welfare_product} product not found or not available in POS.`
-                });
-                return;
-            }
-
-            const configuredProduct = this.pos.db.get_product_by_id(wfProduct[0].id);
+            // The company-configured welfare product (loaded with the POS: found offline too)
+            const configuredProduct = await getConfiguredProduct(this, this.pos.company.welfare_product);
             if (!configuredProduct) {
-                await this.popup.add(ErrorPopup, {
-                    title: "Error",
-                    body: "Welfare product not loaded in POS session."
-                });
                 return;
             }
 
@@ -117,7 +95,7 @@ patch(ReceivingPopup.prototype, {
             function groupLinesByProduct(lines, isRecurring) {
                 const grouped = {};
                 for (const line of lines) {
-                    const productId = line.product_id && line.product_id[0];
+                    const productId = line.product_id;
                     if (!productId) continue;
                     if (!grouped[productId]) {
                         grouped[productId] = {
@@ -128,28 +106,19 @@ patch(ReceivingPopup.prototype, {
                         };
                     }
                     grouped[productId].quantity += line.quantity || 1;
-                    grouped[productId].amount += isRecurring ? (line.amount || 0) : (line.total_amount || 0);
+                    grouped[productId].amount += line.amount || 0;
                     grouped[productId].ids.push(line.id);
                 }
                 return Object.values(grouped);
             }
 
             if (!isRecurring) {
-                if (!welfareRecord.welfare_line_ids || !welfareRecord.welfare_line_ids.length) {
+                // cash at the branch, not paid yet (the server sends only those, and the Marfat lines to take back)
+                const lines = (welfareRecord.lines || []).filter((l) => l.state === 'draft');
+                if (!lines.length) {
                     this.notification.add("No welfare lines found for this record", { type: 'warning' });
                     return;
                 }
-                const lines = await this.orm.searchRead(
-                    'welfare.line',
-                    [
-                        ['id', 'in', welfareRecord.welfare_line_ids],
-                        ['disbursement_category_id.name', '=', 'Cash'],
-                        ['collection_point', '=', 'branch'],
-                        ['state', '=', 'draft'],
-                    ],
-                    ['id', 'product_id', 'total_amount', 'quantity', 'collection_date','state', 'disbursement_category_id', 'is_hod'],
-                    {}
-                );
                 // HOD lines can be paid from 'mem_approve' on, whatever the order type;
                 // the other lines only once a one-time request is approved
                 const filteredLines = lines.filter(l =>
@@ -185,14 +154,14 @@ patch(ReceivingPopup.prototype, {
                 const hodLines = dueThisMonth.filter(l => l.is_hod);
                 for (const line of hodLines) {
                     const quantity = line.quantity || 1;
-                    const amount = line.total_amount || 0;
+                    const amount = line.amount || 0;
                     await selectedOrder.add_product(configuredProduct, {
                         quantity: -1 * quantity,
                         price_extra: amount / quantity - configuredProduct.lst_price,
                         merge: false,
                         extras: { welfare_hod_line_id: line.id },
                     });
-                    selectedOrder.get_selected_orderline().full_product_name = `${configuredProduct.display_name} - ${line.product_id[1]}`;
+                    selectedOrder.get_selected_orderline().full_product_name = `${configuredProduct.display_name} - ${line.product_name}`;
                     welfareLineIds.push({ id: line.id, amount, is_hod: true });
                 }
                 if (!welfareLineIds.length) {
@@ -204,17 +173,7 @@ patch(ReceivingPopup.prototype, {
                     { type: "success" }
                 );
             } else {
-                const recurringLines = await this.orm.searchRead(
-                    'welfare.recurring.line',
-                    [
-                        ['welfare_id', '=', welfareRecord.id],
-                        ['state', '=', 'draft'],
-                        ['disbursement_category_id.name', '=', 'Cash'],
-                        ['collection_point', '=', 'branch'],
-                    ],
-                    ['id', 'product_id', 'amount', 'quantity', 'collection_date', 'state', 'disbursement_category_id'],
-                    {}
-                );
+                const recurringLines = (welfareRecord.recurring_lines || []).filter((l) => l.state === 'draft');
                 const dueThisMonth = recurringLines.filter(l => {
                     if (!l.collection_date) return false;
                     const [year, month, day] = l.collection_date.split("-").map(Number);
@@ -249,9 +208,8 @@ patch(ReceivingPopup.prototype, {
             }
 
             // Add partner to order
-            if (welfareRecord.donee_id && welfareRecord.donee_id[0]) {
-                const partnerId = welfareRecord.donee_id[0];
-                let partner = await this.getOrLoadPartner(partnerId);
+            if (welfareRecord.donee_id) {
+                const partner = this.pos.db.get_partner_by_id(welfareRecord.donee_id);
                 if (partner) {
                     this.assignPartnerToOrder(partner, selectedOrder);
                 }

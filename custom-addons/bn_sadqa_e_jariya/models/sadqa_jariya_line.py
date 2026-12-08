@@ -313,17 +313,6 @@ class SadqaJariyaLine(models.Model):
         self.application_id._auto_disburse_if_all_lines_delivered()
         return True
 
-    def action_cancel_from_pos(self):
-        """Cancel the HOD lines the cashier removed from the POS order (lines are never deleted)."""
-        lines = self.exists().filtered(lambda l: l.is_hod and l.state == 'draft')
-        for application in lines.application_id:
-            products = lines.filtered(lambda l: l.application_id == application).product_id
-            application.message_post(body=_("HOD line(s) removed at POS by %s: %s") % (
-                self.env.user.name, ", ".join(products.mapped('display_name'))
-            ))
-        lines.write({'state': 'cancel'})
-        return True
-
     def action_return_to_draft(self):
         """Returned line back to draft, the application back to HOD Approval to be paid again"""
         if self.filtered(lambda l: l.state != 'return'):

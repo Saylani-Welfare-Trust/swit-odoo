@@ -119,7 +119,7 @@
                             <field name="state" invisible="1"/>
                             <label for="mobile"/>
                             <div style="display: flex;">
-                                <field options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="state != 'draft' or state == 'closed'" style="width: 30% !important;" name="country_code_id" nolabel="1" required="state != 'closed'" force_save="1"/> 
+                                <field options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="state != 'draft' or state == 'closed'" style="width: 30% !important;" name="country_code_id" context="{'bn_phone_code': True}" nolabel="1" required="state != 'closed'" force_save="1"/> 
                                 <field style="width: 70% !important;" name="mobile" readonly="state != 'draft' or state == 'closed'" nolabel="1" required="state != 'closed'" />
                             </div>
                             <field name="gender" required="state != 'closed'" readonly="state != 'draft' or state == 'closed'" force_save="1"/>

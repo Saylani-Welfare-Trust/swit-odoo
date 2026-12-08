@@ -32,7 +32,7 @@ class TestSadqaEJariya(TransactionCase):
         cls.user = user('sq_user', 'bn_sadqa_e_jariya.group_institutional_disbursement')
         cls.auditor = user('sq_audit', 'bn_sadqa_e_jariya.sadqa_e_jariya_audit_group')
         cls.admin = user('sq_admin', 'bn_sadqa_e_jariya.sadqa_e_jariya_admin_group')
-        cls.cashier = user('sq_pos', 'bn_sadqa_e_jariya.group_sadqa_jariya_pos_action')
+        cls.cashier = user('sq_pos', 'point_of_sale.group_pos_user')
         cls.employee = user('sq_none')
 
     def _institution(self, name):
@@ -137,9 +137,12 @@ class TestSadqaEJariya(TransactionCase):
         with self.assertRaises(AccessError):
             self.env['sadqa.jariya.area'].with_user(self.user).create({'name': 'X'})
         self.env['sadqa.jariya.area'].with_user(self.admin).create({'name': 'Admin Area'})
-        # the cashier disburses lines at the POS
+        # paid through the bank, not at the POS: a cashier has no access
         line = self.env['sadqa.jariya.line'].create({'application_id': application.id, 'collection_point': 'bank'})
-        line.with_user(self.cashier).action_disbursed()
+        with self.assertRaises(AccessError):
+            line.with_user(self.cashier).action_disbursed()
+        self.assertFalse(self.env.ref('bn_sadqa_e_jariya.group_sadqa_jariya_pos_action', raise_if_not_found=False))
+        line.action_disbursed()
         self.assertEqual(line.state, 'disbursed')
         # tiers: Administrator = Manager + Audit; Manager = User
         admin_groups = self.admin.groups_id

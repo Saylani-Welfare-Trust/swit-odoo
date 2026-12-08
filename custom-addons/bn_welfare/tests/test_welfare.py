@@ -158,12 +158,13 @@ class TestWelfare(TransactionCase):
                 line.write({'disbursement_application_type_id': wedding.id})
         line.write({'disbursement_application_type_id': wedding.id, 'marriage_date': '2026-12-20'})
         self.assertTrue(line.is_wedding_type)
-        with self.assertRaisesRegex(ValidationError, 'Marriage Date is required'):
-            line.marriage_date = False
         info = welfare._portal_disbursement_info()
         self.assertEqual(info['marriageDate'], '2026-12-20')
         self.assertEqual(info['products'][0]['marriageDate'], '2026-12-20')
         self.assertEqual(info['products'][0]['applicationType'], 'Monetary support Wedding')
+        # checked after the portal info: the refused value stays behind in the transaction
+        with self.assertRaisesRegex(ValidationError, 'Marriage Date is required'):
+            line.marriage_date = False
         # saved before the date was required: stopped at Complete
         self.env.cr.execute("UPDATE welfare_line SET marriage_date = NULL WHERE id = %s", [line.id])
         line.invalidate_recordset(['marriage_date'])
