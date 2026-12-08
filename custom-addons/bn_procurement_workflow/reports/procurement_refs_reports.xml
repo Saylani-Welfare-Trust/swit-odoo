@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- One block for every procurement print: the documents this one comes
+         from (MR -> PR -> RFQ -> PO). Each reference is shown only when set. -->
+    <template id="procurement_refs_block">
+        <div class="row mt-3 mb-3 bn_procurement_refs" t-if="mr or pr or rfq or po">
+            <div class="col-3" t-if="mr">
+                <strong>Material Request:</strong>
+                <p class="m-0" t-out="mr"/>
+            </div>
+            <div class="col-3" t-if="pr">
+                <strong>Purchase Request:</strong>
+                <p class="m-0" t-out="pr"/>
+            </div>
+            <div class="col-3" t-if="rfq">
+                <strong>RFQ Number:</strong>
+                <p class="m-0" t-out="rfq"/>
+            </div>
+            <div class="col-3" t-if="po">
+                <strong>Purchase Order:</strong>
+                <p class="m-0" t-out="po"/>
+            </div>
+        </div>
+    </template>
+
+    <!-- Purchase Request: its Material Requests -->
+    <template id="report_purchaserequisition_procurement_refs"
+              inherit_id="purchase_requisition.report_purchaserequisition_document">
+        <xpath expr="//t[@t-if='o.line_ids']" position="before">
+            <t t-call="bn_procurement_workflow.procurement_refs_block">
+                <t t-set="mr" t-value="', '.join(o.sudo().material_request_ids.mapped('name'))"/>
+                <t t-set="pr" t-value="False"/>
+                <t t-set="rfq" t-value="False"/>
+                <t t-set="po" t-value="False"/>
+            </t>
+        </xpath>
+    </template>
+
+    <!-- RFQ print: its number (an RFQ is named "/" until confirmed), MR and PR -->
+    <template id="report_purchasequotation_procurement_refs"
+              inherit_id="purchase.report_purchasequotation_document">
+        <xpath expr="//h2/span[@t-field='o.name']" position="replace">
+            <span t-out="o.rfq_number if o.name == '/' and o.rfq_number else o.name"/>
+        </xpath>
+        <xpath expr="//h2" position="after">
+            <t t-call="bn_procurement_workflow.procurement_refs_block">
+                <t t-set="mr" t-value="o.ref_material_requests"/>
+                <t t-set="pr" t-value="o.ref_purchase_requests"/>
+                <t t-set="rfq" t-value="False"/>
+                <t t-set="po" t-value="False"/>
+            </t>
+        </xpath>
+    </template>
+
+    <!-- Purchase Order print (also printed for an RFQ): MR, PR and the RFQ Number -->
+    <template id="report_purchaseorder_procurement_refs"
+              inherit_id="purchase.report_purchaseorder_document">
+        <xpath expr="//h2[@t-if=&quot;o.state in ['draft', 'sent', 'to approve']&quot;]/span[@t-field='o.name']" position="replace">
+            <span t-out="o.rfq_number if o.name == '/' and o.rfq_number else o.name"/>
+        </xpath>
+        <xpath expr="//div[@id='informations']" position="after">
+            <t t-call="bn_procurement_workflow.procurement_refs_block">
+                <t t-set="mr" t-value="o.ref_material_requests"/>
+                <t t-set="pr" t-value="o.ref_purchase_requests"/>
+                <!-- on the RFQ print its number is the title already -->
+                <t t-set="rfq" t-value="o.rfq_number if o.state in ('purchase', 'done', 'cancel') else False"/>
+                <t t-set="po" t-value="False"/>
+            </t>
+        </xpath>
+    </template>
+
+    <!-- GRN / transfer print: MR, PR, RFQ and PO. The "MR Number" of the
+         transfer slip showed the Source Document, i.e. the PO number on a
+         receipt: it now shows the Material Requests. -->
+    <template id="report_picking_procurement_refs"
+              inherit_id="bn_inventory_customization.report_picking_document_custom_fields">
+        <xpath expr="//div[strong[text()='MR Number:']]" position="replace">
+            <div class="mb-2" t-if="not o.ref_material_requests and not o.purchase_id and o.origin">
+                <strong>MR Number:</strong>
+                <p t-field="o.origin" class="m-0"/>
+            </div>
+        </xpath>
+        <xpath expr="//div[strong[text()='PO Number:']]" position="replace"/>
+    </template>
+
+    <template id="report_picking_procurement_refs_top" inherit_id="stock.report_picking">
+        <xpath expr="//div[@name='div_origin']/.." position="after">
+            <t t-call="bn_procurement_workflow.procurement_refs_block">
+                <t t-set="mr" t-value="o.ref_material_requests"/>
+                <t t-set="pr" t-value="o.ref_purchase_requests"/>
+                <t t-set="rfq" t-value="o.ref_rfq_number"/>
+                <t t-set="po" t-value="o.ref_purchase_order"/>
+            </t>
+        </xpath>
+    </template>
+
+    <template id="report_delivery_procurement_refs" inherit_id="stock.report_delivery_document">
+        <xpath expr="//div[@name='div_origin']/.." position="after">
+            <t t-call="bn_procurement_workflow.procurement_refs_block">
+                <t t-set="mr" t-value="o.ref_material_requests"/>
+                <t t-set="pr" t-value="o.ref_purchase_requests"/>
+                <t t-set="rfq" t-value="o.ref_rfq_number"/>
+                <t t-set="po" t-value="o.ref_purchase_order"/>
+            </t>
+        </xpath>
+    </template>
+</odoo>

@@ -1,6 +1,6 @@
 {
     'name': 'Procurement Workflow',
-    'version': '17.0.1.5.1',
+    'version': '17.0.1.5.2',
     'author': 'BytesNode',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
@@ -23,6 +23,7 @@
         'security/ir.model.access.csv',
         
         'data/mail_template_data.xml',
+        'data/rfq_sequence.xml',
         'data/backfill.xml',
         
         'views/procurement_defer_wizard_views.xml',
@@ -37,6 +38,8 @@
         'views/search_views.xml',
         'views/search_filters.xml',
         'views/chatter_forms.xml',
+        'views/procurement_refs_views.xml',
+        'reports/procurement_refs_reports.xml',
     ],
     'installable': True,
     'auto_install': False,
