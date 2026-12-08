@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from odoo import fields
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
@@ -181,6 +183,24 @@ class TestMicrofinancePosOffline(test_microfinance.TestMicrofinance):
         # paid again from another offline order: the loan is told
         self._send(self.inst_product, sum(rec.mapped('amount')), mf)
         self.assertIn('already paid', loan.message_ids[0].body)
+
+    def test_overdue_recovery_lines_paid(self):
+        """Recovery lines overdue from earlier months are paid with this month's."""
+        loan = self._done()
+        loan.microfinance_line_ids[-1].sudo().due_date = fields.Date.today().replace(year=fields.Date.today().year - 1)
+        loan.action_send_to_recovery()
+        lines = loan.microfinance_recovery_line_ids.sorted('due_date')
+        lines[0].sudo().due_date = fields.Date.today() - timedelta(days=90)
+        lines[1].sudo().due_date = fields.Date.today()
+        rec = lines[:2]
+        data = self.env['microfinance'].with_user(self.cashier).bn_pos_mf_loan(loan.name)
+        kept = {l['id']: l['due_date'] for l in data['loans'][0]['recovery_lines']}
+        self.assertEqual(kept[lines[0].id], fields.Date.to_string(lines[0].due_date), 'the POS gets the overdue line')
+        mf = {'microfinance_id': loan.id, 'record_number': loan.name,
+              'microfinance_recovery_line_ids': [{'id': l.id} for l in rec]}
+        self._send(self.inst_product, sum(rec.mapped('amount')), mf)
+        self.assertEqual(set(rec.mapped('state')), {'paid'})
+        self.assertFalse(lines[2:].filtered(lambda l: l.paid_amount), 'later lines stay unpaid')
 
     # -- a failure does not lose the order -----------------------------------
 

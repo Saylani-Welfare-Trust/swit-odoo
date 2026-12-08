@@ -103,7 +103,7 @@ patch(ReceivingPopup.prototype, {
         }
     },
 
-    /** Recovery: the recovery installments due this month, each on its own line. */
+    /** Recovery: the recovery installments due this month or overdue, each on its own line. */
     async processMicrofinanceRecoveryRecord(selectedOrder) {
         try {
             const loan = await this.findMicrofinanceLoan();
@@ -122,25 +122,32 @@ patch(ReceivingPopup.prototype, {
                 this.notification.add("No unpaid microfinance recovery installments found", { type: 'warning' });
                 return;
             }
+            // due this month or before (overdue): oldest first
             const now = new Date();
-            const dueThisMonth = lines.filter((l) => {
-                if (!l.due_date) return false;
+            const thisMonth = now.getFullYear() * 12 + now.getMonth();
+            const monthOf = (l) => {
                 const [year, month] = l.due_date.split("-").map(Number);
-                return month - 1 === now.getMonth() && year === now.getFullYear();
-            });
-            if (!dueThisMonth.length) {
-                this.notification.add("No microfinance recovery installments due this month", { type: 'warning' });
+                return year * 12 + month - 1;
+            };
+            const due = lines
+                .filter((l) => l.due_date && monthOf(l) <= thisMonth)
+                .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
+            if (!due.length) {
+                this.notification.add("No microfinance recovery installments due this month or overdue", { type: 'warning' });
                 return;
             }
+            const overdue = due.filter((l) => monthOf(l) < thisMonth).length;
             const product = this._mfInstallmentProduct();
             if (!product) return;
 
-            for (const line of dueThisMonth) {
+            for (const line of due) {
                 selectedOrder.add_product(product, { quantity: 1, price_extra: line.amount });
             }
-            this.notification.add(`Added ${dueThisMonth.length} installment(s) due this month`, { type: "success" });
+            this.notification.add(
+                `Added ${due.length} recovery installment(s)` + (overdue ? `, ${overdue} of them overdue` : ""),
+                { type: "success" });
             await this._mfSetDonee(loan, selectedOrder);
-            this.addExtraOrderData(selectedOrder, loan, dueThisMonth.map((l) => ({ id: l.id, amount: l.amount })));
+            this.addExtraOrderData(selectedOrder, loan, due.map((l) => ({ id: l.id, amount: l.amount })));
             this._closeConfirmed();
         } catch (error) {
             this.handleProcessingError(error);
