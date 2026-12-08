@@ -1,0 +1,173 @@
+from odoo import fields
+from odoo.exceptions import AccessError
+from odoo.tests import TransactionCase, tagged
+from odoo.tools import mute_logger
+
+
+@tagged('post_install', '-at_install')
+class TestMedicalEquipmentPosOffline(TransactionCase):
+    """Security deposit and settlement of a Medical Equipment request taken at
+    the POS, also offline: the POS keeps the cashier's requests, and the server
+    applies the payment when it receives the paid order (once)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        env, ref = cls.env, cls.env.ref
+        product = env['product.product'].create({
+            'name': 'MEP Chair', 'detailed_type': 'product', 'tracking': 'serial', 'is_medical_equipment': True})
+        cls.product = product
+        cls.category = env['medical.equipment.category'].create(
+            {'name': 'MEP Chair', 'product_id': product.id, 'security_deposit': 1000})
+        cls.donee = env['res.partner'].create({'name': 'MEP Patient'})
+        journal = env['account.journal'].create({'name': 'MEP Cash', 'code': 'MEPC', 'type': 'cash'})
+        cls.cash_method = env['pos.payment.method'].create({'name': 'Cash MEP', 'journal_id': journal.id})
+        cls.config = env['pos.config'].create({'name': 'MEP Counter', 'payment_method_ids': [(6, 0, cls.cash_method.ids)]})
+        cls.session = env['pos.session'].create({'config_id': cls.config.id, 'user_id': env.uid})
+        cls.pay_product = env['product.product'].create({
+            'name': 'MEP Payment', 'detailed_type': 'service', 'available_in_pos': True, 'taxes_id': [(5,)]})
+
+        def user(login, *groups):
+            return env['res.users'].create({'name': login, 'login': login, 'all_nodes': True, 'groups_id': [
+                (6, 0, [ref('base.group_user').id, ref('point_of_sale.group_pos_user').id]
+                 + [ref('bn_medical_equipment.medical_equipment_%s_group' % g).id for g in groups])]})
+        cls.cashier = user('mep_cashier', 'pos_action', 'pos_security_deposit_action', 'pos_settle_action')
+        cls.sd_cashier = user('mep_sd', 'pos_action', 'pos_security_deposit_action')
+        cls.no_pos = user('mep_none')
+        cls.n = 0
+
+    def _lines(self):
+        type(self).n += 1
+        lot = self.env['stock.lot'].create({'name': 'MEP-%d' % self.n, 'product_id': self.product.id,
+                                            'company_id': self.env.company.id})
+        return [(0, 0, {'medical_equipment_category_id': self.category.id, 'lot_ids': [(6, 0, lot.ids)]})]
+
+    def _request(self, state):
+        rec = self.env['medical.equipment'].create({
+            'donee_id': self.donee.id, 'actual_amount': 1000, 'medical_equipment_line_ids': self._lines()})
+        rec.write({'state': state})
+        return rec
+
+    def _send(self, amount, me_data):
+        """A paid order as the POS sends it, online or later from offline."""
+        type(self).n += 1
+        uid = '90002-001-%04d' % self.n
+        date = fields.Datetime.to_string(fields.Datetime.now())
+        line = {'product_id': self.pay_product.id, 'qty': 1, 'price_unit': amount, 'price_subtotal': amount,
+                'price_subtotal_incl': amount, 'discount': 0, 'tax_ids': [[6, 0, []]]}
+        ui = {'id': uid, 'to_invoice': False, 'data': {
+            'name': 'Order %s' % uid, 'uid': uid, 'sequence_number': 1,
+            'amount_paid': amount, 'amount_total': amount, 'amount_tax': 0, 'amount_return': 0,
+            'pos_session_id': self.session.id, 'pricelist_id': self.config.pricelist_id.id,
+            'partner_id': self.donee.id, 'user_id': self.env.uid, 'creation_date': date, 'date_order': date,
+            'fiscal_position_id': False, 'lines': [[0, 0, line]],
+            'extra_data': {'medical_equipment': me_data},
+            'statement_ids': [[0, 0, {'name': date, 'payment_method_id': self.cash_method.id, 'amount': amount}]]}}
+        Order = self.env['pos.order']
+        return Order.browse(Order.create_from_ui([ui])[0]['id']), ui
+
+    def _sd(self, request):
+        return {'medical_equipment_request_no': request.name, 'medical_equipment_id': request.id,
+                'amount': request.total_amount, 'security_desposit': True}
+
+    def _settle(self, request):
+        return {'equipment_id': request.id, 'record_number': request.name}
+
+    def _notes(self, request):
+        request.invalidate_recordset(['message_ids'])
+        return [str(body) for body in request.message_ids.mapped('body')]
+
+    # -- what the POS keeps -------------------------------------------------
+
+    def test_requests_kept_on_the_pos(self):
+        approved, received, draft = self._request('cfo_approval'), self._request('sd_received'), self._request('draft')
+        Equipment = self.env['medical.equipment']
+        with self.assertRaises(AccessError):
+            Equipment.with_user(self.no_pos).bn_pos_me_requests(self.session.id)
+        data = Equipment.with_user(self.cashier).bn_pos_me_requests(self.session.id)
+        ids = [r['id'] for r in data['requests']]
+        self.assertIn(approved.id, ids)
+        self.assertIn(received.id, ids)
+        self.assertNotIn(draft.id, ids)
+        entry = next(r for r in data['requests'] if r['id'] == approved.id)
+        self.assertEqual(entry['total_amount'], approved.total_amount)
+        self.assertEqual(len(entry['lines']), 1)
+        self.assertIn(self.donee.id, [p['id'] for p in data['partners']])
+        # security deposit only: no requests to settle
+        ids = [r['id'] for r in Equipment.with_user(self.sd_cashier).bn_pos_me_requests(self.session.id)['requests']]
+        self.assertIn(approved.id, ids)
+        self.assertNotIn(received.id, ids)
+        # one request by its number, whatever its state
+        one = Equipment.with_user(self.cashier).bn_pos_me_request(' %s ' % draft.name, self.session.id)
+        self.assertEqual([r['id'] for r in one['requests']], [draft.id])
+
+    # -- security deposit ---------------------------------------------------
+
+    def test_security_deposit_applied(self):
+        request = self._request('cfo_approval')
+        order, ui = self._send(request.total_amount, self._sd(request))
+        self.assertEqual(order.state, 'paid')
+        deposit = request.sd_slip_id
+        self.assertTrue(deposit)
+        self.assertEqual((deposit.state, deposit.amount), ('paid', request.total_amount))
+        self.assertEqual(request.state, 'sd_received')
+        # the same order sent again (sync retried) is skipped
+        self.assertEqual(self.env['pos.order'].create_from_ui([ui]), [])
+        self.assertEqual(self.env['medical.security.deposit'].search_count([('medical_equipment_id', '=', request.id)]), 1)
+
+    def test_security_deposit_by_number_only(self):
+        """An order saved offline finds its request by number too."""
+        request = self._request('cfo_approval')
+        me = dict(self._sd(request), medical_equipment_id=False)
+        self._send(request.total_amount, me)
+        self.assertEqual(request.state, 'sd_received')
+
+    def test_security_deposit_twice(self):
+        request = self._request('cfo_approval')
+        self._send(request.total_amount, self._sd(request))
+        second, _ui = self._send(request.total_amount, self._sd(request))
+        self.assertEqual(second.state, 'paid', 'the money taken is kept')
+        self.assertEqual(self.env['medical.security.deposit'].search_count([('medical_equipment_id', '=', request.id)]), 1)
+        self.assertTrue(any('received again' in note and second.name in note for note in self._notes(request)))
+
+    def test_security_deposit_wrong_state(self):
+        request = self._request('draft')
+        order, _ui = self._send(1000, self._sd(request))
+        self.assertEqual(order.state, 'paid')
+        self.assertFalse(request.sd_slip_id)
+        self.assertTrue(any('was not recorded' in note for note in self._notes(request)))
+
+    # -- settle -------------------------------------------------------------
+
+    def test_settle(self):
+        received, refund, donate = self._request('sd_received'), self._request('refund'), self._request('donate')
+        donate.remaining_amount = 300
+        for request in (received, refund, donate):
+            self._send(request.total_amount, self._settle(request))
+        self.assertEqual(received.state, 'payment_received')
+        self.assertEqual(refund.state, 'payment_return')
+        self.assertEqual(donate.remaining_amount, 0)
+
+    def test_settle_twice(self):
+        request = self._request('sd_received')
+        self._send(request.total_amount, self._settle(request))
+        second, _ui = self._send(request.total_amount, self._settle(request))
+        self.assertEqual(request.state, 'payment_received')
+        self.assertTrue(any('settled this request again' in note and second.name in note
+                            for note in self._notes(request)))
+
+    @mute_logger('odoo.addons.bn_medical_equipment.models.pos_order')
+    def test_unknown_request_keeps_the_order(self):
+        order, _ui = self._send(500, {'equipment_id': 999999999, 'record_number': 'ME/NONE'})
+        self.assertEqual(order.state, 'paid')
+        order, _ui = self._send(500, {'medical_equipment_request_no': 'ME/NONE', 'security_desposit': True})
+        self.assertEqual(order.state, 'paid')
+
+    def test_duplicated_request_gets_its_own_number(self):
+        request = self._request('draft')
+        copy = request.copy({'actual_amount': 1000, 'medical_equipment_line_ids': self._lines()})
+        self.assertNotEqual(copy.name, request.name, 'the POS finds a request by its number')
+        paid = self._request('cfo_approval')
+        self._send(paid.total_amount, self._sd(paid))
+        self.assertTrue(paid.sd_slip_id)
+        self.assertFalse(paid.copy({'actual_amount': 1000, 'medical_equipment_line_ids': self._lines()}).sd_slip_id, 'a copy has not paid its deposit')

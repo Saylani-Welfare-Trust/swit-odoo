@@ -69,9 +69,9 @@ class MedicalEquipment(models.Model):
     picking_id = fields.Many2one('stock.picking', string="Picking")
     return_picking_id = fields.Many2one('stock.picking', string="Return Picking")
     recovery_picking_id = fields.Many2one('stock.picking', string="Recovery Picking")
-    sd_slip_id = fields.Many2one('medical.security.deposit', string="SD Slip")
+    sd_slip_id = fields.Many2one('medical.security.deposit', string="SD Slip", copy=False)
     last_sync_date = fields.Datetime('Last Sync Date')
-    name = fields.Char('Name', default="New")
+    name = fields.Char('Name', default="New", copy=False)
     country_code_id = fields.Many2one(
         related='donee_id.country_code_id', string="Country Code", 
         store=True, readonly=False,

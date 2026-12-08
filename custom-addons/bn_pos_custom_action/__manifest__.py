@@ -1,6 +1,6 @@
 {
     'name': 'POS Custom Button',
-    'version': '17.0.1.7.3',
+    'version': '17.0.1.7.5',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -12,6 +12,7 @@
     'data': [
         'security/ir.model.access.csv',
         'data/sequence.xml',
+        'data/cron.xml',
         'views/pos_config.xml',
         'views/pos_session.xml',
         'views/pos_order.xml',
