@@ -86,6 +86,8 @@ class DonationInKind(models.Model):
 
     quantity = fields.Float('Quantity', compute='_compute_header_from_lines', store=True, readonly=False, precompute=True)
     products_summary = fields.Char('Products', compute='_compute_products_summary')
+    # the reference a POS gave the form saved while offline: sent again, it finds this record
+    pos_offline_ref = fields.Char('POS Offline Reference', index=True, copy=False, readonly=True)
     truk_number = fields.Char('Truck Number')
     warehouse_name = fields.Char(string='Warehouse', compute='_compute_warehouse_name')
     is_sync = fields.Boolean('Is Sync', default=False)
@@ -679,11 +681,28 @@ class DonationInKind(models.Model):
         """POS Action Donation In Kind: the form filled at the counter (donor,
         Register Name and its product lines) is saved as one Draft record
         received at this counter's location. ``data``: {donor_id, favor,
-        lines: [{product_id, quantity, remarks}]} (``order_lines`` is read too)."""
+        lines: [{product_id, quantity, remarks}]} (``order_lines`` is read too).
+        Saved while offline, the POS sends it later with ``offline_ref`` (sent
+        again, it returns the same record), its ``pos_session_id`` and, for a
+        donor also created offline, ``offline_partner`` ({ref, vals})."""
         self._check_din_pos_access()
+        data = data or {}
+        offline_ref = data.get('offline_ref') or False
+        if offline_ref:
+            done = self.sudo().search([('pos_offline_ref', '=', offline_ref)], limit=1)
+            if done:
+                return {"status": "success", "origin": done.name, "id": done.id, "ids": done.ids,
+                        "notification": {'status': 'success'}, "already": True}
         # records made here carry the POS session / POS they come from
         self = self.with_context(pos_link_create=True)
-        data = data or {}
+        if data.get('pos_session_id'):
+            self = self.with_context(pos_session_id=data['pos_session_id'])
+        if data.get('offline_partner'):
+            # a donor created on the POS while offline: the contact its orders made, else created now
+            data['donor_id'] = self.env['pos.order']._bn_offline_partner(data['offline_partner'])
+            if not data['donor_id']:
+                return {"status": "error", "body": _("The donor %s could not be created: check the donor's details.")
+                        % ((data['offline_partner'].get('vals') or {}).get('name') or '')}
         lines = [line for line in (data.get('lines') or data.get('order_lines') or [])
                  if isinstance(line, dict) and line.get('product_id')]
         if not data.get('donor_id'):
@@ -720,6 +739,7 @@ class DonationInKind(models.Model):
         din = self.create({
             'donor_id': data['donor_id'],
             'favor': favor,
+            'pos_offline_ref': offline_ref,
             'location_id': location.id,
             'picking_type_id': self._din_picking_type(location).id,
             'donation_in_kind_line_ids': [(0, 0, {

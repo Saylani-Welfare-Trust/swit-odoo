@@ -59,19 +59,16 @@ class ResPartner(models.Model):
         # the form saves the record before running the button, reopening keeps the popup
         return self._sadqa_profile_popup()
 
-    # Required on a Sadqa e Jariya donee before Register: only this module's own fields, which
-    # Master Setup can't list. The others (mobile, CNIC, address, landmark, date of birth ...) are
-    # set on the Sadqa-e-Jaria Profile Type, Required to Register, and checked by Profile Management.
-    # DO NOT add them back here: that ignores Master Setup and blocks Register on fields it doesn't require.
-    _sadqa_required_fields = ('sadqa_contact_person', 'sadqa_area_id')
+    # required on a Sadqa e Jariya donee before Register
+    # (the contact number is the profile's Mobile)
+    _sadqa_required_fields = ('sadqa_contact_person', 'mobile', 'cnic_no', 'street', 'city', 'sadqa_area_id', 'nearest_land_mark', 'date_of_birth')
 
     def action_register(self):
         for partner in self.filtered('is_sadqa_jariya_donee'):
             missing = [partner._fields[name].string for name in self._sadqa_required_fields if not partner[name]]
             if missing:
                 raise ValidationError(_("Please fill in before registering the Sadqa-e-Jaria donee: %s") % ', '.join(missing))
-            # only when given: the date of birth is required only if Master Setup says so
-            if partner.date_of_birth and partner.age < 18:
+            if partner.age < 18:
                 raise ValidationError(_("Cannot Register the Institution for Sadqa-e-Jaria as the Manager age is below 18 years"))
         res = super().action_register()
         # a button returning nothing closes the popup

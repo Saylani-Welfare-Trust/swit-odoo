@@ -11,6 +11,8 @@ import { usePos } from "@point_of_sale/app/store/pos_hook";
 import { useService } from "@web/core/utils/hooks";
 import { onWillStart, useState } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
+import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
+import { dinPayload } from "../offline/offline_din";
 
 let nextLineKey = 1;
 
@@ -183,17 +185,33 @@ export class DonationInKindFormPopup extends AbstractAwaitablePopup {
             return this.showError(error);
         }
         this.state.saving = true;
+        const payload = dinPayload(
+            this.pos,
+            this.donor,
+            (this.state.favor || "").trim() || false,
+            this.filledLines.map((l) => ({
+                product_id: Number(l.product_id),
+                quantity: parseFloat(l.quantity),
+                remarks: (l.remarks || "").trim(),
+            }))
+        );
         try {
-            const data = await this.orm.call("donation.in.kind", "create_din_record", [{
-                donor_id: this.donor.id,
-                // the register name given with the Donor button, printed on the receipt instead of the donor's name
-                favor: (this.state.favor || "").trim() || false,
-                lines: this.filledLines.map((l) => ({
-                    product_id: Number(l.product_id),
-                    quantity: parseFloat(l.quantity),
-                    remarks: (l.remarks || "").trim(),
-                })),
-            }]);
+            let data;
+            try {
+                data = await this.orm.silent.call("donation.in.kind", "create_din_record", [payload]);
+            } catch (error) {
+                if (!isConnectionLost(error)) {
+                    throw error;
+                }
+                // offline: kept on this POS and recorded when the connection is back
+                this.pos.bnQueueOfflineDin(payload, this.donor.name);
+                this.notification.add(
+                    _t("You are offline: the donation in kind is saved on this POS and will be recorded when the connection is back."),
+                    { type: "warning" }
+                );
+                this.done();
+                return;
+            }
             if (data.status !== "success") {
                 // nothing was recorded: the form stays open to be corrected
                 return this.showError(data.body);
@@ -205,16 +223,21 @@ export class DonationInKindFormPopup extends AbstractAwaitablePopup {
                     : _t("%s saved", data.origin),
                 { type: !notification || notification.status === "success" ? "info" : "warning" }
             );
-            const order = this.pos.get_order();
-            this.pos.removeOrder(order);
-            this.pos.add_new_order();
-            super.confirm();
+            this.done();
             this.report.doAction("bn_donation_in_kind.action_report_donation_in_kind_combined", data.ids || [data.id]);
         } catch (error) {
             this.showError(error?.data?.message || error?.message || _t("The donation could not be saved. Check the connection and save again."));
         } finally {
             this.state.saving = false;
         }
+    }
+
+    /** The order is replaced by a new one and the form closes. */
+    done() {
+        const order = this.pos.get_order();
+        this.pos.removeOrder(order);
+        this.pos.add_new_order();
+        super.confirm();
     }
 
     getPayload() {

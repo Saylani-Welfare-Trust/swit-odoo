@@ -115,3 +115,61 @@ class TestPosForm(TransactionCase):
                 'pos_session_id': self.session.id, 'lines': [[0, 0, {'product_id': self.rice.id, 'qty': 1}]]})
         self.env['pos.order']._check_pos_process_products({
             'pos_session_id': self.session.id, 'lines': [[0, 0, {'product_id': self.other.id, 'qty': 1}]]})
+
+    # ------------------------------------------------------------------
+    # Saved while the POS was offline, sent when the connection is back
+    # ------------------------------------------------------------------
+    def _send_offline(self, data):
+        Din = self.env['donation.in.kind']   # no session in the context: it comes with the form
+        with patch.object(type(Din), '_send_din_notification', lambda self: {'status': 'success'}):
+            return Din.create_din_record(data)
+
+    def test_offline_form_sent_twice_is_one_record(self):
+        data = {'offline_ref': 'DIN-1-123-abc', 'pos_session_id': self.session.id, 'donor_id': self.donor.id,
+                'lines': [{'product_id': self.rice.id, 'quantity': 4}]}
+        first = self._send_offline(dict(data))
+        self.assertEqual(first['status'], 'success')
+        din = self.env['donation.in.kind'].browse(first['id'])
+        self.assertEqual(din.pos_offline_ref, 'DIN-1-123-abc')
+        self.assertEqual(din.location_id, self.warehouse.lot_stock_id, "the form's session gives the counter")
+        again = self._send_offline(dict(data))
+        self.assertEqual(again['id'], first['id'])
+        self.assertTrue(again.get('already'))
+        self.assertEqual(self.env['donation.in.kind'].search_count([('pos_offline_ref', '=', 'DIN-1-123-abc')]), 1)
+
+    def test_offline_donor_created_with_the_form(self):
+        vals = {'name': 'Offline DIN Donor', 'mobile': '3001231234', 'donor_type': 'individual'}
+        created = []
+        Partner = type(self.env['res.partner'])
+
+        def create_from_ui(partner_self, values):
+            partner = partner_self.create({'name': values['name'], 'mobile': values['mobile']})
+            created.append(partner)
+            return partner.id
+        with patch.object(Partner, 'create_from_ui', create_from_ui, create=True):
+            data = {'offline_ref': 'DIN-1-124-def', 'pos_session_id': self.session.id, 'donor_id': False,
+                    'offline_partner': {'ref': 'P-REF-1', 'vals': vals},
+                    'lines': [{'product_id': self.oil.id, 'quantity': 1}]}
+            result = self._send_offline(data)
+            self.assertEqual(result['status'], 'success')
+            din = self.env['donation.in.kind'].browse(result['id'])
+            self.assertEqual(din.donor_id, created[0])
+            self.assertEqual(created[0].pos_offline_ref, 'P-REF-1')
+            # a second form of the same offline donor finds the contact: not created twice
+            data2 = dict(data, offline_ref='DIN-1-125-ghi')
+            result2 = self._send_offline(data2)
+            self.assertEqual(self.env['donation.in.kind'].browse(result2['id']).donor_id, created[0])
+            self.assertEqual(len(created), 1)
+
+    def test_offline_donor_that_cannot_be_created(self):
+        Partner = type(self.env['res.partner'])
+
+        def failing(partner_self, values):
+            raise UserError('Mobile missing')
+        with patch.object(Partner, 'create_from_ui', failing, create=True):
+            result = self._send_offline({'offline_ref': 'DIN-1-126-jkl', 'pos_session_id': self.session.id,
+                                         'offline_partner': {'ref': 'P-REF-2', 'vals': {'name': 'Bad Donor'}},
+                                         'lines': [{'product_id': self.oil.id, 'quantity': 1}]})
+        self.assertEqual(result['status'], 'error', 'kept on the POS with the reason')
+        self.assertIn('Bad Donor', result['body'])
+        self.assertFalse(self.env['donation.in.kind'].search([('pos_offline_ref', '=', 'DIN-1-126-jkl')]))
