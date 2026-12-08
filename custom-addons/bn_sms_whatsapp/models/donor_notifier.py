@@ -119,17 +119,22 @@ class DonorNotifier(models.AbstractModel):
             return self._log(record, 'error', None,
                              _('Donation receipt not sent: the donor has no WhatsApp or mobile number.'))
         try:
-            self.env['sms.service'].send_sms(mobile, sms_message(receipt()))
+            reply = self.env['sms.service'].send_sms(mobile, sms_message(receipt()))
         except Exception as e:  # noqa: BLE001
             _logger.error('%s: SMS failed: %s', label, e)
             reason = _('WhatsApp failed: %s. ', whatsapp_error) if whatsapp else ''
             return self._log(record, 'error', None,
                              _('Donation receipt not sent. %sSMS failed: %s', reason, e))
+        # the gateway's own answer: it can refuse a message and still answer "OK" over HTTP
+        gateway = _(' SMS gateway replied: %s', reply) if isinstance(reply, str) and reply else ''
         if whatsapp:
             return self._log(record, 'warning', 'sms',
-                             _('Donation receipt sent by SMS to %s (WhatsApp failed: %s).', mobile, whatsapp_error))
+                             _('Donation receipt sent by SMS to %s (WhatsApp failed: %s).', mobile, whatsapp_error)
+                             + gateway)
+        why = _('WhatsApp is switched off in Settings') if whatsapp_number and not whatsapp_on \
+            else _('no WhatsApp number')
         return self._log(record, 'success', 'sms',
-                         _('Donation receipt sent by SMS to %s (no WhatsApp number).', mobile))
+                         _('Donation receipt sent by SMS to %s (%s).', mobile, why) + gateway)
 
     # ---------- receipt message values ----------
     @api.model
