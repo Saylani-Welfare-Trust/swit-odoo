@@ -11,7 +11,8 @@ patch(TicketScreen.prototype, {
     async onDoRefund() {
         const order = this.getSelectedOrder();
         if (order && order.backendId) {
-            const refusal = await this.orm.call("pos.order", "check_cheque_refund", [[order.backendId]]);
+            // offline: the orders of this shop kept as not refundable
+            const refusal = await this.pos.bnChequeRefundRefusal(order.backendId);
             if (refusal) {
                 this.popup.add(ErrorPopup, { title: _t("Cheque order"), body: refusal });
                 return;
