@@ -1,6 +1,6 @@
 {
     'name': 'POS Customization',
-    'version': '17.0.1.3.6',
+    'version': '17.0.1.3.7',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -24,6 +24,7 @@
             'bn_pos_customization/static/src/override/app/**/*',
             'bn_pos_customization/static/src/override/screens/**/*',
             'bn_pos_customization/static/src/override/models/**/*',
+            'bn_pos_customization/static/src/offline/**/*',
             'bn_pos_customization/static/src/scss/*',
             'bn_pos_customization/static/src/css/*',
         ],
