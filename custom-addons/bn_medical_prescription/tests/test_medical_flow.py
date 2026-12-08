@@ -9,8 +9,8 @@ from odoo.tests import TransactionCase, tagged
 from odoo.tools.safe_eval import safe_eval
 
 
-@tagged('post_install', '-at_install')
-class TestMedicalFlow(TransactionCase):
+class MedicalCase(TransactionCase):
+    """A Medical & Health counter with its doctors, products and a patient."""
 
     @classmethod
     def setUpClass(cls):
@@ -84,6 +84,10 @@ class TestMedicalFlow(TransactionCase):
 
     def _stock(self, qty):
         self.env['stock.quant']._update_available_quantity(self.medicine, self.location, qty)
+
+
+@tagged('post_install', '-at_install')
+class TestMedicalFlow(MedicalCase):
 
     def test_doctors_follow_the_selected_products(self):
         doctors = self.session.pos_get_medical_doctors(self.consultation.ids)
