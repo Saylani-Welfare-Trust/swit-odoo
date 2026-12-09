@@ -648,6 +648,13 @@ class DonationInKind(models.Model):
         records = self.filtered(lambda rec: rec.state != 'delivered')
         if not records:
             raise ValidationError(_('Please select at least one record that is not already delivered.'))
+        default_location = self.env['stock.location'].search([
+            ('usage', '=', 'internal'),
+            ('name', '=', 'Donation in Kind'),
+            ('location_id.name', '=', 'Highway Hub Logistics'),
+            ('location_id.location_id.name', '=', 'Karachi'),
+            ('location_id.location_id.location_id.name', '=', 'SDC'),
+        ], limit=1)
         return {
             'name': _('Donation In Kind Transfer'),
             'type': 'ir.actions.act_window',
@@ -656,7 +663,7 @@ class DonationInKind(models.Model):
             'target': 'new',
             'context': {
                 'active_ids': records.ids,
-                'default_location_id': records[0].location_id.id if records else False,
+                'default_location_id': default_location.id or records[0].location_id.id,
                 'default_truk_number': records[0].truk_number or False,
             },
         }
