@@ -50,7 +50,7 @@ class TestEquipmentLotsOnHand(TransactionCase):
 
 @tagged('post_install', '-at_install')
 class TestApproverReadsLines(TransactionCase):
-    """The CEO / CFO approvers (Medical Equipment, no Inventory rights) open a
+    """The Approval 1 / Approval 2 groups (Medical Equipment, no Inventory rights) open a
     request: its lines show the serials and the quantity on hand."""
 
     def test_approver_reads_lines(self):
@@ -76,7 +76,7 @@ class TestApproverReadsLines(TransactionCase):
 
 @tagged('post_install', '-at_install')
 class TestApprovals(TransactionCase):
-    """All medical equipment cases require CEO and CFO approval."""
+    """All medical equipment cases require Approval 1 and Approval 2."""
 
     def test_all_cases_require_double_approval(self):
         ref = self.env.ref
@@ -99,7 +99,7 @@ class TestApprovals(TransactionCase):
         full = request(1000)
         self.assertEqual(full.case_type, '100_percent')
         full.with_user(ceo).action_approval()
-        self.assertEqual(full.state, 'ceo_approval', '100% waits for CFO approval')
+        self.assertEqual(full.state, 'ceo_approval', '100% waits for Approval 2')
         full.with_user(cfo).action_approval()
         self.assertEqual(full.state, 'cfo_approval', '100% waits for final approval')
 
@@ -107,6 +107,6 @@ class TestApprovals(TransactionCase):
         self.assertEqual(half.case_type, '50_percent')
         half.remarks_approval1 = half.remarks_approval2 = 'ok'
         half.with_user(ceo).action_approval()
-        self.assertEqual(half.state, 'ceo_approval', 'waits for the CFO')
+        self.assertEqual(half.state, 'ceo_approval', 'waits for Approval 2')
         half.with_user(cfo).action_approval()
         self.assertEqual(half.state, 'cfo_approval')

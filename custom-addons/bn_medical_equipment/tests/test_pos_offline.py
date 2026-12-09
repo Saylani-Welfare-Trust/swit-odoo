@@ -176,7 +176,7 @@ class TestMedicalEquipmentPosOffline(TransactionCase):
     # -- fixes: deposit when approved, served-at branch, stock moved once ----
 
     def test_security_deposit_when_approved(self):
-        """A request already Approved (past CFO) still takes its deposit at the POS."""
+        """A request already Approved (past Approval 2) still takes its deposit at the POS."""
         request = self._request('approved')
         data = self.env['medical.equipment'].with_user(self.sd_cashier).bn_pos_me_requests(self.session.id)
         entry = next(r for r in data['requests'] if r['id'] == request.id)
