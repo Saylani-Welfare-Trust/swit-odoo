@@ -112,7 +112,8 @@
                             <field name="member_remarks" readonly="state != 'mem_approve'" required="state == 'mem_approve'"/>
                             <field name="rejection_remarks" readonly="state in ('draft', 'disbursed', 'reject')"/>
                             <field name="show_disburse_button" invisible="1"  />
-
+                            <!-- in the base form: the officer pickers' context reads it -->
+                            <field name="node_id"/>
                         </group>
                         <group name="welfare_col_2">
                             <field name="is_individual" invisible="1"/>

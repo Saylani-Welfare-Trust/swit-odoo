@@ -20,6 +20,8 @@ class TestWelfarePosOffline(TransactionCase):
         cls.cash = ref('bn_welfare.disbursement_category_Cash')
         journal = env['account.journal'].create({'name': 'WFP Cash', 'code': 'WFPC', 'type': 'cash'})
         cls.cash_method = env['pos.payment.method'].create({'name': 'Cash WFP', 'journal_id': journal.id})
+        # a fresh database has no cash journal to default to: set the one returns are booked in
+        env.company.welfare_return_journal_id = journal
         cls.config = env['pos.config'].create({'name': 'WFP Counter', 'payment_method_ids': [(6, 0, cls.cash_method.ids)]})
         cls.session = env['pos.session'].create({'config_id': cls.config.id, 'user_id': env.uid})
         cls.pay_product = env['product.product'].create({

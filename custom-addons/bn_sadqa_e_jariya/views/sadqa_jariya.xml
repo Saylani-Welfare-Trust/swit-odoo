@@ -91,6 +91,7 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,completed,form_sent,form_filled,send_for_inquiry,inquiry,hod_approve,committee_approval,mem_approve,approve,disbursed"/>
                 </header>
                 <sheet>
+                    <field name="node_id" invisible="1"/>  <!-- read by the pickers' context -->
                     <div class="alert alert-info" role="alert" invisible="not previous_application_id or state != 'draft'">
                         <strong>Previous Record Available:</strong> This donee has previous applications.
                     </div>
