@@ -24,8 +24,8 @@ status_selection = [
     ('completed', 'Completed'),
     ('send_for_inquiry', 'Send for Inquiry'),
     ('inquiry', 'Inquiry Officer'),
-    ('ceo_approval', 'CEO Approval'),
-    ('cfo_approval', 'CFO Approval'),
+    ('ceo_approval', 'Approval 1'),
+    ('cfo_approval', 'Approval 2'),
     ('approved', 'Approved'),
     ('sd_received', 'Security Received'),
     ('payment_received', 'Payment Received'),
@@ -679,23 +679,23 @@ class MedicalEquipment(models.Model):
     def action_approval(self):
         """
         Handle approval based on case type.
-        - 0%: Two approvals (CEO → CFO) with remarks required, then → Security Received
-        - 100%: Two approvals (CEO → CFO), then → Approved
-        - 50%: Two approvals (CEO → CFO) with remarks required for both
+        - 0%: Approval 1 → Approval 2 with remarks required, then → Security Received
+        - 100%: Approval 1 → Approval 2, then → Approved
+        - 50%: Approval 1 → Approval 2 with remarks required for both
         - Below 50%: Same as 50% but also requires welfare portal & acknowledgment
-        - Reference: Two approvals (CEO → CFO) with no remarks
+        - Reference: Approval 1 → Approval 2 with no remarks
         - All case types require two approvals.
         """
         self.ensure_one()
 
-        # The step is the role's (the buttons are only hidden): CEO from
-        # Completed / Inquiry, CFO after that - also refused over RPC.
+        # The step is the approval role: Approval 1 from Completed / Inquiry,
+        # Approval 2 after that - also refused over RPC.
         if self.state in ('completed', 'inquiry'):
-            group, role = 'bn_medical_equipment.medical_equipment_ceo_approval_group', _('CEO')
+            group, role = 'bn_medical_equipment.medical_equipment_ceo_approval_group', _('Approval 1')
             if not self.approval_button_check:
                 raise ValidationError(_('%s is not ready for approval yet.') % self.name)
         elif self.state in ('ceo_approval', 'cfo_approval'):
-            group, role = 'bn_medical_equipment.medical_equipment_cfo_approval_group', _('CFO')
+            group, role = 'bn_medical_equipment.medical_equipment_cfo_approval_group', _('Approval 2')
         else:
             raise ValidationError(_('This record has already been approved or is in an invalid state.'))
         if not self.env.su and not self.env.user.has_group(group):
@@ -708,7 +708,7 @@ class MedicalEquipment(models.Model):
         # Check if this is a 0% deposit case (medical equipment reference)
         is_zero_percent = self.medical_equipment_reference_id and self.actual_deposit_percentage == 0.0
         
-        # Every medical equipment case requires CEO and CFO approval.
+        # Every medical equipment case requires Approval 1 and Approval 2.
         requires_two_approvals = True
         requires_remarks_ceo = case_type in ['50_percent', 'below_50_percent']
         requires_remarks_cfo = case_type in ['50_percent', 'below_50_percent']
@@ -733,13 +733,13 @@ class MedicalEquipment(models.Model):
         elif current_state == 'ceo_approval':
             # Second approval: from ceo_approval to cfo_approval or approved or sd_received
             if requires_two_approvals:
-                # Need CFO approval
+                # Need Approval 2
                 if requires_remarks_cfo and not self.remarks_approval2:
                     raise ValidationError('Approval(2) remarks are required for this case type.')
                 if is_zero_percent and not self.remarks_approval2:
                     raise ValidationError('Approval(2) remarks are required for 0% deposit cases.')
                 
-                # For 0% cases, after CFO approval go to security received
+                # For 0% cases, after Approval 2 go to security received
                 if is_zero_percent:
                     self.write({'state': 'sd_received'})
                 else:

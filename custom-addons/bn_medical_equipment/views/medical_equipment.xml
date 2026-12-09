@@ -33,8 +33,8 @@
                     
                     <button string="Register Donee" name="action_register_donee" type="object" class="oe_highlight" invisible="is_donee_register or not donee_id or state == 'closed'" groups="bn_medical_equipment.medical_equipment_user_group"/>
                     
-                    <button string="CEO Approval" name="action_approval" type="object" class="oe_highlight" groups="bn_medical_equipment.medical_equipment_ceo_approval_group" invisible="not approval_button_check or state == 'closed'"/>
-                    <button string="CFO Approval" name="action_approval" type="object" class="oe_highlight" groups="bn_medical_equipment.medical_equipment_cfo_approval_group" invisible="case_type == False or state != 'ceo_approval' or state == 'closed'" />
+                    <button string="Approval 1" name="action_approval" type="object" class="oe_highlight" groups="bn_medical_equipment.medical_equipment_ceo_approval_group" invisible="not approval_button_check or state == 'closed'"/>
+                    <button string="Approval 2" name="action_approval" type="object" class="oe_highlight" groups="bn_medical_equipment.medical_equipment_cfo_approval_group" invisible="case_type == False or state != 'ceo_approval' or state == 'closed'" />
                     
                     <button string="Sync to Portal" name="action_send_for_inquiry" type="object" invisible="case_type != 'below_50_percent' or state != 'completed' or state == 'closed'" groups="bn_medical_equipment.medical_equipment_user_group"/>
                     <button string="Portal Acknowledgment" name="action_check_portal_status" type="object" invisible="state !='send_for_inquiry' or state == 'closed'" groups="bn_medical_equipment.medical_equipment_user_group"/>
@@ -46,7 +46,7 @@
                     <button string="Request Refund" name="action_request_refund" type="object" 
                             invisible="state != 'return' or state == 'closed'" groups="bn_medical_equipment.medical_equipment_user_group"/>
 
-                    <!-- Refund Approval - CEO -->
+                    <!-- Refund Approval 1 -->
                     <button string="Refund Approval" name="action_refund_approve" type="object" class="oe_highlight"
                             groups="bn_medical_equipment.medical_equipment_ceo_approval_group"
                             invisible="state != 'refund_ceo_approval' or state == 'closed'" />
