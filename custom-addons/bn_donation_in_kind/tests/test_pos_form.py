@@ -173,3 +173,18 @@ class TestPosForm(TransactionCase):
         self.assertEqual(result['status'], 'error', 'kept on the POS with the reason')
         self.assertIn('Bad Donor', result['body'])
         self.assertFalse(self.env['donation.in.kind'].search([('pos_offline_ref', '=', 'DIN-1-126-jkl')]))
+
+    def test_pos_loads_every_donation_in_kind_product(self):
+        """The form lists every Donation In Kind product, whatever its POS
+        settings; other products keep the shop's settings."""
+        self.rice.write({'available_in_pos': False, 'sale_ok': False})
+        self.oil.write({'available_in_pos': True})
+        self.other.write({'available_in_pos': False})
+        params = self.session._loader_params_product_product()
+        products = {p['id']: p for p in self.session._get_pos_ui_product_product(params)}
+        self.assertIn(self.rice.id, products, 'not Available in POS, still loaded')
+        self.assertIn(self.oil.id, products)
+        self.assertNotIn(self.other.id, products)
+        self.assertTrue(products[self.rice.id]['is_donation_in_kind'])
+        self.assertTrue(products[self.rice.id]['bn_pos_process'], 'hidden from the product list')
+        self.assertEqual(sum(1 for p in products.values() if p['id'] == self.oil.id), 1, 'loaded once')
