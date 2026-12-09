@@ -6,6 +6,9 @@ import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
 import { patch } from "@web/core/utils/patch";
 import { _t } from "@web/core/l10n/translation";
 
+// as SD_STATES in models/medical_equipment_pos.py
+const SD_STATES = ["cfo_approval", "approved"];
+
 
 // Medical Equipment security deposit (action_type 'me'): the request no.,
 // then its security deposit is added to the order.
@@ -85,10 +88,11 @@ patch(ProvisionalPopup.prototype, {
             });
             return;
         }
-        if (request.state !== "cfo_approval") {
+        if (!SD_STATES.includes(request.state)) {
             this.popup.add(ErrorPopup, {
                 title: _t("Error"),
-                body: _t("Medical Equipment Request is not in CFO Approval state (current: %s).", request.state),
+                body: _t("The security deposit of %s is taken once it is approved (CFO Approval); it is now %s.",
+                    request.name, request.state_label || request.state),
             });
             return;
         }

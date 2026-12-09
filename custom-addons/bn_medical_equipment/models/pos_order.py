@@ -97,6 +97,23 @@ class POSOrder(models.Model):
         if cheque and not cheque.medical_security_deposit_id:
             cheque.medical_security_deposit_id = deposit
 
+    def _bn_stock_elsewhere_lines(self):
+        """The equipment settled at the POS is delivered from the Medical
+        Equipment location when its request is validated (action_validate),
+        with its serial numbers: the POS order moves no stock for it. The
+        order carries the request number as its source document."""
+        lines = super()._bn_stock_elsewhere_lines()
+        names = {name for name in self.mapped('source_document') if name}
+        if not names:
+            return lines
+        requests = self.env['medical.equipment'].sudo().search([('name', 'in', list(names))])
+        for order in self:
+            request = requests.filtered(lambda r: r.name == order.source_document)[:1]
+            if request:
+                products = request.medical_equipment_line_ids.product_id
+                lines |= order.lines.filtered(lambda l: l.product_id in products and l.qty > 0)
+        return lines
+
     def _pos_documents(self, extra_data):
         res = super()._pos_documents(extra_data)
         me_id = (extra_data.get('medical_equipment') or {}).get('equipment_id')

@@ -48,7 +48,7 @@ class TestMedicalEquipmentPosOffline(TransactionCase):
         rec.write({'state': state})
         return rec
 
-    def _send(self, amount, me_data):
+    def _send(self, amount, me_data, extra_lines=(), source=False):
         """A paid order as the POS sends it, online or later from offline."""
         type(self).n += 1
         uid = '90002-001-%04d' % self.n
@@ -60,7 +60,8 @@ class TestMedicalEquipmentPosOffline(TransactionCase):
             'amount_paid': amount, 'amount_total': amount, 'amount_tax': 0, 'amount_return': 0,
             'pos_session_id': self.session.id, 'pricelist_id': self.config.pricelist_id.id,
             'partner_id': self.donee.id, 'user_id': self.env.uid, 'creation_date': date, 'date_order': date,
-            'fiscal_position_id': False, 'lines': [[0, 0, line]],
+            'fiscal_position_id': False, 'lines': [[0, 0, line]] + [[0, 0, l] for l in extra_lines],
+            'source_document': source,
             'extra_data': {'medical_equipment': me_data},
             'statement_ids': [[0, 0, {'name': date, 'payment_method_id': self.cash_method.id, 'amount': amount}]]}}
         Order = self.env['pos.order']
@@ -171,3 +172,79 @@ class TestMedicalEquipmentPosOffline(TransactionCase):
         self._send(paid.total_amount, self._sd(paid))
         self.assertTrue(paid.sd_slip_id)
         self.assertFalse(paid.copy({'actual_amount': 1000, 'medical_equipment_line_ids': self._lines()}).sd_slip_id, 'a copy has not paid its deposit')
+
+    # -- fixes: deposit when approved, served-at branch, stock moved once ----
+
+    def test_security_deposit_when_approved(self):
+        """A request already Approved (past CFO) still takes its deposit at the POS."""
+        request = self._request('approved')
+        data = self.env['medical.equipment'].with_user(self.sd_cashier).bn_pos_me_requests(self.session.id)
+        entry = next(r for r in data['requests'] if r['id'] == request.id)
+        self.assertTrue(entry['state_label'])
+        self._send(request.total_amount, self._sd(request))
+        self.assertTrue(request.sd_slip_id)
+        self.assertEqual(request.state, 'sd_received')
+
+    def test_served_at_branch_gives_the_branch(self):
+        """The branch chosen in 'Served at' is the request's Branch / Site, so the
+        cashiers of that branch (not national) see and take its deposit."""
+        Account = self.env['account.analytic.account']
+        plan = self.env['account.analytic.plan'].search([], limit=1) or \
+            self.env['account.analytic.plan'].create({'name': 'Location'})
+        branch = Account.create({'name': 'MEP Branch', 'plan_id': plan.id})
+        other = Account.create({'name': 'MEP Other', 'plan_id': plan.id})
+        ref = self.env.ref
+
+        def cashier(login, node):
+            return self.env['res.users'].with_context(no_reset_password=True).create({
+                'name': login, 'login': login, 'allowed_node_ids': [(6, 0, node.ids)],
+                'groups_id': [(6, 0, [ref('base.group_user').id, ref('point_of_sale.group_pos_user').id,
+                                      ref('bn_medical_equipment.medical_equipment_pos_action_group').id,
+                                      ref('bn_medical_equipment.medical_equipment_pos_security_deposit_action_group').id])]})
+        ours, theirs = cashier('mep_branch', branch), cashier('mep_other', other)
+        # a user of one branch: the branch is filled in by default
+        self.assertEqual(self.env['medical.equipment'].with_user(ours).new({}).service_node_id, branch)
+        request = self._request('cfo_approval')
+        request.service_node_id = branch
+        self.assertEqual(request.node_id, branch)
+        Equipment = self.env['medical.equipment']
+        ids = [r['id'] for r in Equipment.with_user(ours).bn_pos_me_requests(self.session.id)['requests']]
+        self.assertIn(request.id, ids)
+        ids = [r['id'] for r in Equipment.with_user(theirs).bn_pos_me_requests(self.session.id)['requests']]
+        self.assertNotIn(request.id, ids)
+
+    def test_settled_equipment_moves_no_pos_stock(self):
+        """The equipment of a settled request leaves stock by the request's
+        Validate (with its serials), not a second time by the POS picking."""
+        request = self._request('sd_received')
+        order, _ui = self._send(0, self._settle(request))
+        order.source_document = request.name
+        line = self.env['pos.order.line'].create({
+            'order_id': order.id, 'product_id': self.product.id, 'qty': 1, 'price_unit': 0,
+            'price_subtotal': 0, 'price_subtotal_incl': 0})
+        other = self.env['product.product'].create({'name': 'MEP Other', 'detailed_type': 'product'})
+        sold = self.env['pos.order.line'].create({
+            'order_id': order.id, 'product_id': other.id, 'qty': 1, 'price_unit': 0,
+            'price_subtotal': 0, 'price_subtotal_incl': 0})
+        self.assertEqual(order._bn_stock_elsewhere_lines(), line)
+        picking_type = self.config.picking_type_id
+        dest = self.env.ref('stock.stock_location_customers')
+        pickings = self.env['stock.picking']._create_picking_from_pos_order_lines(dest.id, line, picking_type)
+        self.assertFalse(pickings, 'the equipment line makes no POS picking')
+        pickings = self.env['stock.picking']._create_picking_from_pos_order_lines(dest.id, line | sold, picking_type)
+        self.assertEqual(pickings.move_ids.product_id, other)
+
+    def test_settle_offline_with_stop_negative_stock(self):
+        """Stop Negative Stock does not refuse the settle order of a request
+        (offline, synced later): its equipment leaves stock by the request."""
+        self.env.company.stop_negative_stock = True
+        request = self._request('sd_received')
+        chair = {'product_id': self.product.id, 'qty': 1, 'price_unit': 0, 'price_subtotal': 0,
+                 'price_subtotal_incl': 0, 'discount': 0, 'tax_ids': [[6, 0, []]]}
+        order, _ui = self._send(0, self._settle(request), [chair], source=request.name)
+        self.assertEqual(order.state, 'paid')
+        self.assertIn(self.product, order.lines.product_id)
+        # another storable product with no stock is still refused
+        other = self.env['product.product'].create({'name': 'MEP No Stock', 'detailed_type': 'product'})
+        with self.assertRaises(Exception), mute_logger('odoo.addons.point_of_sale.models.pos_order', 'odoo.http'):
+            self._send(0, {}, [dict(chair, product_id=other.id)])

@@ -222,3 +222,38 @@ class TestNationalScopeShortcut(TransactionCase):
             # the multi-company rule stays; the scope (locations by child_of, warehouses by id) goes
             self.assertFalse('child_of' in national_domain or "('id', 'in'" in national_domain, (model, national_domain))
             self.assertTrue('child_of' in branch_domain or "('id', 'in'" in branch_domain, (model, branch_domain))
+
+
+@tagged('post_install', '-at_install')
+class TestNationalRole(NodeFixture):
+    """All Branches / Sites follows the national roles; the Audit Trail module's
+    own tiers are not the Audit role."""
+
+    def _give(self, user, xmlid):
+        group = self.env.ref(xmlid, raise_if_not_found=False)
+        if not group:
+            self.skipTest('%s not installed' % xmlid)
+        user.write({'groups_id': [(4, group.id)]})
+        return group
+
+    def test_audit_trail_tiers_are_not_national(self):
+        for xmlid in ('bn_audit_trail.group_audit_trail_root', 'bn_audit_trail.group_audit_trail_user',
+                      'bn_audit_trail.group_audit_trail_manager'):
+            self._give(self.branch_user, xmlid)
+            self.assertFalse(self.branch_user.all_nodes, xmlid)
+        self.assertEqual(self.branch_user.node_scope_ids, self.gulshan)
+
+    def test_national_role_given_and_taken_back(self):
+        group = self._give(self.branch_user, 'bn_stock_location.stock_scope_unrestricted_group')
+        self.assertTrue(self.branch_user.all_nodes)
+        self.assertTrue(self.branch_user.all_nodes_by_role)
+        self.branch_user.write({'groups_id': [(3, group.id)]})
+        self.assertFalse(self.branch_user.all_nodes, "the role is gone: back to their Branches / Sites")
+        self.assertEqual(self.branch_user.node_scope_ids, self.gulshan)
+
+    def test_ticked_by_hand_stays(self):
+        self.city_user.all_nodes = True
+        self.assertFalse(self.city_user.all_nodes_by_role)
+        group = self._give(self.city_user, 'bn_stock_location.stock_scope_unrestricted_group')
+        self.city_user.write({'groups_id': [(3, group.id)]})
+        self.assertTrue(self.city_user.all_nodes, "ticked by hand: only unticked by hand")

@@ -16,6 +16,7 @@
                     <group>
                         <group name="node_access" string="Branches / Sites">
                             <field name="all_nodes"/>
+                            <field name="all_nodes_by_role" invisible="not all_nodes"/>
                             <field name="allowed_node_ids" widget="many2many_tags" invisible="all_nodes"
                                    domain="[('plan_id.name', '=', 'Location')]"
                                    options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>

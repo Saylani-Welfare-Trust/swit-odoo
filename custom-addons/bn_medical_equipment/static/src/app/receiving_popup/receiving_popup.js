@@ -87,6 +87,12 @@ patch(ReceivingPopup.prototype, {
                 added = Boolean(product);
             } else {
                 added = this.addRecordProduct(line.product_id, line.quantity, line.security_deposit, selectedOrder);
+                const orderline = added && selectedOrder.get_selected_orderline();
+                if (orderline) {
+                    // delivered from the Medical Equipment location when the request is
+                    // validated: not from this POS's stock (bn_stock_location stock guard)
+                    orderline.bn_stock_elsewhere = true;
+                }
             }
             if (added) {
                 addedLineIds.push({ id: line.id });

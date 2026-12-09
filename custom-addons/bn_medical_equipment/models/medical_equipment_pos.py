@@ -4,8 +4,9 @@ from odoo.exceptions import AccessError
 POS_GROUP = 'bn_medical_equipment.medical_equipment_pos_action_group'
 SD_GROUP = 'bn_medical_equipment.medical_equipment_pos_security_deposit_action_group'
 SETTLE_GROUP = 'bn_medical_equipment.medical_equipment_pos_settle_action_group'
-# the security deposit is taken once the CFO approved the request
-SD_STATES = ('cfo_approval',)
+# the security deposit is taken once the request is approved (as
+# pos.order._apply_medical_equipment_payment and _receive_security_deposit)
+SD_STATES = ('cfo_approval', 'approved')
 # settled at the POS: equipment paid, deposit refunded, or deposit donated
 SETTLE_STATES = ('sd_received', 'refund', 'donate')
 
@@ -52,12 +53,14 @@ class MedicalEquipment(models.Model):
     def _bn_pos_entries(self, session_id=False):
         """{'requests': [...], 'partners': [...]} as the POS keeps them."""
         requests = []
+        state_labels = dict(self._fields['state']._description_selection(self.env))
         for request in self.sudo():
             deposit = request._get_security_deposit()
             requests.append({
                 'id': request.id,
                 'name': request.name,
                 'state': request.state,
+                'state_label': state_labels.get(request.state, request.state),
                 'donee_id': request.donee_id.id or False,
                 'total_amount': request.total_amount,
                 'remaining_amount': request.remaining_amount,

@@ -14,6 +14,10 @@ class ResUsers(models.Model):
         string='All Branches / Sites (Pakistan)',
         help="National access: every province, city, zone, branch and site "
              "(Administrators, Accounts, Audit, CFO).")
+    all_nodes_by_role = fields.Boolean(
+        string='All Branches / Sites from a Role', readonly=True,
+        help="Set by a national role (Administrator, Accounts, Audit, CFO): removed with the role. "
+             "Ticked by hand, All Branches / Sites stays until it is unticked.")
     allowed_node_ids = fields.Many2many(
         'account.analytic.account', 'res_users_allowed_node_rel', 'user_id', 'node_id',
         string='Allowed Branches / Sites',
@@ -109,10 +113,18 @@ class ResUsers(models.Model):
 
     def _grant_national(self):
         """Users of the national groups (Administrators, Accounts, Audit, CFO,
-        Unrestricted Custom Access) get All Branches / Sites."""
-        candidates = self.sudo().filtered(lambda u: not u.share and not u.all_nodes)
-        if candidates:
-            self.env['node.setup'].sudo()._national_users(candidates).write({'all_nodes': True})
+        Unrestricted Custom Access) get All Branches / Sites; a user who loses
+        the last of them loses it again, unless it was ticked by hand."""
+        users = self.sudo().filtered(lambda u: not u.share)
+        if not users:
+            return
+        national = self.env['node.setup'].sudo()._national_users(users)
+        granted = (national - national.filtered('all_nodes'))
+        if granted:
+            granted.write({'all_nodes': True, 'all_nodes_by_role': True})
+        lost = (users - national).filtered('all_nodes_by_role')
+        if lost:
+            lost.write({'all_nodes': False, 'all_nodes_by_role': False})
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -121,6 +133,9 @@ class ResUsers(models.Model):
         return users
 
     def write(self, vals):
+        if 'all_nodes' in vals and 'all_nodes_by_role' not in vals:
+            # ticked or unticked by hand: it no longer follows the roles
+            vals = dict(vals, all_nodes_by_role=False)
         res = super().write(vals)
         if any(key == 'groups_id' or key.startswith('in_group_') or key.startswith('sel_groups_') for key in vals):
             self._grant_national()

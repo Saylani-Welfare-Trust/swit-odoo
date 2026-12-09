@@ -1,16 +1,35 @@
 /** @odoo-module */
 /* Stop Negative Stock at the Point of Sale: each storable product shows what
  * its stock location can still give; a product with nothing left is greyed
- * out and cannot be added, and no line may ask for more than is left. */
+ * out and cannot be added, and no line may ask for more than is left.
+ * A line whose goods are moved by its program, not taken from this POS's
+ * stock (bn_stock_elsewhere, e.g. Medical Equipment delivered from the
+ * program's location), is not counted. */
 
 import { _t } from "@web/core/l10n/translation";
 import { patch } from "@web/core/utils/patch";
 import { PosStore } from "@point_of_sale/app/store/pos_store";
+import { Orderline } from "@point_of_sale/app/store/models";
 import { ProductCard } from "@point_of_sale/app/generic_components/product_card/product_card";
 import { ProductScreen } from "@point_of_sale/app/screens/product_screen/product_screen";
 import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment_screen";
 import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
 import { formatFloat } from "@web/core/utils/numbers";
+
+// the mark survives a reload of an unsent order
+patch(Orderline.prototype, {
+    export_as_JSON() {
+        const json = super.export_as_JSON(...arguments);
+        if (this.bn_stock_elsewhere) {
+            json.bn_stock_elsewhere = true;
+        }
+        return json;
+    },
+    init_from_JSON(json) {
+        super.init_from_JSON(...arguments);
+        this.bn_stock_elsewhere = Boolean(json.bn_stock_elsewhere);
+    },
+});
 
 patch(ProductCard, {
     props: { ...ProductCard.props, bnStock: { type: Object, optional: true } },
@@ -34,7 +53,7 @@ patch(PosStore.prototype, {
         let qty = 0;
         for (const order of this.get_order_list()) {
             for (const line of order.get_orderlines()) {
-                if (line !== exceptLine && line.product.id === product.id) {
+                if (line !== exceptLine && line.product.id === product.id && !line.bn_stock_elsewhere) {
                     qty += line.get_quantity();
                 }
             }
@@ -95,6 +114,9 @@ patch(PosStore.prototype, {
     removeOrder(order) {
         if (order && order.finalized) {
             for (const line of order.get_orderlines()) {
+                if (line.bn_stock_elsewhere) {
+                    continue;
+                }
                 this.bnConsumed[line.product.id] =
                     (this.bnConsumed[line.product.id] || 0) + line.get_quantity();
             }
@@ -126,6 +148,9 @@ patch(PaymentScreen.prototype, {
         const order = this.currentOrder;
         const wanted = new Map();
         for (const line of order.get_orderlines()) {
+            if (line.bn_stock_elsewhere) {
+                continue;
+            }
             wanted.set(line.product, (wanted.get(line.product) || 0) + line.get_quantity());
         }
         for (const [product, quantity] of wanted) {
