@@ -1,6 +1,6 @@
 {
     'name': 'Donation Home Service',
-    'version': '17.0.1.3.19',
+    'version': '17.0.1.3.20',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',

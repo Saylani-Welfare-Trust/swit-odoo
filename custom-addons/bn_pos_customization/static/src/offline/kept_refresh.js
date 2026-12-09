@@ -1,9 +1,9 @@
 /** @odoo-module */
 // Kept copies (offline): each program keeps on this POS what it needs to work
-// offline, loaded when the POS opens and refreshed every 10 minutes. When the
+// offline, loaded when the POS opens and refreshed every 5 minutes. When the
 // connection comes back (the POS was disconnected and its orders are sent
 // again), all of them are refreshed at once, so the POS does not keep showing
-// what was paid, settled or changed meanwhile until the next 10-minute refresh.
+// what was paid, settled or changed meanwhile until the next 5-minute refresh.
 // "Back" is when the device's network returns, or when orders kept on this POS
 // are sent again after the server could not be reached.
 //
@@ -15,6 +15,8 @@ import { patch } from "@web/core/utils/patch";
 import { PosStore } from "@point_of_sale/app/store/pos_store";
 
 const RETRY_MS = 60000;
+// away this long (tab hidden, computer asleep): everything is refreshed on return
+const STALE_MS = 5 * 60 * 1000;
 
 // the refresh of each program's kept copy, when its module is installed
 const KEPT_REFRESHES = [
@@ -36,6 +38,32 @@ patch(PosStore.prototype, {
         // the device's network is back (the POS may have no order to send)
         this._bnOnlineHandler = () => setTimeout(() => this.bnBackOnline(), 2000);
         window.addEventListener("online", this._bnOnlineHandler);
+        // Every kept copy refreshes itself every 5 minutes. Browsers slow down
+        // or pause those timers while the POS tab is hidden or the computer
+        // sleeps: then everything is refreshed at once when the POS is back
+        // on screen or the computer wakes up - no page reload needed.
+        this._bnHiddenAt = document.visibilityState === "hidden" ? Date.now() : false;
+        this._bnVisibilityHandler = () => {
+            if (document.visibilityState === "hidden") {
+                this._bnHiddenAt = Date.now();
+            } else if (this._bnHiddenAt) {
+                const away = Date.now() - this._bnHiddenAt;
+                this._bnHiddenAt = false;
+                if (away >= STALE_MS) {
+                    this.bnBackOnline();
+                }
+            }
+        };
+        document.addEventListener("visibilitychange", this._bnVisibilityHandler);
+        // a minute tick that comes much later than a minute: the computer slept
+        this._bnLastTick = Date.now();
+        this._bnWakeTimer = setInterval(() => {
+            const gap = Date.now() - this._bnLastTick;
+            this._bnLastTick = Date.now();
+            if (gap >= STALE_MS) {
+                this.bnBackOnline();
+            }
+        }, RETRY_MS);
         this._bnResendTimer = setInterval(() => {
             if (this.synch && this.synch.status === "disconnected") {
                 this.bnSendPendingOrders();

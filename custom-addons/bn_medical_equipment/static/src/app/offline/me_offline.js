@@ -13,7 +13,7 @@ import { PosStore } from "@point_of_sale/app/store/pos_store";
 import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
 
 const STORE_KEY = "bn_me_requests";
-const REFRESH_MS = 10 * 60 * 1000;
+const REFRESH_MS = 5 * 60 * 1000; // every 5 minutes
 
 patch(PosStore.prototype, {
     async _processData() {

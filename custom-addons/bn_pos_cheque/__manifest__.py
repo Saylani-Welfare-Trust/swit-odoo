@@ -1,6 +1,6 @@
 {
     'name': 'POS Cheque',
-    'version': '17.0.1.5.7',
+    'version': '17.0.1.5.8',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',

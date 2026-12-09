@@ -13,7 +13,7 @@ import { PosStore } from "@point_of_sale/app/store/pos_store";
 import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
 
 const STORE_KEY = "bn_mf_loans";
-const REFRESH_MS = 10 * 60 * 1000;
+const REFRESH_MS = 5 * 60 * 1000; // every 5 minutes
 
 const sameNumber = (loan, number) =>
     [loan.name, loan.old_system_record].some((n) => n && n.trim().toUpperCase() === number);

@@ -17,7 +17,7 @@ import { isConnectionLost, isOfflinePartner } from "@bn_pos_customization/offlin
 
 const STORE_KEY = "bn_dhs_requests";
 const QUEUE_KEY = "bn_offline_dhs";
-const REFRESH_MS = 10 * 60 * 1000;
+const REFRESH_MS = 5 * 60 * 1000; // every 5 minutes
 const RETRY_MS = 60000;
 
 /** Printed on the provisional receipt and kept on the record. */
