@@ -158,7 +158,6 @@ class DonorNotifier(models.AbstractModel):
         return company._receipt_sms(kind, values)
 
     @api.model
-    @api.model
     def _requeue_held_receipts(self, companies):
         """SMS or WhatsApp was switched back on for ``companies``: the receipts
         held while it was off are queued again. Extended by the modules that
