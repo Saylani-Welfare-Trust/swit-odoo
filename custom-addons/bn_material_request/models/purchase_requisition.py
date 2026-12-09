@@ -28,6 +28,16 @@ class PurchaseRequisition(models.Model):
         'material.request', string='Source Material Request', compute='_compute_material_request_id',
         store=True, readonly=True, index=True)
     material_request_count = fields.Integer(compute='_compute_material_request_count')
+    # Where the request comes from: the departments of its Material Requests
+    department_ids = fields.Many2many(
+        'hr.department', 'purchase_requisition_department_rel', 'requisition_id', 'department_id',
+        string='Departments', compute='_compute_department_ids', store=True, compute_sudo=True,
+        help='The departments of its Material Requests: where the request comes from.')
+
+    @api.depends('material_request_ids.department_id')
+    def _compute_department_ids(self):
+        for requisition in self:
+            requisition.department_ids = requisition.material_request_ids._origin.department_id
 
     @api.depends('material_request_ids')
     def _compute_material_request_id(self):
@@ -41,32 +51,46 @@ class PurchaseRequisition(models.Model):
             requisition.material_request_count = len(requisition.material_request_ids)
 
     # ── lines of the selected Material Requests ───────────────────────────
+    # A Material Request line's shortage may be split over Purchase Requests:
+    # a Purchase Request takes what is left of it (its quantity may be lowered,
+    # or the line removed, and the rest stays on the Material Request for a
+    # later Purchase Request).
     def _material_request_line_vals(self, request_lines):
-        return [{
-            'product_id': line.product_id.id,
-            'product_uom_id': line.product_uom_id.id,
-            'product_qty': line.shortage_qty,
-            'product_description_variants': line.description or False,
-            'material_request_line_id': line.id,
-        } for line in request_lines if line.shortage_qty > 0]
+        """Lines for what is left of ``request_lines`` (on no other open
+        Purchase Request than this one)."""
+        exclude = self._origin if self else None
+        vals_list = []
+        for line in request_lines.sudo():
+            qty = line._qty_left_to_requisition(exclude_requisition=exclude)
+            if qty > 0:
+                vals_list.append({
+                    'product_id': line.product_id.id,
+                    'product_uom_id': line.product_uom_id.id,
+                    'product_qty': qty,
+                    'product_description_variants': line.description or False,
+                    'material_request_line_id': line.id,
+                })
+        return vals_list
 
     @api.onchange('material_request_ids')
     def _onchange_material_request_ids(self):
-        """Selected: its shortage lines are added. Removed: they go."""
+        """Selected: what is left of its shortage lines is added. Removed: its
+        lines go. A request already on the form keeps its lines as they are
+        (a line removed by hand is not added back)."""
         requests = self.material_request_ids._origin
         dropped = self.line_ids.filtered(
             lambda l: l.material_request_line_id and l.material_request_line_id.approval_id not in requests)
-        present = (self.line_ids - dropped).material_request_line_id
-        # sudo: the purchaser need not see the request's lines by their own rules
-        missing = requests.sudo().line_ids.filtered(lambda l: l not in present)
         lines = self.line_ids - dropped
-        for vals in self._material_request_line_vals(missing):
+        # sudo: the purchaser need not see the request's lines by their own rules
+        added = requests - lines.sudo().material_request_line_id.approval_id
+        for vals in self._material_request_line_vals(added.sudo().line_ids):
             lines |= lines.new(vals)
         self.line_ids = lines
 
-    def _sync_material_request_lines(self):
-        """Server side (whatever the client sent): the lines of the selected
-        requests are there once, those of removed requests are gone."""
+    def _sync_material_request_lines(self, added=None):
+        """Server side (whatever the client sent): the lines of removed requests
+        are gone; a request just added has what is left of its shortage, once.
+        ``added``: the requests added by this write (all on create)."""
         Line = self.env['purchase.requisition.line']
         for requisition in self:
             requests = requisition.material_request_ids
@@ -75,44 +99,66 @@ class PurchaseRequisition(models.Model):
                                   and l.material_request_line_id.approval_id not in requests)
             if gone:
                 gone.unlink()
-            present = (lines - gone).material_request_line_id
-            missing = requests.sudo().line_ids.filtered(lambda l: l not in present)
+            lines -= gone
+            new_requests = requests & added if added is not None else requests
+            present = lines.material_request_line_id
+            missing = new_requests.sudo().line_ids.filtered(lambda l: l not in present)
+            # A client that did not send a line's link (an older form) sent the
+            # line as a plain product line: link it instead of adding the
+            # product a second time.
+            unlinked = lines.filtered(lambda l: not l.material_request_line_id and not l.locked_qty)
+            for request_line in missing:
+                match = unlinked.filtered(lambda l: l.product_id == request_line.product_id
+                                          and l.product_uom_id == request_line.product_uom_id)[:1]
+                if match:
+                    match.material_request_line_id = request_line
+                    unlinked -= match
+                    missing -= request_line
             vals = requisition._material_request_line_vals(missing)
             if vals:
                 Line.create([dict(v, requisition_id=requisition.id) for v in vals])
 
-    def _check_material_requests(self):
-        """Only approved requests with a shortage, each on one open Purchase
-        Request; chosen while the Purchase Request is a draft."""
-        for requisition in self:
-            for request in requisition.material_request_ids.sudo():
+    def _check_material_requests(self, added=None):
+        """Only approved requests with a shortage, with some of it left to
+        purchase; chosen while the Purchase Request is a draft. ``added``: the
+        requests just added (all on create)."""
+        for requisition in self.filtered(lambda r: r.state != 'cancel'):
+            requests = requisition.material_request_ids
+            if added is not None:
+                requests &= added
+            for request in requests.sudo():
                 if not request.has_shortage or request.state not in ('pending', 'purchase_request', 'done'):
                     raise ValidationError(_('%s has no shortage to purchase (only approved requests with a '
                                             'shortage are selected).', request.name))
-                others = request.purchase_requisition_ids.filtered(
-                    lambda r: r != requisition and r.state != 'cancel')
-                if others and requisition.state != 'cancel':
-                    raise ValidationError(_('The shortage of %(request)s is already on Purchase Request %(pr)s.',
+                if not request.line_ids.filtered(lambda l: l._qty_left_to_requisition(requisition) > 0) \
+                        and not (requisition.line_ids.material_request_line_id & request.line_ids):
+                    others = request.purchase_requisition_ids.filtered(
+                        lambda r: r != requisition and r.state != 'cancel')
+                    raise ValidationError(_('The whole shortage of %(request)s is already on Purchase Request '
+                                            '%(pr)s: nothing is left to purchase.',
                                             request=request.name, pr=', '.join(others.mapped('name'))))
 
     @api.model_create_multi
     def create(self, vals_list):
         requisitions = super().create(vals_list)
         with_requests = requisitions.filtered('material_request_ids')
-        with_requests._check_material_requests()
         with_requests._sync_material_request_lines()
+        with_requests._check_material_requests()
         return requisitions
 
     def write(self, vals):
-        if 'material_request_ids' in vals:
-            for requisition in self:
-                if requisition.state != 'draft':
-                    raise ValidationError(_('The Material Requests of %s are chosen while it is a draft.',
-                                            requisition.name))
+        if 'material_request_ids' not in vals:
+            return super().write(vals)
+        for requisition in self:
+            if requisition.state != 'draft':
+                raise ValidationError(_('The Material Requests of %s are chosen while it is a draft.',
+                                        requisition.name))
+        before = {requisition.id: requisition.material_request_ids for requisition in self}
         res = super().write(vals)
-        if 'material_request_ids' in vals:
-            self._check_material_requests()
-            self._sync_material_request_lines()
+        for requisition in self:
+            added = requisition.material_request_ids - before[requisition.id]
+            requisition._sync_material_request_lines(added)
+            requisition._check_material_requests(added)
         return res
 
     def action_view_material_requests(self):

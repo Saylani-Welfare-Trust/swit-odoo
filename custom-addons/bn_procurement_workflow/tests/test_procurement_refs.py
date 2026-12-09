@@ -17,6 +17,10 @@ class TestProcurementRefs(TransactionCase):
             'name': 'Refs Department Store', 'usage': 'internal', 'location_id': warehouse.view_location_id.id})
         cls.rice = env['product.product'].create({'name': 'Refs Rice', 'detailed_type': 'product'})
         cls.vendor = env['res.partner'].create({'name': 'Refs Vendor'})
+        # the requester's department goes with the Material Request
+        cls.department = env['hr.department'].create({'name': 'Refs Kitchen Department'})
+        employee = env.user.employee_id or env['hr.employee'].create({'name': 'Refs Requester', 'user_id': env.uid})
+        employee.department_id = cls.department
         MR = env['material.request']
         cls.mr1, cls.mr2 = [MR.create({
             'request_type': 'internal', 'source_location_id': warehouse.lot_stock_id.id, 'dest_location_id': dest.id,
@@ -96,3 +100,35 @@ class TestProcurementRefs(TransactionCase):
         rfq.rfq_number = False
         self.env['purchase.order']._backfill_rfq_number()
         self.assertTrue(rfq.rfq_number)
+
+    def test_department_and_material_request_reach_the_grn_and_its_lines(self):
+        self.assertEqual(self.mr1.department_id, self.department)
+        self.assertEqual(self.pr1.department_ids, self.department, 'the Purchase Request shows the department')
+        self.assertIn(self.pr1, self.env['purchase.requisition'].search(
+            [('department_ids', '=', self.department.id)]))
+        rfq = self._rfq()
+        self.assertEqual(rfq.ref_departments, self.department.name)
+        self.assertIn(rfq, self.env['purchase.order'].search([('ref_departments', 'ilike', 'Refs Kitchen')]))
+        self._confirm(rfq)
+        grn = rfq.picking_ids
+        self.assertEqual(grn.ref_departments, self.department.name)
+        self.assertEqual(grn.move_ids.ref_material_requests, self.mr1.name, 'each GRN line: its Material Request')
+        self.assertEqual(grn.move_ids.ref_departments, self.department.name)
+        Picking = self.env['stock.picking']
+        self.assertIn(grn, Picking.search([('ref_material_requests', 'ilike', self.mr1.name)]))
+        self.assertIn(grn, Picking.search([('ref_departments', 'ilike', 'Refs Kitchen')]))
+        self.assertNotIn(grn, Picking.search([('ref_material_requests', 'ilike', self.mr2.name)]))
+        self.assertNotIn(grn, Picking.search([('ref_material_requests', 'not ilike', self.mr1.name)]))
+
+    def test_internal_transfer_found_by_its_material_request(self):
+        """After the GRN the receiver finds the Material Request's internal
+        transfer by the request's number and takes the goods on."""
+        transfers = self.mr1.picking_ids
+        if not transfers:
+            self.mr1.sudo()._create_transfer_for({self.mr1.line_ids: 5}, self.mr1.name)
+            transfers = self.mr1.picking_ids
+        self.assertTrue(transfers)
+        found = self.env['stock.picking'].search([('ref_material_requests', 'ilike', self.mr1.name)])
+        self.assertTrue(transfers <= found)
+        self.assertEqual(transfers[:1].ref_departments, self.department.name)
+        self.assertEqual(transfers[:1].move_ids[:1].ref_material_requests, self.mr1.name)

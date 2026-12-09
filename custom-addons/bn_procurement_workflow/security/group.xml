@@ -25,15 +25,15 @@
         <function model="ir.module.module" name="_remove_records">
             <value eval="['bn_procurement_workflow.group_hod_procurement']"/>
         </function>
-        <function model="res.groups" name="write">
+        <function model="res.groups" name="_bn_write_unless_kept">
             <value eval="[ref('group_procurement_manager')]"/>
             <value eval="{'category_id': ref('module_procurement'), 'name': 'Procurement Manager'}"/>
         </function>
-        <function model="res.groups" name="write">
+        <function model="res.groups" name="_bn_write_unless_kept">
             <value eval="[ref('group_cfo_shariah')]"/>
             <value eval="{'category_id': ref('module_procurement'), 'name': 'CFO-Shariah Fund Transfer'}"/>
         </function>
-        <function model="res.groups" name="write">
+        <function model="res.groups" name="_bn_write_unless_kept">
             <value eval="[ref('group_rfq_selection')]"/>
             <value eval="{'category_id': ref('module_procurement'), 'name': 'RFQ Selection'}"/>
         </function>
