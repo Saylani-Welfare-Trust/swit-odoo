@@ -432,7 +432,21 @@ class MedicalEquipment(models.Model):
                             "You cannot change value below 50 because initial value was 50 or above."
                         )
 
-        return super(MedicalEquipment, self).write(vals)
+        result = super(MedicalEquipment, self).write(vals)
+        if vals.get('donee_id'):
+            self._add_donee_medical_tag()
+        return result
+
+    def _add_donee_medical_tag(self):
+        """Tag an existing donee for Medical Equipment without replacing tags."""
+        medical_tag = self.env.ref(
+            'bn_profile_management.medical_partner_category',
+            raise_if_not_found=False,
+        )
+        if medical_tag:
+            for partner in self.mapped('donee_id'):
+                if partner.exists() and medical_tag not in partner.category_id:
+                    partner.write({'category_id': [(4, medical_tag.id)]})
 
 
             
@@ -531,6 +545,8 @@ class MedicalEquipment(models.Model):
                 vals['initial_deposit_percentage'] = vals['actual_deposit_percentage']
         records = super().create(vals_list)
         for record, vals in zip(records, vals_list):
+            if vals.get('donee_id'):
+                record._add_donee_medical_tag()
             # If donee is selected and registered, check portal status
             if vals.get('donee_id'):
                 donee = self.env['res.partner'].browse(vals.get('donee_id'))
