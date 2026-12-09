@@ -4,7 +4,7 @@
 // The POS keeps this shop's open cheques (pending and bounced) with their
 // lines, cheque details and donors, and the orders of this shop that cannot
 // be refunded (cheque not cleared). Loaded 3 s after the POS opens, then
-// every 5 minutes and each time the popup opens online.
+// on the POS refresh setting (5 minutes by default) and each time the popup opens online.
 // Offline: the list, search and "Settle Order" use that copy; the server
 // gives the cheque back when it receives the return (once, else a note).
 // A Re-Deposit made offline is kept with its own reference and sent when the
@@ -18,7 +18,6 @@ import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner"
 
 const STORE_KEY = "bn_cheque_orders";
 const QUEUE_KEY = "bn_offline_redeposit";
-const REFRESH_MS = 5 * 60 * 1000; // every 5 minutes
 const RETRY_MS = 60000;
 
 function newRedepositRef(sessionId) {
@@ -35,7 +34,6 @@ patch(PosStore.prototype, {
     async _processData() {
         await super._processData(...arguments);
         setTimeout(() => this.bnChequeRefresh(), 3000);
-        this._bnChequeTimer = setInterval(() => this.bnChequeRefresh(), REFRESH_MS);
         setTimeout(() => this.bnSyncOfflineRedeposit(), 5000);
         this._bnRedepositTimer = setInterval(() => this.bnSyncOfflineRedeposit(), RETRY_MS);
     },
@@ -85,7 +83,7 @@ patch(PosStore.prototype, {
             if (!isConnectionLost(error)) {
                 // no POS Cheques access: nothing to keep
                 this._bnChequeNoAccess = true;
-                clearInterval(this._bnChequeTimer);
+                this.bnKeptStop("bnChequeRefresh");
             }
             return false;
         }

@@ -13,14 +13,14 @@ import { PosStore } from "@point_of_sale/app/store/pos_store";
 import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
 
 const STORE_KEY = "bn_wf_requests";
-const REFRESH_MS = 5 * 60 * 1000; // every 5 minutes
 
 patch(PosStore.prototype, {
     async _processData() {
         await super._processData(...arguments);
         if (this._wfCache !== false) {
             setTimeout(() => this.bnWfRefresh(), 3000);
-            this._bnWfTimer = setInterval(() => this.bnWfRefresh(), REFRESH_MS);
+        } else {
+            this.bnKeptStop("bnWfRefresh");
         }
     },
 
@@ -46,7 +46,7 @@ patch(PosStore.prototype, {
             if (!isConnectionLost(error)) {
                 // no Welfare POS access: nothing to keep
                 this._wfCache = false;
-                clearInterval(this._bnWfTimer);
+                this.bnKeptStop("bnWfRefresh");
             }
         }
     },

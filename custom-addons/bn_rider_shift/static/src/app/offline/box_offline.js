@@ -4,7 +4,7 @@
 // The POS keeps the open collections this cashier may close (Branch / Site
 // rules apply), each already checked by the server (its donor, or why it
 // cannot be closed), with their riders and donors. Loaded 3 s after the POS
-// opens, then every 5 minutes and each time the popup opens online.
+// opens, then on the POS refresh setting (5 minutes by default) and each time the popup opens online.
 // Offline, the list and the check use that copy. The server closes the box
 // when it receives the paid order (once); here the copy is marked Paid after
 // payment, so the same POS cannot take the box twice.
@@ -15,7 +15,6 @@ import { PosStore } from "@point_of_sale/app/store/pos_store";
 import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
 
 const STORE_KEY = "bn_box_collections";
-const REFRESH_MS = 5 * 60 * 1000; // every 5 minutes
 
 /** The same checks as key.issuance._check_donation_box, on the kept copy. */
 export function checkKeptBox(entry, payload) {
@@ -47,7 +46,6 @@ patch(PosStore.prototype, {
     async _processData() {
         await super._processData(...arguments);
         setTimeout(() => this.bnBoxRefresh(), 3000);
-        this._bnBoxTimer = setInterval(() => this.bnBoxRefresh(), REFRESH_MS);
     },
 
     bnBoxKept() {
@@ -86,7 +84,7 @@ patch(PosStore.prototype, {
             if (!isConnectionLost(error)) {
                 // no Donation Box POS access: nothing to keep
                 this._bnBoxNoAccess = true;
-                clearInterval(this._bnBoxTimer);
+                this.bnKeptStop("bnBoxRefresh");
                 return false;
             }
             return false;

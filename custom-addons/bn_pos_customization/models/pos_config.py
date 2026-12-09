@@ -1,9 +1,24 @@
-from odoo import _, models
-from odoo.exceptions import UserError
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError, ValidationError
 
 
 class PosConfig(models.Model):
     _inherit = 'pos.config'
+
+    bn_kept_refresh_minutes = fields.Integer(
+        string='Offline Records Refresh (minutes)', default=5,
+        help="How often this POS reloads the records it keeps for offline work "
+             "(cheques, Home Service, Microfinance, Welfare, Medical, Donation Box, "
+             "Qurbani, banks). They are also reloaded when the POS opens, when the "
+             "connection comes back and when the POS is back on screen after being "
+             "away this long.")
+
+    @api.constrains('bn_kept_refresh_minutes')
+    def _check_bn_kept_refresh_minutes(self):
+        for config in self:
+            if not 1 <= config.bn_kept_refresh_minutes <= 1440:
+                raise ValidationError(_(
+                    "Offline Records Refresh must be between 1 and 1440 minutes (one day)."))
 
     def _open_session_of_another_user(self):
         """The shop's open session when someone other than the current user opened it.

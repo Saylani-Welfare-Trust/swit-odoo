@@ -13,7 +13,6 @@ import { PosStore } from "@point_of_sale/app/store/pos_store";
 import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
 
 const STORE_KEY = "bn_mf_loans";
-const REFRESH_MS = 5 * 60 * 1000; // every 5 minutes
 
 const sameNumber = (loan, number) =>
     [loan.name, loan.old_system_record].some((n) => n && n.trim().toUpperCase() === number);
@@ -23,7 +22,8 @@ patch(PosStore.prototype, {
         await super._processData(...arguments);
         if (this._microFinanceCache !== false) {
             setTimeout(() => this.bnMfRefresh(), 3000);
-            this._bnMfTimer = setInterval(() => this.bnMfRefresh(), REFRESH_MS);
+        } else {
+            this.bnKeptStop("bnMfRefresh");
         }
     },
 
@@ -49,7 +49,7 @@ patch(PosStore.prototype, {
             if (!isConnectionLost(error)) {
                 // no Microfinance access: nothing to keep
                 this._microFinanceCache = false;
-                clearInterval(this._bnMfTimer);
+                this.bnKeptStop("bnMfRefresh");
             }
         }
     },

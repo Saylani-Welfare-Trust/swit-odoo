@@ -2,7 +2,7 @@
 
 // Qurbani at the POS, offline too.
 // The POS keeps the slots offered for each of its Qurbani products and the
-// Qurbani days. Loaded 3 s after the POS opens, then every 5 minutes and
+// Qurbani days. Loaded 3 s after the POS opens, then on the POS refresh setting (5 minutes by default) and
 // each time the slot picker opens online.
 // Offline, the slot picker and the day check use that copy. At Validate no
 // booking is made: the order carries the booking request with its own
@@ -16,7 +16,6 @@ import { PosStore } from "@point_of_sale/app/store/pos_store";
 import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
 
 const STORE_KEY = "bn_qurbani_slots";
-const REFRESH_MS = 5 * 60 * 1000; // every 5 minutes
 
 export function isQurbaniProduct(product) {
     return Boolean(
@@ -68,7 +67,6 @@ patch(PosStore.prototype, {
     async _processData() {
         await super._processData(...arguments);
         setTimeout(() => this.bnQurbaniRefresh(), 3000);
-        this._bnQurbaniTimer = setInterval(() => this.bnQurbaniRefresh(), REFRESH_MS);
     },
 
     bnQurbaniKept() {
@@ -109,7 +107,7 @@ patch(PosStore.prototype, {
         } catch (error) {
             if (!isConnectionLost(error)) {
                 this._bnQurbaniNoAccess = true;
-                clearInterval(this._bnQurbaniTimer);
+                this.bnKeptStop("bnQurbaniRefresh");
             }
             return false;
         }

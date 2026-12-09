@@ -3,7 +3,7 @@
 // Medical & Health counter, offline too.
 // The counter keeps the approved prescriptions waiting for their bill (with
 // their patients) and the doctors with their products. Loaded 3 s after the
-// POS opens, then every 5 minutes and each time it is asked online.
+// POS opens, then on the POS refresh setting (5 minutes by default) and each time it is asked online.
 // Offline, choosing a patient offers their prescriptions from that copy, the
 // Prescriptions list searches it, and Approve lists the doctors from it.
 // A prescription billed here is no longer offered by this POS; the server
@@ -14,7 +14,6 @@ import { PosStore } from "@point_of_sale/app/store/pos_store";
 import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
 
 const STORE_KEY = "bn_medical_offline";
-const REFRESH_MS = 5 * 60 * 1000; // every 5 minutes
 
 /** The same search as pos_get_medical_prescriptions, on the kept copy. */
 export function filterKeptPrescriptions(prescriptions, { partnerId = false, term = "" } = {}) {
@@ -47,7 +46,8 @@ patch(PosStore.prototype, {
         await super._processData(...arguments);
         if (this.config.is_medical_pos) {
             setTimeout(() => this.bnMedicalRefresh(), 3000);
-            this._bnMedicalTimer = setInterval(() => this.bnMedicalRefresh(), REFRESH_MS);
+        } else {
+            this.bnKeptStop("bnMedicalRefresh");
         }
     },
 
@@ -72,7 +72,7 @@ patch(PosStore.prototype, {
         } catch (error) {
             if (!isConnectionLost(error)) {
                 this._bnMedicalNoAccess = true;
-                clearInterval(this._bnMedicalTimer);
+                this.bnKeptStop("bnMedicalRefresh");
             }
             return false;
         }

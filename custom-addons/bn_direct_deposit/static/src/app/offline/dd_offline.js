@@ -2,7 +2,7 @@
 
 // Direct Deposit at the POS, offline too.
 // Deposit banks: kept on this POS (loaded when it opens, refreshed every
-// 5 minutes), so the bank can be chosen without a connection.
+// POS refresh setting), so the bank can be chosen without a connection.
 // A deposit recorded offline is kept on this POS with a reference of its own
 // and created when the connection is back (after the orders are sent, and
 // every minute). Sent twice, the server returns the deposit the first one
@@ -15,7 +15,6 @@ import { isConnectionLost, isOfflinePartner } from "@bn_pos_customization/offlin
 
 const BANK_KEY = "bn_dd_banks";
 const QUEUE_KEY = "bn_offline_dd";
-const REFRESH_MS = 5 * 60 * 1000; // every 5 minutes
 const RETRY_MS = 60000;
 
 export function newDdRef(sessionId) {
@@ -44,7 +43,6 @@ patch(PosStore.prototype, {
     async _processData() {
         await super._processData(...arguments);
         setTimeout(() => this.bnDdRefreshBanks(), 3000);
-        this._bnDdBankTimer = setInterval(() => this.bnDdRefreshBanks(), REFRESH_MS);
         setTimeout(() => this.bnSyncOfflineDd(), 6000);
         this._bnDdQueueTimer = setInterval(() => this.bnSyncOfflineDd(), RETRY_MS);
     },
@@ -65,7 +63,7 @@ patch(PosStore.prototype, {
         } catch (error) {
             if (!isConnectionLost(error)) {
                 // no Direct Deposit access: nothing to keep
-                clearInterval(this._bnDdBankTimer);
+                this.bnKeptStop("bnDdRefreshBanks");
             }
             return this.bnDdBanks();
         }

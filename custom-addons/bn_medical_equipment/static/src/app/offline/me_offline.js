@@ -13,14 +13,14 @@ import { PosStore } from "@point_of_sale/app/store/pos_store";
 import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
 
 const STORE_KEY = "bn_me_requests";
-const REFRESH_MS = 5 * 60 * 1000; // every 5 minutes
 
 patch(PosStore.prototype, {
     async _processData() {
         await super._processData(...arguments);
         if (this._meCache !== false) {
             setTimeout(() => this.bnMeRefresh(), 3000);
-            this._bnMeTimer = setInterval(() => this.bnMeRefresh(), REFRESH_MS);
+        } else {
+            this.bnKeptStop("bnMeRefresh");
         }
     },
 
@@ -46,7 +46,7 @@ patch(PosStore.prototype, {
             if (!isConnectionLost(error)) {
                 // no Medical Equipment POS access: nothing to keep
                 this._meCache = false;
-                clearInterval(this._bnMeTimer);
+                this.bnKeptStop("bnMeRefresh");
             }
         }
     },

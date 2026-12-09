@@ -197,7 +197,9 @@ class TestLivestockNodes(LivestockCase):
     def test_order_transfer_defaults_to_head_office(self):
         Location = self.env['stock.location']
         sdc = Location.create({'name': 'SDC', 'usage': 'view'})
-        karachi = Location.create({'name': 'Karachi', 'usage': 'view', 'location_id': sdc.id})
+        # a view location's full name is its own name only (Odoo): Karachi is a
+        # stock location, so the full name is SDC/Karachi/Head Office
+        karachi = Location.create({'name': 'Karachi', 'usage': 'internal', 'location_id': sdc.id})
         head_office = Location.create({
             'name': 'Head Office',
             'usage': 'internal',

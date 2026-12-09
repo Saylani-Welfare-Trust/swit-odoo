@@ -17,7 +17,6 @@ import { isConnectionLost, isOfflinePartner } from "@bn_pos_customization/offlin
 
 const STORE_KEY = "bn_dhs_requests";
 const QUEUE_KEY = "bn_offline_dhs";
-const REFRESH_MS = 5 * 60 * 1000; // every 5 minutes
 const RETRY_MS = 60000;
 
 /** Printed on the provisional receipt and kept on the record. */
@@ -48,7 +47,8 @@ patch(PosStore.prototype, {
         await super._processData(...arguments);
         if (this._dhsCache !== false) {
             setTimeout(() => this.bnDhsRefresh(), 3000);
-            this._bnDhsTimer = setInterval(() => this.bnDhsRefresh(), REFRESH_MS);
+        } else {
+            this.bnKeptStop("bnDhsRefresh");
         }
         // orders created offline before the page was reloaded
         setTimeout(() => this.bnSyncOfflineDhs(), 5000);
@@ -79,7 +79,7 @@ patch(PosStore.prototype, {
             if (!isConnectionLost(error)) {
                 // no Donation Home Service POS access: nothing to keep
                 this._dhsCache = false;
-                clearInterval(this._bnDhsTimer);
+                this.bnKeptStop("bnDhsRefresh");
             }
         }
     },
