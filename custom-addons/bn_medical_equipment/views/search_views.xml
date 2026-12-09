@@ -17,8 +17,8 @@
                 <separator/>
                 <filter name="filter_state_send_for_inquiry" string="Send for Inquiry" domain="[('state', '=', 'send_for_inquiry')]"/>
                 <filter name="filter_state_inquiry" string="Inquiry Officer" domain="[('state', '=', 'inquiry')]"/>
-                <filter name="filter_state_ceo_approval" string="Approval 1" domain="[('state', '=', 'ceo_approval')]"/>
-                <filter name="filter_state_cfo_approval" string="Approval 2" domain="[('state', '=', 'cfo_approval')]"/>
+                <filter name="filter_state_ceo_approval" string="CEO Approval" domain="[('state', '=', 'ceo_approval')]"/>
+                <filter name="filter_state_cfo_approval" string="CFO Approval" domain="[('state', '=', 'cfo_approval')]"/>
                 <filter name="filter_state_approved" string="Approved" domain="[('state', '=', 'approved')]"/>
                 <filter name="filter_state_sd_received" string="Security Received" domain="[('state', '=', 'sd_received')]"/>
                 <filter name="filter_state_payment_received" string="Payment Received" domain="[('state', '=', 'payment_received')]"/>

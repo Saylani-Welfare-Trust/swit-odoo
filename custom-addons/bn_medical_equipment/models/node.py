@@ -1,4 +1,5 @@
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError
 
 
 class MedicalSecurityDepositNode(models.Model):
@@ -40,3 +41,89 @@ class MedicalEquipmentNode(models.Model):
     @api.model
     def _node_employee_fields(self):
         return super()._node_employee_fields() + ['employee_id']
+
+
+class MedicalEquipmentWarehouse(models.Model):
+    """A Branch / Site may run several warehouses: the request says which one
+    the equipment is shipped from. Its serials are picked there, its stock is
+    shown from there and Validate ships from there."""
+    _inherit = 'medical.equipment'
+
+    warehouse_id = fields.Many2one(
+        'stock.warehouse', string='Ship From (Warehouse)', tracking=True, copy=False,
+        compute='_compute_warehouse_id', store=True, readonly=False, precompute=True,
+        domain="[('id', 'in', allowed_warehouse_ids)]",
+        help="The warehouse of the serving Branch / Site the equipment leaves from. "
+             "Empty: the serials can come from any of its warehouses (all from one).")
+    allowed_warehouse_ids = fields.Many2many('stock.warehouse', compute='_compute_allowed_warehouse_ids')
+
+    def _me_branch(self):
+        """The Branch / Site whose warehouses ship the equipment."""
+        self.ensure_one()
+        return self.service_node_id or self.pos_analytic_account_id or self.env.user._default_node()
+
+    def _me_warehouses(self):
+        """The warehouses the request can ship from, the Default Warehouse first."""
+        self.ensure_one()
+        Warehouse = self.env['stock.warehouse']
+        warehouses = Warehouse._branch_warehouses(self._me_branch())
+        if not warehouses:
+            try:
+                warehouses = Warehouse._warehouse_for()
+            except UserError:  # no warehouse at all
+                warehouses = Warehouse
+        return warehouses
+
+    @api.depends('service_node_id', 'pos_analytic_account_id')
+    @api.depends_context('uid')
+    def _compute_allowed_warehouse_ids(self):
+        for request in self:
+            request.allowed_warehouse_ids = request._me_warehouses() | request.warehouse_id
+
+    @api.depends('service_node_id', 'pos_analytic_account_id')
+    def _compute_warehouse_id(self):
+        for request in self:
+            if request.picking_id:  # shipped: stays where it left from
+                request.warehouse_id = request.picking_id.picking_type_id.warehouse_id or request.warehouse_id
+                continue
+            warehouses = request._me_warehouses()
+            if request.warehouse_id in warehouses:
+                continue
+            # the branch's Default Warehouse or only one; several and no default: chosen on the request
+            default = warehouses.filtered(lambda w: w.sudo().node_id.default_warehouse_id == w)[:1]
+            request.warehouse_id = default or (warehouses if len(warehouses) == 1 else False)
+
+    def _me_source_locations(self):
+        """Where the equipment can be taken from: the source of the Medical
+        Equipment operation type of the chosen warehouse, else of every
+        warehouse of the branch."""
+        self.ensure_one()
+        warehouses = self.warehouse_id or self._me_warehouses()
+        return self.env['stock.location'].union(*[
+            w._program_type('medical_equipment').default_location_src_id or w.lot_stock_id for w in warehouses])
+
+    def _me_picking_type(self):
+        """The Medical Equipment operation type Validate ships with: of the chosen
+        warehouse; none chosen, of the one warehouse holding all the serials
+        (else the branch's warehouse holding the goods)."""
+        self.ensure_one()
+        if self.warehouse_id:
+            return self.warehouse_id._program_type('medical_equipment')
+        lots = self.medical_equipment_line_ids.lot_ids
+        if lots:
+            holding = self.env['stock.warehouse']
+            for warehouse in self._me_warehouses():
+                source = warehouse._program_type('medical_equipment').default_location_src_id or warehouse.lot_stock_id
+                found = self.env['stock.quant'].sudo().search(
+                    [('lot_id', 'in', lots.ids), ('location_id', 'child_of', source.id), ('quantity', '>', 0)]).lot_id
+                if found:
+                    holding |= warehouse
+            if len(holding) > 1:
+                raise UserError(_("The serials of %(name)s are in several warehouses (%(warehouses)s): choose the "
+                                  "Ship From (Warehouse), with serials of that warehouse only.",
+                                  name=self.name, warehouses=', '.join(holding.mapped('display_name'))))
+            if holding:
+                return holding._program_type('medical_equipment')
+        return self.env['stock.warehouse']._program_type_for_goods(
+            'medical_equipment', [(line.product_id, line.quantity) for line in self.medical_equipment_line_ids],
+            branch=self._me_branch())

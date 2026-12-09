@@ -285,7 +285,7 @@ class WelfareRecurringLine(models.Model):
                 StockMoveLine = self.env['stock.move.line']
                 
                 picking_type, location_src, location_dest = self.env['welfare.line']._get_delivery_locations(
-                    self.analytic_account_id)
+                    self.analytic_account_id, needs=[(self.product_id, self.quantity)])
                 
                 picking_vals = {
                     'partner_id': self.donee_id.id,

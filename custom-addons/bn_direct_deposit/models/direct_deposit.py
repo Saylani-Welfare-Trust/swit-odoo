@@ -382,9 +382,6 @@ class DirectDeposit(models.Model):
         StockPicking = self.env['stock.picking']
         StockMove = self.env['stock.move']
 
-        # the Direct Deposit Delivery operation type of the creator's warehouse
-        picking_type = self.env['stock.warehouse']._get_program_type(
-            'direct_deposit', user=self.user_id, branch=self.analytic_account_id)
         destination_location = self.env.ref('stock.stock_location_customers')
 
         product_lines = self._get_non_donor_lines().filtered(
@@ -402,6 +399,11 @@ class DirectDeposit(models.Model):
         if not product_lines:
             return False
 
+        # the Direct Deposit Delivery operation type of the deposit's branch warehouse
+        # holding the goods (a branch may run several; else the creator's)
+        picking_type = self.env['stock.warehouse']._program_type_for_goods(
+            'direct_deposit', [(line.product_id, line.quantity) for line in product_lines],
+            user=self.user_id, branch=self.analytic_account_id)
         picking = StockPicking.create({
             'picking_type_id': picking_type.id,
             'location_id': picking_type.default_location_src_id.id,

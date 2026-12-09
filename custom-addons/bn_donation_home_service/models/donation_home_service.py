@@ -156,11 +156,6 @@ class DonationHomeService(models.Model):
             if record.picking_id:
                 continue
 
-            # the DHS Gate Out operation type of the warehouse of the service's
-            # branch (POS where it was booked), else the user's: from its stock
-            PickingType = self.env['stock.warehouse']._get_program_type(
-                'dhs_gate_out', branch=record.pos_analytic_account_id)
-            StockLocation = PickingType.default_location_src_id
 
             # Only NON-service product lines
             stockable_lines = record.donation_home_service_line_ids.filtered(
@@ -171,6 +166,14 @@ class DonationHomeService(models.Model):
             if not stockable_lines:
                 record.state = 'gate_out'   # or 'paid' if you prefer
                 continue
+
+            # the DHS Gate Out operation type of the service's branch (POS where it
+            # was booked) warehouse holding the items (a branch may run several;
+            # else the user's): from its stock
+            PickingType = self.env['stock.warehouse']._program_type_for_goods(
+                'dhs_gate_out', [(line.product_id, line.quantity) for line in stockable_lines],
+                branch=record.pos_analytic_account_id)
+            StockLocation = PickingType.default_location_src_id
 
             # -----------------------------------------
             # Create Picking

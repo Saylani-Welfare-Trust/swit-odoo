@@ -167,6 +167,65 @@ class StockWarehouse(models.Model):
         return self.browse()
 
     @api.model
+    def _branch_warehouses(self, branch):
+        """Every warehouse a document of ``branch`` can ship from, its Default
+        Warehouse first: those of the Branch / Site, else of the closest parent
+        that has any (as _warehouse_for_branch). Empty without a branch."""
+        if not branch:
+            return self.browse()
+        branch = branch.sudo()
+        chain = self.env['account.analytic.account'].sudo().browse(
+            [int(part) for part in reversed((getattr(branch, 'parent_path', '') or '').strip('/').split('/')) if part]) or branch
+        company = self.env.company
+        if self.sudo().search_count([('node_id', '!=', False), ('company_id', '=', company.id)]):
+            for node in chain:
+                warehouses = node.warehouse_ids.filtered(lambda w: w.company_id == company)
+                if warehouses:
+                    default = node.default_warehouse_id & warehouses
+                    return (default | (warehouses - default)).sudo(False)
+            return self.browse()
+        warehouse = self._warehouse_for_branch(branch)
+        return warehouse
+
+    @api.model
+    def _program_type_for_goods(self, program, needs, branch=None, user=None):
+        """The operation type of ``program`` in the branch warehouse that holds the
+        goods. ``needs``: [(product, quantity in its unit)].
+
+        A Branch / Site may run several warehouses: its Default Warehouse is used
+        when it holds everything (or nothing is stocked), else another warehouse of
+        the branch that holds everything. None holds it all: the Default Warehouse
+        (Stop Negative Stock then refuses the move); no default either: refused,
+        with the stock of each warehouse, instead of a guess."""
+        warehouses = self._branch_warehouses(branch)
+        if len(warehouses) <= 1:
+            return self._get_program_type(program, user=user, branch=branch)
+        stocked = [(product, qty) for product, qty in needs
+                   if product and product.type == 'product' and qty > 0]
+        if not stocked:
+            return self._get_program_type(program, user=user, branch=branch)
+        on_hand = {}
+        for warehouse in warehouses:
+            picking_type = warehouse._program_type(program)
+            source = picking_type.default_location_src_id or warehouse.lot_stock_id
+            levels = [product.sudo().with_context(location=source.id).qty_available for product, _qty in stocked]
+            if all(level >= qty for level, (_product, qty) in zip(levels, stocked)):
+                return picking_type
+            on_hand[warehouse] = levels
+        # the Default Warehouse of the Branch / Site whose warehouses these are
+        default = warehouses.filtered(lambda w: w.sudo().node_id.default_warehouse_id == w)[:1]
+        if default:
+            return default._program_type(program)
+        raise UserError(_(
+            "No warehouse of %(branch)s holds all of it: %(needs)s.\nOn hand: %(stock)s.\n"
+            "Transfer the goods into one warehouse, or set the Default Warehouse of %(branch)s.",
+            branch=branch.display_name,
+            needs=', '.join('%s %s' % (qty, product.display_name) for product, qty in stocked),
+            stock='; '.join('%s: %s' % (warehouse.display_name, ', '.join(
+                '%s %s' % (level, product.display_name) for level, (product, _q) in zip(levels, stocked)))
+                for warehouse, levels in on_hand.items())))
+
+    @api.model
     def _warehouse_for(self, location=None, user=None, branch=None):
         """The warehouse a program document works in: the warehouse of its
         location, else of its branch, else the user's (of their own Branch /
