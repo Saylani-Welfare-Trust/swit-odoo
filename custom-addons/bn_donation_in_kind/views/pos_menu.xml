@@ -14,9 +14,8 @@
                 <field name="name" readonly="1"/>
                 <field name="donor_id"/>
                 <field name="truk_number"/>
-                <field name="product_id"/>
+                <field name="products_summary"/>
                 <field name="location_id"/>
-                <field name="quantity"/>
                 <field name="state" column_invisible="1"/>
                 <button name="action_open_transfer_wizard" type="object" string="Transfer" class="oe_highlight" invisible="state not in ['draft']" groups="bn_donation_in_kind.donation_in_kind_user_group"/>
             </tree>

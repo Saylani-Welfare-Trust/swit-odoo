@@ -5,6 +5,7 @@ import { _t } from '@web/core/l10n/translation';
 import { useService } from "@web/core/utils/hooks";
 import { usePos } from "@point_of_sale/app/store/pos_hook";
 import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
+import { getConfiguredProduct } from "@bn_pos_custom_action/app/utils/configured_product";
 
 export class DonationBoxPopup extends AbstractAwaitablePopup {
     static template = "bn_rider_shift.DonationBoxPopup";
@@ -69,9 +70,9 @@ export class DonationBoxPopup extends AbstractAwaitablePopup {
         };
         
         
-        // 🔹 First call your custom method
-        const data = await this.orm.call('key.issuance', "set_donation_amount", [payload]);
-        
+        // checked on the server, else (offline) on the copy kept on this POS
+        const data = await this.pos.bnBoxCheck(payload);
+
         if (data.status === 'error') {
             this.popup.add(ErrorPopup, {
                 title: _t("Error"),
@@ -79,8 +80,14 @@ export class DonationBoxPopup extends AbstractAwaitablePopup {
             });
             return;
         }
-        
+
         if (data.status === 'success') {
+            // the Donation Box product, among the products loaded with the POS (offline too)
+            const product = await getConfiguredProduct(this, this.pos.company.donation_box_product);
+            if (!product) {
+                return;
+            }
+
             payload.check_validation = false
 
             if (!current_order.extra_data) {
@@ -88,30 +95,6 @@ export class DonationBoxPopup extends AbstractAwaitablePopup {
             }
 
             current_order.extra_data.donation_box = payload
-
-            // 🔹 Search for "Donation Box Receipt" product
-            const product_data = await this.orm.call('product.product', 'search_read', [
-                [['name', '=', this.pos.company.donation_box_product]],
-                ['id', 'name']
-            ]);
-
-            if (!product_data.length) {
-                this.popup.add(ErrorPopup, {
-                    title: _t("Error"),
-                    body: _t(`Product ${this.pos.company.donation_box_product} not found. Please create it in Products.`),
-                });
-                return;
-            }
-
-            // 🔹 Check if product is loaded in POS session
-            const product = this.pos.db.get_product_by_id(product_data[0].id);
-            if (!product) {
-                this.popup.add(ErrorPopup, {
-                    title: _t("Error"),
-                    body: _t("Donation Box Receipt product not loaded in POS session."),
-                });
-                return;
-            }
 
             if (current_order) {
                 current_order.add_product(product, {
@@ -152,7 +135,12 @@ export class DonationBoxPopup extends AbstractAwaitablePopup {
         let partner = this.pos.db.get_partner_by_id(partnerId);
         
         if (!partner) {
-            partner = await this.loadPartnerFromServer(partnerId);
+            try {
+                partner = await this.loadPartnerFromServer(partnerId);
+            } catch {
+                // offline and not kept on this POS: the cashier chooses the donor
+                partner = null;
+            }
         }
         
         return partner;

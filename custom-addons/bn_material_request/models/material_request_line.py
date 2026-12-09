@@ -1,5 +1,6 @@
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError
+from odoo.tools import float_compare
 
 
 class MemberApprovalLine(models.Model):
@@ -63,6 +64,19 @@ class MemberApprovalLine(models.Model):
     remaining_qty = fields.Float(
         string='Remaining', compute='_compute_transferred_qty', digits='Product Unit of Measure',
         help='Requested and not on a transfer yet.')
+    # The shortage on Purchase Requests: a Purchase Request may take less than
+    # the shortage, or a line may be removed from it; what is left stays on the
+    # request for a later Purchase Request.
+    requisition_line_ids = fields.One2many(
+        'purchase.requisition.line', 'material_request_line_id', string='Purchase Request Lines', readonly=True)
+    requisitioned_qty = fields.Float(
+        string='On Purchase Requests', compute='_compute_requisitioned_qty', compute_sudo=True,
+        digits='Product Unit of Measure',
+        help='Quantity of the shortage on Purchase Requests that are not cancelled.')
+    to_requisition_qty = fields.Float(
+        string='Left to Purchase', compute='_compute_requisitioned_qty', compute_sudo=True,
+        digits='Product Unit of Measure',
+        help='Shortage not on a Purchase Request yet: a later Purchase Request takes it.')
 
     # ------------------------------------------------------------------
     # Computes
@@ -148,6 +162,35 @@ class MemberApprovalLine(models.Model):
             line.transferred_qty = line._to_line_uom(sum(moves.mapped('product_qty')))
             line.remaining_qty = max(line.quantity - line.transferred_qty, 0.0) \
                 if request.request_type == 'internal' and request.state in ('pending', 'done') else 0.0
+
+    @api.depends('shortage_qty', 'product_uom_id', 'requisition_line_ids.product_qty',
+                 'requisition_line_ids.product_uom_id', 'requisition_line_ids.requisition_id.state')
+    def _compute_requisitioned_qty(self):
+        for line in self:
+            line.requisitioned_qty = line._requisitioned_qty()
+            line.to_requisition_qty = line._qty_left_to_requisition()
+
+    def _requisitioned_qty(self, exclude_requisition=None):
+        """The quantity of this line on Purchase Requests that are not
+        cancelled (in the line's unit), leaving out ``exclude_requisition``."""
+        self.ensure_one()
+        total = 0.0
+        for pr_line in self.sudo().requisition_line_ids:
+            requisition = pr_line.requisition_id
+            if requisition.state == 'cancel' or (exclude_requisition and requisition in exclude_requisition):
+                continue
+            qty = pr_line.product_qty
+            if pr_line.product_uom_id and self.product_uom_id and pr_line.product_uom_id != self.product_uom_id:
+                qty = pr_line.product_uom_id._compute_quantity(qty, self.product_uom_id, round=False)
+            total += qty
+        return total
+
+    def _qty_left_to_requisition(self, exclude_requisition=None):
+        """Shortage not on a Purchase Request (other than ``exclude_requisition``)."""
+        self.ensure_one()
+        left = self.shortage_qty - self._requisitioned_qty(exclude_requisition)
+        rounding = self.product_uom_id.rounding or 0.01
+        return left if float_compare(left, 0.0, precision_rounding=rounding) > 0 else 0.0
 
     # ------------------------------------------------------------------
     # Helpers

@@ -20,6 +20,7 @@
                 </header>
 
                 <sheet>
+                    <field name="node_id" invisible="1"/>  <!-- read by the pickers' context -->
                     <field name="employee_category_id" invisible="1"/>
                     <field name="complain_officer_category_id" invisible="1"/>
 

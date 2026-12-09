@@ -5,6 +5,7 @@
         <div class="popup close-pos-popup">
             <div class="modal-header">
                 <h4 class="modal-title">Donation Box</h4>
+                <span t-if="props.offline" class="badge text-bg-warning ms-2">Offline: collections kept on this POS</span>
             </div>
             <main class="modal-body">
                 <!-- Rider Selection -->

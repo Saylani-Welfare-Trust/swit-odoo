@@ -11,7 +11,7 @@ import { AbstractAwaitablePopup } from "@point_of_sale/app/popup/abstract_awaita
  * Each program module handles its own action_type with its own patch
  * (confirmProgram, addExtraOrderData): bn_donation_home_service 'dhs',
  * bn_medical_equipment 'me', bn_qurbani 'qb', bn_microfinance 'mf' /
- * 'mf recovery', bn_welfare 'wf' / 'wf_return', bn_sadqa_e_jariya 'sj'.
+ * 'mf recovery', bn_welfare 'wf' / 'wf_return'.
  */
 export class ReceivingPopup extends AbstractAwaitablePopup {
     static template = "bn_pos_custom_action.ReceivingPopup";

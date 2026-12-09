@@ -6,18 +6,20 @@ import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
 import { patch } from "@web/core/utils/patch";
 import { useState } from "@odoo/owl";
 import { useService } from "@web/core/utils/hooks";
+import { isConnectionLost, localDuplicates } from "@bn_pos_customization/offline/offline_partner";
 
 patch(PartnerDetailsEdit.prototype, {
     async loadCountries() {
+        // the POS loads the countries with their phone code: no server call (works offline)
+        const loaded = (this.pos.countries || []).filter((country) => country.phone_code !== undefined);
+        if (loaded.length) {
+            this.countries.list = loaded;
+            return;
+        }
         try {
-            const countries = await this.orm.searchRead(
-                "res.country",
-                [], // domain (all countries)
-                ["id", "name", "phone_code"] // fields you need
-            );
-            this.countries.list = countries;
+            this.countries.list = await this.orm.searchRead("res.country", [], ["id", "name", "phone_code"]);
         } catch (error) {
-            console.error("Error loading countries:", error);
+            this.countries.list = this.pos.countries || [];
         }
     },
 
@@ -142,7 +144,18 @@ patch(PartnerDetailsEdit.prototype, {
             domain.push(['id', '!=', partnerId]);
         }
 
-        const res_partner = domain ? await this.orm.call('res.partner', 'search', [domain]) : [];
+        let res_partner = [];
+        if (domain) {
+            try {
+                res_partner = await this.orm.call('res.partner', 'search', [domain]);
+            } catch (error) {
+                if (!isConnectionLost(error)) {
+                    throw error;
+                }
+                // offline: check the donors loaded on this POS (the server checks again on sync)
+                res_partner = localDuplicates(this.pos, { donor_type, mobile, cnic_no, partnerId });
+            }
+        }
         if (res_partner && res_partner.length > 0) {
             return this.popup.add(ErrorPopup, {
                 title: _t(`Validation Error`),

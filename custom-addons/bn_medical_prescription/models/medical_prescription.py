@@ -210,11 +210,21 @@ class MedicalPrescription(models.Model):
                 })
                 prescription._note_bill_differences(pos_order)
             else:
-                # the POS checks this before the payment, but a paid order must still be recorded
-                prescription.message_post(body=_(
-                    "Billed again on %(order)s while the prescription was %(state)s.",
-                    order=pos_order.name, state=states[prescription.state],
-                ))
+                # the POS checks this before the payment (offline, on its own copy),
+                # but a paid order must still be recorded: kept, with a note
+                if prescription.pos_order_id == pos_order:
+                    continue
+                if prescription.pos_order_id:
+                    body = _("Billed again on %(order)s (%(reference)s) while the prescription was %(state)s "
+                             "(first bill: %(first)s): refund one of them.",
+                             order=pos_order.name, reference=pos_order.pos_reference or '',
+                             state=states[prescription.state], first=prescription.pos_order_id.name)
+                else:
+                    body = _("Billed again on %(order)s (%(reference)s) while the prescription was %(state)s: "
+                             "refund it or check the prescription.",
+                             order=pos_order.name, reference=pos_order.pos_reference or '',
+                             state=states[prescription.state])
+                prescription.message_post(body=body)
 
     def action_open_patient(self):
         self.ensure_one()

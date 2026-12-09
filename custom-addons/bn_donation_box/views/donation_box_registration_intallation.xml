@@ -15,6 +15,7 @@
                 </header>
                 
                 <sheet>
+                    <field name="node_id" invisible="1"/>  <!-- read by the pickers' context -->
                     <widget name="web_ribbon" title="Out of Service" bg_color="text-bg-secondary" invisible="status != 'close'"/>
                     <div class="oe_title">
                         <label for="name" />

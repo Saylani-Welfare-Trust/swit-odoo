@@ -30,8 +30,22 @@
         <field name="model">medical.equipment</field>
         <field name="inherit_id" ref="bn_medical_equipment.medical_equipment_view_form"/>
         <field name="arch" type="xml">
-            <xpath expr="(//sheet//field[@name='state'])[1]" position="after">
+            <!-- in the first column (the first state field of the sheet is the hidden one of the smart-button box) -->
+            <xpath expr="//group[@name='medical_equipment_col_1']" position="inside">
+                <field name="allowed_service_node_ids" invisible="1"/>
+                <field name="service_node_id" options="{'no_create': True, 'no_open': True}"
+                       required="state == 'draft'"
+                       readonly="state not in ('draft', 'completed', 'send_for_inquiry', 'inquiry', 'ceo_approval', 'cfo_approval', 'approved')"/>
                 <field name="node_id"/>
+                <field name="allowed_warehouse_ids" invisible="1"/>
+                <field name="warehouse_id" options="{'no_create': True, 'no_open': True}"
+                       readonly="picking_id or state in ('validate', 'return', 'refund_ceo_approval', 'refund', 'donate', 'waiting_for_inventory_approval', 'recovered', 'closed')"/>
+                <field name="allowed_source_location_ids" invisible="1"/>
+                <field name="allowed_destination_location_ids" invisible="1"/>
+                <field name="source_location_id" options="{'no_create': True, 'no_open': True}"
+                       readonly="picking_id or state in ('validate', 'return', 'refund_ceo_approval', 'refund', 'donate', 'waiting_for_inventory_approval', 'recovered', 'closed')"/>
+                <field name="destination_location_id" options="{'no_create': True, 'no_open': True}"
+                       readonly="picking_id or state in ('validate', 'return', 'refund_ceo_approval', 'refund', 'donate', 'waiting_for_inventory_approval', 'recovered', 'closed')"/>
             </xpath>
         </field>
     </record>

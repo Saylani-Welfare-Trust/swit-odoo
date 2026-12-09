@@ -9,13 +9,32 @@ class LivestockSlaugtherWizard(models.TransientModel):
     _description = "Livestock Slaugther Wizard"
 
 
-    dest_location_id = fields.Many2one('stock.location', string='Destination Location')
+    dest_location_id = fields.Many2one(
+        'stock.location',
+        string='Destination Location',
+        default=lambda wizard: wizard._default_dest_location(),
+    )
     livestock_slaughter_id = fields.Many2one('livestock.slaugther', string='Livestock Slaugther')
     livestock_slaughter_ids = fields.Many2many('livestock.slaugther', string='Selected Livestock')
     is_bulk = fields.Boolean('Bulk Transfer')
     remarks = fields.Text('Remarks')
     truck_number = fields.Char('Truck Number')
     total_quantity = fields.Integer('Total Quantity', compute='_compute_total_quantity')
+
+    def _default_dest_location(self):
+        if self.env.context.get('default_is_bulk'):
+            return self.env['stock.location']
+        location = self.env['stock.location'].search([
+            ('usage', '=', 'internal'),
+            ('complete_name', '=', 'SDC/Karachi/Head Office'),
+        ], limit=1)
+        if location:
+            return location
+        return self.env['stock.location'].search([
+            ('usage', '=', 'internal'),
+            ('name', '=', 'Head Office'),
+            ('complete_name', 'ilike', 'SDC/Karachi/Head Office'),
+        ], limit=1)
 
     def _compute_total_quantity(self):
         for wizard in self:
@@ -84,23 +103,10 @@ class LivestockSlaugtherWizard(models.TransientModel):
             action['close_on_report_download'] = True
             return action
 
-        # Open the transfer (one per POS location)
-        if len(pickings) == 1:
-            return {
-                'type': 'ir.actions.act_window',
-                'res_model': 'stock.picking',
-                'view_mode': 'form',
-                'res_id': pickings.id,
-                'target': 'current',
-            }
-        return {
-            'name': _('Transfers'),
-            'type': 'ir.actions.act_window',
-            'res_model': 'stock.picking',
-            'view_mode': 'tree,form',
-            'domain': [('id', 'in', pickings.ids)],
-            'target': 'current',
-        }
+        # Print the order transfer slip and close the wizard
+        action = self.env.ref('bn_livestock_slaugther.action_report_livestock_order_transfer').report_action(records)
+        action['close_on_report_download'] = True
+        return action
 
     def _create_transfer(self, site_loc, records):
         """One validated picking for ``records`` at ``site_loc``: out of it

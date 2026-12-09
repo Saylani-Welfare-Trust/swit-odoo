@@ -10,6 +10,7 @@ from dateutil.relativedelta import relativedelta
 import json
 from odoo.addons.bn_profile_management.models.partner_tag_domain import tag_domain
 from urllib.parse import urlparse
+from odoo.addons.bn_master_setup import portal_http
 
 _logger = logging.getLogger(__name__)
 
@@ -99,6 +100,17 @@ order_type_selection = [
     ('recurring', 'Recurring'),
 ]
 
+
+
+def _portal_odoo_id(application):
+    """The Odoo id a portal application points to (the portal may send it as text), or None"""
+    if not isinstance(application, dict):
+        return None
+    try:
+        return int(application.get('odooId'))
+    except (TypeError, ValueError):
+        return None
+
 class Welfare(models.Model):
     _name = 'welfare'
     # the application is filled in these states; its form is read-only after
@@ -130,11 +142,11 @@ class Welfare(models.Model):
     'welfare_id',
     string='Document Images'
 )
-    name = fields.Char('Name', default="NEW")
+    name = fields.Char('Name', default="NEW", copy=False)
     cnic_no = fields.Char(related='donee_id.cnic_no', string="CNIC No.", store=True, size=15)
     father_name = fields.Char(related='donee_id.father_name', string="Father Name", store=True)
     father_cnic_no = fields.Char(related='donee_id.father_cnic_no', string="Father CNIC No.", store=True, size=15)
-    old_system_id = fields.Char('Old System ID')
+    old_system_id = fields.Char('Old System ID', copy=False)
     
     applicantLocationLink = fields.Char('Applicant Location Link') 
     date = fields.Date('Date', default=fields.Date.context_today)
@@ -268,35 +280,33 @@ class Welfare(models.Model):
             'family_cnic_urls': 'family_cnic',
         }
 
+        urls_by_type = {}
         for url_field, doc_type in field_config.items():
             raw_urls = getattr(self, url_field, '') or ''
-            urls = [u.strip() for u in raw_urls.splitlines() if u.strip()]
+            urls_by_type[doc_type] = [u.strip() for u in raw_urls.splitlines() if u.strip()]
 
-            # Delete existing images for this document type
-            existing_images = self.document_image_ids.filtered(lambda img: img.document_type == doc_type)
+        # every picture downloaded at once, in parallel
+        downloads = portal_http.download_all(url for urls in urls_by_type.values() for url in urls)
+
+        Image = self.env['welfare.document.image']
+        for doc_type, urls in urls_by_type.items():
+            failed = [url for url in urls if isinstance(downloads.get(url), Exception)]
+            if failed:
+                # keep the pictures already saved for this document rather than lose them
+                for url in failed:
+                    _logger.error("Failed saving image from %s: %s", url, downloads[url])
+                continue
             # the portal sync replaces them (only Welfare Admins delete documents by hand)
-            existing_images.sudo().unlink()
-
-            for url in urls:
-                try:
-                    response = requests.get(url, timeout=15)
-                    response.raise_for_status()
-
-                    filename = urlparse(url).path.rsplit('/', 1)[-1] or f"{doc_type}.jpg"
-
-                    # Create using document_image_ids (the main field)
-                    self.env['welfare.document.image'].create({
-                        'welfare_id': self.id,
-                        'document_type': doc_type,
-                        'image_data': base64.b64encode(response.content).decode('utf-8'),
-                        'image_filename': filename,
-                        'source_url': url,
-                    })
-
-                    _logger.info("Saved image %s for welfare %s type %s", filename, self.id, doc_type)
-
-                except Exception as e:
-                    _logger.error("Failed saving image from %s: %s", url, str(e))
+            self.document_image_ids.filtered(lambda img: img.document_type == doc_type).sudo().unlink()
+            if urls:
+                Image.create([{
+                    'welfare_id': self.id,
+                    'document_type': doc_type,
+                    'image_data': base64.b64encode(downloads[url]).decode('utf-8'),
+                    'image_filename': urlparse(url).path.rsplit('/', 1)[-1] or f"{doc_type}.jpg",
+                    'source_url': url,
+                } for url in urls])
+                _logger.info("Saved %s %s image(s) for welfare %s", len(urls), doc_type, self.id)
     
     loan_request_amount = fields.Float(
         string='Loan Request Amount',
@@ -502,7 +512,7 @@ class Welfare(models.Model):
     def create(self, vals_list):
         for vals in vals_list:
             self._check_count_values(vals)
-            if not vals.get('name') or vals.get('name') == 'New':
+            if not vals.get('name') or vals.get('name') in ('New', 'NEW'):
                 seq = self.env['ir.sequence'].sudo().next_by_code('welfare_sequence')
                 vals['name'] = seq if seq else _('New')
         records = super().create(vals_list)
@@ -562,17 +572,20 @@ class Welfare(models.Model):
             except Exception as e:
                 _logger.error("Failed to prepare JSON payload: %s", e)
                 raise UserError(_("Failed to prepare request payload: %s") % e)
-        _logger.info(f"Making Sadqa Jaria API call to {url} with method {method} and data: {data}")
+        # the payload and answer are logged only at debug level: a search page holds 100
+        # applications (slow to format, and donee details do not belong in the log)
+        _logger.info("Sadqa Jaria API call %s", endpoint)
+        _logger.debug("Sadqa Jaria API call %s data: %s", url, data)
         try:
+            http = portal_http.session()
             if data is None :
-                response = requests.post(url, headers=headers, timeout=30)
+                response = http.post(url, headers=headers, timeout=30)
             else :
-                response = requests.post(url, headers=headers, json=data, timeout=30)
+                response = http.post(url, headers=headers, json=data, timeout=30)
 
-            
             response.raise_for_status()
             result = response.json()
-            _logger.info(f" URL: {url} Data: {data}  api response : {result}")
+            _logger.debug("Sadqa Jaria API %s answer: %s", url, result)
 
             
             if not result.get('json', {}):
@@ -752,9 +765,9 @@ class Welfare(models.Model):
         found = {}
         for _page, applications in self._iter_portal_application_pages():
             for app in applications:
-                if (isinstance(app, dict) and app.get('department') == "welfare"
-                        and app.get('odooId') in records_by_id):
-                    found.setdefault(app['odooId'], app)
+                odoo_id = _portal_odoo_id(app)
+                if odoo_id in records_by_id and app.get('department') == "welfare":
+                    found.setdefault(odoo_id, app)
             if len(found) == len(records_by_id):
                 break
 
@@ -781,7 +794,7 @@ class Welfare(models.Model):
                 continue
             # Match by CNIC (most reliable)
             # _logger.info(f"Checking application: {app} and id is system {self.id} portal {app.get('id')}" )
-            if app.get('odooId') == self.id and app.get('department') == "welfare":
+            if _portal_odoo_id(app) == self.id and app.get('department') == "welfare":
                 return app
         return None
     
@@ -917,23 +930,40 @@ class Welfare(models.Model):
         return result
 
     def _portal_disbursement_info(self):
-        """Form number, collection date, products and their total for the portal (cancelled lines left out)"""
+        """Form number, collection date, marriage date, products and their total for the portal
+        (cancelled lines left out)"""
         lines = self.welfare_line_ids.filtered(lambda l: l.state != 'cancel')
         dates = [d for d in lines.mapped('collection_date') if d]
+        # In Kind / Monetary Support Wedding lines only
+        marriage_dates = [d for d in lines.filtered('is_wedding_type').mapped('marriage_date') if d]
         return {
             "formNumber": self.name,
             # lines can have their own date: the first one here, each line's below
             "collectionDate": str(min(dates)) if dates else None,
+            "marriageDate": str(min(marriage_dates)) if marriage_dates else None,
             "totalAmount": sum(lines.mapped('total_amount')),
             "products": [{
                 "productId": line.product_id.id,
                 "productName": line.product_id.display_name,
+                "applicationType": line.disbursement_application_type_id.name or None,
                 "quantity": line.quantity,
                 "amount": line.amount,
                 "totalAmount": line.total_amount,
                 "collectionDate": str(line.collection_date) if line.collection_date else None,
+                "marriageDate": str(line.marriage_date)
+                                if line.is_wedding_type and line.marriage_date else None,
             } for line in lines],
         }
+
+    def _lines_without_marriage_date(self):
+        """Wedding Disbursement Items without their Marriage Date (lines saved before it was required),
+        as the user sees them: 'line 2 (Monetary Support Wedding)'"""
+        self.ensure_one()
+        return [
+            f"line {number} ({line.disbursement_application_type_id.name})"
+            for number, line in enumerate(self.welfare_line_ids, start=1)
+            if line.state != 'cancel' and line.is_wedding_type and not line.marriage_date
+        ]
 
     def _lines_without_product(self):
         """Disbursement Items sent to the portal that have no product, as the user sees them: 'line 2 (Ration)'"""
@@ -1156,6 +1186,12 @@ class Welfare(models.Model):
             no_product = rec._lines_without_product()
             if no_product:
                 error_msgs.append(f"[{rec.display_name}] Select a Product in Disbursement Items: {', '.join(no_product)}.")
+                continue
+            # the inquiry officer sees the Marriage Date on the portal
+            no_marriage_date = rec._lines_without_marriage_date()
+            if no_marriage_date:
+                error_msgs.append(f"[{rec.display_name}] Enter the Marriage Date in Disbursement Items: "
+                                  f"{', '.join(no_marriage_date)}.")
                 continue
             try:
                 rec.write({
@@ -1526,6 +1562,10 @@ class Welfare(models.Model):
             no_product = rec._lines_without_product()
             if no_product:
                 raise ValidationError(_('Select a Product in Disbursement Items: %s.') % ', '.join(no_product))
+            no_marriage_date = rec._lines_without_marriage_date()
+            if no_marriage_date:
+                raise ValidationError(_('Enter the Marriage Date in Disbursement Items: %s.')
+                                      % ', '.join(no_marriage_date))
         self.write({'state': 'completed'})
 
     def action_disburse(self):

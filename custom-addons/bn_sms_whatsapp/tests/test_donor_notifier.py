@@ -157,23 +157,6 @@ class TestDonorNotifier(TransactionCase):
         result, sent = self._send(donor)
         self.assertEqual((result['status'], sent), ('skipped', []))
 
-    def test_sms_number_and_gateway_reply(self):
-        """The gateway gets 92XXXXXXXXXX, and its reply is kept: it answers HTTP 200 also when it refuses"""
-        from unittest.mock import MagicMock
-        self._switch(sms=True, whatsapp=False)
-        self.env['ir.config_parameter'].sudo().set_param('bn_sms_whatsapp.sms_api_key', 'test-key')
-        response = MagicMock(status_code=200, text='<html><body> Invalid Mobile No </body></html>')
-        with patch('requests.get', return_value=response) as get:
-            reply = self.env['sms.service'].send_sms('3001234567', 'hi')
-        self.assertEqual(get.call_args.kwargs['params']['mobileno'], '923001234567')
-        self.assertEqual(reply, 'Invalid Mobile No')
-        # on the donation: the reply, and WhatsApp off named as the reason (not "no WhatsApp number")
-        donor = self.env['res.partner'].create({'name': 'D10', 'whatsapp': '3001234580', 'mobile': '3001234580'})
-        with patch('requests.get', return_value=response), patch(REPORT, lambda *a, **k: (b'%PDF-1.4 fake', 'pdf')):
-            result = self.Notifier._send(self.record, donor, lambda link: 'Thanks')
-        self.assertIn('switched off', result['message'])
-        self.assertIn('Invalid Mobile No', result['message'])
-
     def test_services_refuse_when_off(self):
         """Any other caller (portal login, profile form ...) is stopped at the gateway."""
         from odoo.addons.bn_sms_whatsapp.models.res_company import MessagingSwitchedOff

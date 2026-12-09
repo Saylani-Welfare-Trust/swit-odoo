@@ -56,6 +56,7 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft, completed, ceo_approval, cfo_approval, approved, sd_received, validate, return, refund_ceo_approval, refund, payment_return, send_for_inquiry, inquiry" />
                 </header>
                 <sheet>
+                    <field name="node_id" invisible="1"/>  <!-- read by the pickers' context -->
                     <div class="oe_button_box" name="button_box">
                         <field name="state" invisible="1"/>
                         <field name="picking_id" invisible="1"/>
@@ -119,7 +120,7 @@
                             <field name="state" invisible="1"/>
                             <label for="mobile"/>
                             <div style="display: flex;">
-                                <field options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="state != 'draft' or state == 'closed'" style="width: 30% !important;" name="country_code_id" nolabel="1" required="state != 'closed'" force_save="1"/> 
+                                <field options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="state != 'draft' or state == 'closed'" style="width: 30% !important;" name="country_code_id" context="{'bn_phone_code': True}" nolabel="1" required="state != 'closed'" force_save="1"/> 
                                 <field style="width: 70% !important;" name="mobile" readonly="state != 'draft' or state == 'closed'" nolabel="1" required="state != 'closed'" />
                             </div>
                             <field name="gender" required="state != 'closed'" readonly="state != 'draft' or state == 'closed'" force_save="1"/>

@@ -225,7 +225,7 @@
                         <group name="profile_management_col_2">
                             <label for="mobile"/>
                             <div style="display: flex;">
-                                <field options="{'no_create': True, 'no_edit': True, 'no_open': True}" style="width: 30% !important;" required="state != 'register'" name="country_code_id" nolabel="1" readonly="state == 'register'" /> 
+                                <field options="{'no_create': True, 'no_edit': True, 'no_open': True}" style="width: 30% !important;" required="state != 'register'" name="country_code_id" context="{'bn_phone_code': True}" nolabel="1" readonly="state == 'register'" /> 
                                 <field style="width: 70% !important;" name="mobile" required="state != 'register'" nolabel="1" readonly="state == 'register'" />
                             </div>
                             <field name="email" widget="email" context="{'gravatar_image': True}" readonly="state == 'register'" />

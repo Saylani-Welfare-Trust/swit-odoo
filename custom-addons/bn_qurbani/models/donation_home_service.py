@@ -19,7 +19,8 @@ class DonationHomeService(models.Model):
     @api.model
     def create_dhs_record(self, data):
         result = super().create_dhs_record(data)
-        if not result or result.get('status') != 'success':
+        if not result or result.get('status') != 'success' or result.get('already'):
+            # (a resent offline order: its favor and qurbani were done the first time)
             return result
 
         dhs = self.browse(result['id'])

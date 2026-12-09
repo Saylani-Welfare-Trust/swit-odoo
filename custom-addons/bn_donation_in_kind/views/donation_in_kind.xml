@@ -10,10 +10,11 @@
                 <field name="name" readonly="1" />
                 <field name="donor_id" />
                 <field name="truk_number"/>
-                <field name="product_id" />
+                <field name="products_summary" />
+                <field name="product_id" optional="hide" />
                 <field name="location_id" />
                 <field name="analytical_account_id" string="Branch" />
-                <field name="quantity" />
+                <field name="quantity" optional="hide" />
                 <field name="state" widget="badge" decoration-warning="state == 'draft'" decoration-success="state in ['approval']" decoration-danger="state == 'cancel'" />
 
             </tree>
@@ -67,14 +68,15 @@
                         <group>
                             <field name="donor_id" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                             <field name="favor" readonly="1" invisible="not favor" />
-                            <field name="product_id" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
+                            <field name="product_id" readonly="1" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                             <field name="product_uom_id" options="{'no_open': True}" />
                             <field name="picking_type_id" domain="[('program_type', '=', 'donation_in_kind')]" style="pointer-events: none;" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                             <field name="check_bool" invisible="1" />
                         </group>
                         <group>
-                            <field name="location_id" style="pointer-events: none;" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
-                            <field name="quantity" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" />
+                            <field name="allowed_location_ids" invisible="1" />
+                            <field name="location_id" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
+                            <field name="quantity" string="Total Quantity" readonly="1" />
                             <field name="journal_id" style="pointer-events: none;" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                             <field name="account_move_id" invisible="1" />
                             <field name="picking_id" invisible="1" />
@@ -82,11 +84,13 @@
                     </group>
                     <notebook>
                         <page string="Donation In Kind Lines" name="donation_in_kind_line_ids">
-                            <field name="donation_in_kind_line_ids" readonly="state in ['draft', 'validate', 'valuation_committee','approval', 'box_validate', 'cancel'] or check_bool in ['yes', 'no']">
+                            <field name="donation_in_kind_line_ids" context="{'default_location_id': location_id}" readonly="state in ['validate', 'valuation_committee','approval', 'box_validate', 'cancel'] or check_bool in ['yes', 'no']">
                                 <tree editable="bottom">
                                     <field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                                     <field name="product_uom_id" options="{'no_open': True}" />
                                     <field name="quantity" />
+                                    <field name="remarks" optional="show" />
+                                    <field name="location_id" column_invisible="True" />
                                     <field name="price_bool" column_invisible="True" />
                                     <field name="check_price_bool" column_invisible="True" />
                                     <field name="avg_price" optional="hide" />

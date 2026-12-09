@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_bn_pos_order_trace_tree" model="ir.ui.view">
+        <field name="name">bn.pos.order.trace.tree</field>
+        <field name="model">bn.pos.order.trace</field>
+        <field name="arch" type="xml">
+            <tree string="POS Order Tracking" create="0" edit="0"
+                  decoration-success="state == 'saved'" decoration-danger="state in ('failed', 'deleted')"
+                  decoration-warning="state in ('on_device', 'received')">
+                <field name="last_seen"/>
+                <field name="pos_reference"/>
+                <field name="pos_order_seq"/>
+                <field name="config_id"/>
+                <field name="session_id" optional="show"/>
+                <field name="cashier_id" optional="show"/>
+                <field name="partner_id" optional="hide"/>
+                <field name="amount_total" sum="Total"/>
+                <field name="printed_offline" optional="show"/>
+                <field name="attempts" optional="hide"/>
+                <field name="order_id" optional="hide"/>
+                <field name="state" widget="badge" decoration-success="state == 'saved'"
+                       decoration-danger="state in ('failed', 'deleted')"
+                       decoration-warning="state in ('on_device', 'received')"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_bn_pos_order_trace_form" model="ir.ui.view">
+        <field name="name">bn.pos.order.trace.form</field>
+        <field name="model">bn.pos.order.trace</field>
+        <field name="arch" type="xml">
+            <form string="POS Order Tracking" create="0" edit="0">
+                <header>
+                    <button name="action_resend" type="object" string="Send Again" class="btn-primary"
+                            invisible="state in ('saved', 'deleted') or not has_payload"
+                            groups="point_of_sale.group_pos_manager"
+                            confirm="Save this order in the database from the data the POS sent?"/>
+                    <field name="state" widget="statusbar" statusbar_visible="on_device,received,saved"/>
+                    <field name="has_payload" invisible="1"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_order" type="object" class="oe_stat_button" icon="fa-shopping-basket"
+                                invisible="not order_id" string="Order"/>
+                    </div>
+                    <div class="oe_title">
+                        <h1><field name="pos_reference"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="pos_order_seq"/>
+                            <field name="config_id"/>
+                            <field name="session_id"/>
+                            <field name="cashier_id"/>
+                            <field name="partner_id"/>
+                            <field name="amount_total"/>
+                            <field name="order_date"/>
+                        </group>
+                        <group>
+                            <field name="uid"/>
+                            <field name="order_id"/>
+                            <field name="printed_offline"/>
+                            <field name="attempts"/>
+                            <field name="first_seen"/>
+                            <field name="last_seen"/>
+                            <field name="deleted_by" invisible="state != 'deleted'"/>
+                            <field name="deleted_on" invisible="state != 'deleted'"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="History" name="history">
+                            <field name="event_ids">
+                                <tree>
+                                    <field name="date"/>
+                                    <field name="stage"/>
+                                    <field name="user_id"/>
+                                    <field name="message"/>
+                                </tree>
+                            </field>
+                        </page>
+                        <page string="Last Error" name="error" invisible="not last_error">
+                            <field name="last_error" class="font-monospace"/>
+                        </page>
+                        <page string="Order Data" name="payload" groups="base.group_no_one">
+                            <field name="payload" class="font-monospace"/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_bn_pos_order_trace_search" model="ir.ui.view">
+        <field name="name">bn.pos.order.trace.search</field>
+        <field name="model">bn.pos.order.trace</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="pos_reference"/>
+                <field name="pos_order_seq"/>
+                <field name="uid"/>
+                <field name="config_id"/>
+                <field name="session_id"/>
+                <field name="cashier_id"/>
+                <filter name="not_saved" string="Not Saved" domain="[('state', 'in', ('on_device', 'received', 'failed'))]"/>
+                <filter name="stuck" string="Needs Attention" domain="[('is_stuck', '=', True)]"/>
+                <filter name="printed_offline" string="Receipt Printed Without DN" domain="[('printed_offline', '=', True)]"/>
+                <separator/>
+                <filter name="failed" string="Failed" domain="[('state', '=', 'failed')]"/>
+                <filter name="deleted" string="Deleted" domain="[('state', '=', 'deleted')]"/>
+                <filter name="saved" string="Saved" domain="[('state', '=', 'saved')]"/>
+                <separator/>
+                <filter name="today" string="Today" domain="[('last_seen', '&gt;=', context_today().strftime('%Y-%m-%d'))]"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
+                    <filter name="group_config" string="Point of Sale" context="{'group_by': 'config_id'}"/>
+                    <filter name="group_session" string="Session" context="{'group_by': 'session_id'}"/>
+                    <filter name="group_cashier" string="Cashier" context="{'group_by': 'cashier_id'}"/>
+                    <filter name="group_day" string="Day" context="{'group_by': 'first_seen:day'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_bn_pos_order_trace" model="ir.actions.act_window">
+        <field name="name">Order Tracking</field>
+        <field name="res_model">bn.pos.order.trace</field>
+        <field name="view_mode">tree,form</field>
+        <field name="context">{'search_default_not_saved': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No order is waiting.</p>
+            <p>Every order a POS validates is tracked here, from the till to the database:
+                printed while offline, reached the server, saved with its DN number, failed with
+                its error, or deleted (by whom and when). An order not saved can be sent again.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_bn_pos_order_trace" name="Order Tracking" parent="point_of_sale.menu_point_of_sale"
+              action="action_bn_pos_order_trace" sequence="90" groups="point_of_sale.group_pos_manager"/>
+
+</odoo>
