@@ -78,7 +78,8 @@ class VendorSelectionWizard(models.TransientModel):
         res['source_line_ids'] = [(0, 0, {
             'requisition_line_id': line.id,
             'qty_to_order': line.remaining_qty,
-            'selected': True,
+            # nothing is ordered until the user ticks it
+            'selected': False,
         }) for line in source_lines]
 
         products = requisition.line_ids.mapped('product_id')
