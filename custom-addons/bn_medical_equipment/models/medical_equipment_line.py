@@ -41,7 +41,7 @@ class DonationHomeServiceLine(models.Model):
         return [('product_id', '=', product.id), ('lot_consume', '=', False),
                 ('quant_ids', 'any', [('location_id', 'child_of', location.ids), ('quantity', '>', 0)])]
 
-    @api.depends('product_id', 'medical_equipment_id.warehouse_id', 'medical_equipment_id.service_node_id')
+    @api.depends('product_id', 'medical_equipment_id.warehouse_id', 'medical_equipment_id.service_node_id', 'medical_equipment_id.source_location_id')
     def _compute_on_hand_qty(self):
         for rec in self:
             location = rec._source_location() if rec.product_id else False
@@ -50,7 +50,7 @@ class DonationHomeServiceLine(models.Model):
             rec.on_hand_qty = rec.product_id.sudo().with_context(location=location.ids).qty_available \
                 if location else 0.0
 
-    @api.depends('product_id', 'medical_equipment_id.warehouse_id', 'medical_equipment_id.service_node_id')
+    @api.depends('product_id', 'medical_equipment_id.warehouse_id', 'medical_equipment_id.service_node_id', 'medical_equipment_id.source_location_id')
     def _compute_allowed_lot_ids(self):
         Lot = self.env['stock.lot']
         for rec in self:

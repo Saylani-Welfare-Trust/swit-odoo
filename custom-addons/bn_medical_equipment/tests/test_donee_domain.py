@@ -8,18 +8,6 @@ class TestEquipmentDoneeDomain(TransactionCase):
     """The Donee picker of Medical Equipment offers registered donees tagged
     Medical Equipment only (not the "Medical" patients of the Medical POS)."""
 
-    def test_existing_donee_gets_medical_equipment_tag(self):
-        Partner = self.env['res.partner']
-        donee_tag = self.env.ref('bn_profile_management.donee_partner_category')
-        existing = Partner.create({
-            'name': 'Existing ME Donee',
-            'category_id': [(6, 0, donee_tag.ids)],
-        })
-        request = self.env['medical.equipment'].create({'donee_id': existing.id})
-        medical_tag = self.env.ref('bn_profile_management.medical_partner_category')
-        self.assertIn(medical_tag, existing.category_id)
-        self.assertEqual(request.donee_id, existing)
-
     def test_only_medical_equipment_donees(self):
         ref = lambda name: self.env.ref('bn_profile_management.%s_partner_category' % name)
         Partner = self.env['res.partner']

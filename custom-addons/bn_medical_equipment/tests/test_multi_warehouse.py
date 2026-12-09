@@ -127,3 +127,58 @@ class TestMedicalEquipmentMultiWarehouse(TransactionCase):
         request.warehouse_id = self.wh_main
         line.invalidate_recordset(['warehouse_id'])
         self.assertEqual(line.warehouse_id, self.wh_main)
+
+    # --- Source / Destination Location dropdowns ---------------------------------
+    def test_source_location_choices_are_the_branch_stock_locations(self):
+        Warehouse = self.env['stock.warehouse']
+        shelf = self.env['stock.location'].create({'name': 'Shelf A', 'location_id': self.wh_store.lot_stock_id.id})
+        choices = Warehouse._stock_locations(self.branch)
+        self.assertIn(self.wh_main.lot_stock_id, choices)
+        self.assertIn(shelf, choices, 'sub-locations are choices too')
+        self.assertFalse(choices.filtered(lambda l: l.usage != 'internal'))
+        other = Warehouse.create({'name': 'MW Other', 'code': 'MWO'})
+        self.assertNotIn(other.lot_stock_id, choices, 'not a warehouse of the branch')
+
+    def test_program_route_follows_the_chosen_source(self):
+        Warehouse = self.env['stock.warehouse']
+        shelf = self.env['stock.location'].create({'name': 'Shelf B', 'location_id': self.wh_store.lot_stock_id.id})
+        picking_type, source, destination = Warehouse._program_route(
+            'medical_equipment', [(self.product, 1)], branch=self.branch, source=shelf)
+        self.assertEqual(picking_type.warehouse_id, self.wh_store, 'the type of the chosen location\'s warehouse')
+        self.assertEqual(source, shelf)
+        self.assertEqual(destination, picking_type.default_location_dest_id)
+        other = Warehouse.create({'name': 'MW Far', 'code': 'MWF'})
+        with self.assertRaises(UserError):
+            Warehouse._program_route('medical_equipment', [(self.product, 1)], branch=self.branch,
+                                     source=other.lot_stock_id)
+
+    def test_source_follows_ship_from_and_validate_uses_it(self):
+        shelf = self.env['stock.location'].create({'name': 'ME Shelf', 'location_id': self.wh_store.lot_stock_id.id})
+        lot = self.env['stock.lot'].create({'name': 'MW-SHELF', 'product_id': self.product.id,
+                                            'company_id': self.env.company.id})
+        self.env['stock.quant']._update_available_quantity(self.product, shelf, 1, lot_id=lot)
+        request = self._request(lot, warehouse_id=self.wh_main.id)
+        self.assertEqual(request.source_location_id.warehouse_id, self.wh_main)
+        self.assertNotIn(shelf, request.allowed_source_location_ids, 'only locations of Ship From')
+        request.warehouse_id = self.wh_store
+        self.assertEqual(request.source_location_id.warehouse_id, self.wh_store, 'follows the new Ship From')
+        self.assertIn(shelf, request.allowed_source_location_ids)
+        request.source_location_id = shelf
+        line = request.medical_equipment_line_ids
+        line.invalidate_recordset(['allowed_lot_ids', 'on_hand_qty'])
+        self.assertEqual(line.allowed_lot_ids, lot, 'serials of the chosen location only')
+        request.write({'state': 'sd_received'})
+        request.action_validate()
+        self.assertEqual(request.picking_id.location_id, shelf)
+        self.assertEqual(request.picking_id.location_dest_id, request.destination_location_id)
+        self.assertEqual(request.picking_id.state, 'done')
+
+    def test_no_ship_from_no_default_source(self):
+        request = self._request(self.lot_store)
+        self.assertFalse(request.source_location_id, 'the serials decide at Validate')
+        self.assertIn(self.wh_store.lot_stock_id, request.allowed_source_location_ids)
+        self.assertIn(self.wh_main.lot_stock_id, request.allowed_source_location_ids)
+
+    def test_on_hand_for_branch_with_several_warehouses_and_no_default(self):
+        # before: "has several warehouses" error from every On Hand column
+        self.assertEqual(self.env['stock.warehouse']._on_hand_for_branch(self.product, self.branch), 3)

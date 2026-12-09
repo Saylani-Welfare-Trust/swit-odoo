@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Menus, record rules, access rights and groups changed by an
+         administrator are kept as set through module upgrades. A filter
+         lists them; "Follow Module Updates" gives them back to the module. -->
+    <record id="ir_ui_menu_search_kept" model="ir.ui.view">
+        <field name="name">ir.ui.menu.search.kept</field>
+        <field name="model">ir.ui.menu</field>
+        <field name="inherit_id" ref="base.edit_menu_access_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//search" position="inside">
+                <filter name="bn_kept" string="Kept as Set by Administrator" domain="[('bn_kept', '=', True)]"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="ir_rule_search_kept" model="ir.ui.view">
+        <field name="name">ir.rule.search.kept</field>
+        <field name="model">ir.rule</field>
+        <field name="inherit_id" ref="base.view_rule_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//search" position="inside">
+                <filter name="bn_kept" string="Kept as Set by Administrator" domain="[('bn_kept', '=', True)]"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="ir_model_access_search_kept" model="ir.ui.view">
+        <field name="name">ir.model.access.search.kept</field>
+        <field name="model">ir.model.access</field>
+        <field name="inherit_id" ref="base.ir_access_view_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//search" position="inside">
+                <filter name="bn_kept" string="Kept as Set by Administrator" domain="[('bn_kept', '=', True)]"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="res_groups_search_kept" model="ir.ui.view">
+        <field name="name">res.groups.search.kept</field>
+        <field name="model">res.groups</field>
+        <field name="inherit_id" ref="base.view_groups_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//search" position="inside">
+                <filter name="bn_kept" string="Kept as Set by Administrator" domain="[('bn_kept', '=', True)]"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="action_menu_follow_module" model="ir.actions.server">
+        <field name="name">Follow Module Updates</field>
+        <field name="model_id" ref="base.model_ir_ui_menu"/>
+        <field name="binding_model_id" ref="base.model_ir_ui_menu"/>
+        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_bn_follow_module()</field>
+    </record>
+    <record id="action_rule_follow_module" model="ir.actions.server">
+        <field name="name">Follow Module Updates</field>
+        <field name="model_id" ref="base.model_ir_rule"/>
+        <field name="binding_model_id" ref="base.model_ir_rule"/>
+        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_bn_follow_module()</field>
+    </record>
+    <record id="action_access_follow_module" model="ir.actions.server">
+        <field name="name">Follow Module Updates</field>
+        <field name="model_id" ref="base.model_ir_model_access"/>
+        <field name="binding_model_id" ref="base.model_ir_model_access"/>
+        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_bn_follow_module()</field>
+    </record>
+    <record id="action_groups_follow_module" model="ir.actions.server">
+        <field name="name">Follow Module Updates</field>
+        <field name="model_id" ref="base.model_res_groups"/>
+        <field name="binding_model_id" ref="base.model_res_groups"/>
+        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_bn_follow_module()</field>
+    </record>
+</odoo>

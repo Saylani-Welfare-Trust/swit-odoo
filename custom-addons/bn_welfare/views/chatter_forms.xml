@@ -25,6 +25,10 @@
                         <field name="collection_date"/>
                         <field name="marriage_date"/>
                         <field name="quantity"/>
+                        <field name="allowed_source_location_ids" invisible="1"/>
+                        <field name="allowed_destination_location_ids" invisible="1"/>
+                        <field name="source_location_id"/>
+                        <field name="destination_location_id"/>
                         <field name="amount" readonly="1"/>
                         <field name="fixed_amount_check" invisible="1"/>
                         <field name="total_amount"/>

@@ -40,6 +40,12 @@
                 <field name="allowed_warehouse_ids" invisible="1"/>
                 <field name="warehouse_id" options="{'no_create': True, 'no_open': True}"
                        readonly="picking_id or state in ('validate', 'return', 'refund_ceo_approval', 'refund', 'donate', 'waiting_for_inventory_approval', 'recovered', 'closed')"/>
+                <field name="allowed_source_location_ids" invisible="1"/>
+                <field name="allowed_destination_location_ids" invisible="1"/>
+                <field name="source_location_id" options="{'no_create': True, 'no_open': True}"
+                       readonly="picking_id or state in ('validate', 'return', 'refund_ceo_approval', 'refund', 'donate', 'waiting_for_inventory_approval', 'recovered', 'closed')"/>
+                <field name="destination_location_id" options="{'no_create': True, 'no_open': True}"
+                       readonly="picking_id or state in ('validate', 'return', 'refund_ceo_approval', 'refund', 'donate', 'waiting_for_inventory_approval', 'recovered', 'closed')"/>
             </xpath>
         </field>
     </record>

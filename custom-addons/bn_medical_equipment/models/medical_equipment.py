@@ -6,6 +6,7 @@ import logging
 import requests
 import json
 from dateutil.relativedelta import relativedelta
+from odoo.addons.bn_master_setup import portal_http
 
 _logger = logging.getLogger(__name__)
 
@@ -432,21 +433,7 @@ class MedicalEquipment(models.Model):
                             "You cannot change value below 50 because initial value was 50 or above."
                         )
 
-        result = super(MedicalEquipment, self).write(vals)
-        if vals.get('donee_id'):
-            self._add_donee_medical_tag()
-        return result
-
-    def _add_donee_medical_tag(self):
-        """Tag an existing donee for Medical Equipment without replacing tags."""
-        medical_tag = self.env.ref(
-            'bn_profile_management.medical_partner_category',
-            raise_if_not_found=False,
-        )
-        if medical_tag:
-            for partner in self.mapped('donee_id'):
-                if partner.exists() and medical_tag not in partner.category_id:
-                    partner.write({'category_id': [(4, medical_tag.id)]})
+        return super(MedicalEquipment, self).write(vals)
 
 
             
@@ -545,8 +532,6 @@ class MedicalEquipment(models.Model):
                 vals['initial_deposit_percentage'] = vals['actual_deposit_percentage']
         records = super().create(vals_list)
         for record, vals in zip(records, vals_list):
-            if vals.get('donee_id'):
-                record._add_donee_medical_tag()
             # If donee is selected and registered, check portal status
             if vals.get('donee_id'):
                 donee = self.env['res.partner'].browse(vals.get('donee_id'))
@@ -638,7 +623,13 @@ class MedicalEquipment(models.Model):
 
         # the request's Ship From warehouse (a Branch / Site may run several)
         operation_type = self._me_picking_type()
-        source = operation_type.default_location_src_id
+        # the request's Source / Destination Location, else its operation type's
+        source = self.source_location_id or operation_type.default_location_src_id
+        destination = self.destination_location_id or operation_type.default_location_dest_id
+        allowed = self._bn_allowed_sources()
+        if self.source_location_id and allowed and self.source_location_id not in allowed:
+            raise UserError(_('%(location)s is not a location of the warehouses %(name)s can ship from.',
+                              location=self.source_location_id.display_name, name=self.name))
         # the serials (reserved for this application when it was completed) must be in that location
         for line in self.medical_equipment_line_ids.filtered('lot_ids'):
             missing = line.lot_ids.filtered(lambda lot: not self.env['stock.quant'].sudo().search_count([
@@ -651,8 +642,8 @@ class MedicalEquipment(models.Model):
         # Prepare stock picking values
         picking_vals = {
             'picking_type_id': operation_type.id,
-            'location_id': operation_type.default_location_src_id.id,
-            'location_dest_id': operation_type.default_location_dest_id.id,
+            'location_id': source.id,
+            'location_dest_id': destination.id,
             'origin': self.name,  # Reference to your medical equipment record
             'source_record_ref': '%s,%s' % (self._name, self.id),
             'scheduled_date': fields.Datetime.now(),
@@ -660,8 +651,8 @@ class MedicalEquipment(models.Model):
                 'product_id': product_line.product_id.id,
                 'product_uom_qty': product_line.quantity,
                 'product_uom': product_line.product_id.uom_id.id,
-                'location_id': operation_type.default_location_src_id.id,
-                'location_dest_id': operation_type.default_location_dest_id.id,
+                'location_id': source.id,
+                'location_dest_id': destination.id,
                 'lot_ids': [(6, 0, product_line.lot_ids.ids)],        
                 'name': product_line.product_id.name,
             }) for product_line in self.medical_equipment_line_ids],
@@ -811,16 +802,17 @@ class MedicalEquipment(models.Model):
                 _logger.error("Failed to prepare JSON payload: %s", e)
                 raise UserError(_("Failed to prepare request payload: %s") % e)
         
-        _logger.info(f"Making Welfare API call to {url} with method {method} and data: {data}")
+        _logger.info("Welfare API call %s %s", method, url)
+        _logger.debug("Welfare API call data: %s", data)
         try:
             if method == 'POST':
-                response = requests.post(url, headers=headers, json=data, timeout=30)
+                response = portal_http.session().post(url, headers=headers, json=data, timeout=30)
             else:
-                response = requests.get(url, headers=headers, timeout=30)
+                response = portal_http.session().get(url, headers=headers, timeout=30)
             
             response.raise_for_status()
             result = response.json()
-            _logger.info(f"URL: {url} Data: {data} api response: {result}")
+            _logger.debug("Welfare API %s answer: %s", url, result)
             
             if not result.get('json', {}):
                 error_msg = result.get('error', 'Unknown error occurred')
@@ -1337,17 +1329,18 @@ class MedicalEquipment(models.Model):
                 _logger.error("Failed to prepare JSON payload: %s", e)
                 raise UserError(_("Failed to prepare request payload: %s") % e)
 
-        _logger.info(f"Making Sadqa Jaria API call to {url} with method {method} and data: {data}")
+        _logger.info("Sadqa Jaria API call %s %s", method, url)
+        _logger.debug("Sadqa Jaria API call data: %s", data)
         try:
             if data is None :
-                response = requests.post(url, headers=headers, timeout=30)
+                response = portal_http.session().post(url, headers=headers, timeout=30)
             else :
-                response = requests.post(url, headers=headers, json=data, timeout=30)
+                response = portal_http.session().post(url, headers=headers, json=data, timeout=30)
 
             
             response.raise_for_status()
             result = response.json()
-            _logger.info(f" URL: {url} Data: {data}  api response : {result}")
+            _logger.debug("Sadqa Jaria API %s answer: %s", url, result)
 
             
             if not result.get('json', {}):

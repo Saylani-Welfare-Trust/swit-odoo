@@ -226,6 +226,73 @@ class StockWarehouse(models.Model):
                 for warehouse, levels in on_hand.items())))
 
     @api.model
+    def _document_warehouses(self, branch=None, user=None):
+        """The warehouses a program document of ``branch`` can use: the Branch /
+        Site's (else its closest parent's); without a branch, those of the user's
+        Branches / Sites; else the warehouse the user works in."""
+        warehouses = self._branch_warehouses(branch) if branch else self.browse()
+        user = user or self.env.user
+        if not warehouses and not branch and 'scope_warehouse_ids' in user._fields:
+            warehouses = user.sudo().scope_warehouse_ids.filtered(
+                lambda w: w.company_id == self.env.company).sudo(False)
+        if not warehouses:
+            try:
+                warehouses = self._warehouse_for(user=user, branch=branch)
+            except UserError:
+                warehouses = self.browse()
+        return warehouses
+
+    @api.model
+    def _stock_locations(self, branch=None, user=None):
+        """The internal locations a program document of ``branch`` can take goods
+        from (its Source Location choices): every internal location of its
+        warehouses, sub-locations included."""
+        if not branch:
+            # the stock locations the user may use (the Branch / Site location
+            # rule): those of their Branches / Sites, all for a national user
+            return self.env['stock.location'].search([
+                ('usage', '=', 'internal'), ('warehouse_id', '!=', False)], order='complete_name')
+        warehouses = self._document_warehouses(branch, user).sudo()
+        if not warehouses:
+            return self.env['stock.location']
+        return self.env['stock.location'].sudo().search([
+            ('usage', '=', 'internal'), ('warehouse_id', 'in', warehouses.ids)],
+            order='complete_name').sudo(False)
+
+    @api.model
+    def _default_program_source(self, program, needs=(), branch=None, user=None):
+        """The Source Location a program document starts with: that of its
+        operation type in the warehouse holding the goods (False when that cannot
+        be decided yet; the user chooses)."""
+        try:
+            picking_type = self._program_type_for_goods(program, needs, branch=branch, user=user)
+        except UserError:
+            return self.env['stock.location']
+        return picking_type.default_location_src_id or picking_type.warehouse_id.lot_stock_id
+
+    @api.model
+    def _program_route(self, program, needs=(), branch=None, user=None, source=None, destination=None):
+        """(operation type, source, destination) of a program delivery. The
+        document's chosen Source Location decides the warehouse (and so the
+        operation type); none chosen: the warehouse holding the goods. A chosen
+        source must be one of the document's Branch / Site warehouses."""
+        if source:
+            allowed = self._document_warehouses(branch, user)
+            if allowed and source.sudo().warehouse_id not in allowed:
+                raise UserError(_(
+                    "%(location)s is not a location of %(branch)s. Choose a Source Location of its warehouses: %(warehouses)s.",
+                    location=source.display_name, branch=(branch or self.env.user).display_name,
+                    warehouses=', '.join(allowed.mapped('display_name'))))
+            picking_type = source.sudo().warehouse_id._program_type(program) if source.sudo().warehouse_id \
+                else self._get_program_type(program, user=user, branch=branch)
+        else:
+            picking_type = self._program_type_for_goods(program, needs, branch=branch, user=user)
+            source = picking_type.default_location_src_id or picking_type.warehouse_id.lot_stock_id
+        destination = (destination or picking_type.default_location_dest_id
+                       or self.env.ref('stock.stock_location_customers'))
+        return picking_type, source, destination
+
+    @api.model
     def _warehouse_for(self, location=None, user=None, branch=None):
         """The warehouse a program document works in: the warehouse of its
         location, else of its branch, else the user's (of their own Branch /

@@ -11,6 +11,7 @@ from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 
 from .sadqa_jariya import FORM_KINDS
+from odoo.addons.bn_master_setup import portal_http
 
 # a completed inquiry is reopened before the Final Approval
 REOPEN_STATES = ('inquiry', 'hod_approve', 'committee_approval')
@@ -61,7 +62,8 @@ class SadqaJariya(models.Model):
         # payload is not logged, it may hold the donee's password
         _logger.info("Sadqa e Jariya portal call %s", operation)
         try:
-            response = requests.post(url, headers=headers, json=body, timeout=30)
+            # one kept-alive connection for every page and acknowledgement of a sync
+            response = portal_http.session().post(url, headers=headers, json=body, timeout=30)
         except requests.exceptions.RequestException as e:
             raise UserError(_("Portal %s failed: %s") % (operation, e))
         try:

@@ -201,8 +201,9 @@ class MemberApproval(models.Model):
             warehouse_ids = rec.user_id.scope_warehouse_ids.ids or self.env.user.scope_warehouse_ids.ids
             
             if warehouse_ids:
+                # the stock locations (not the view ones) of the user's warehouses
                 rec.source_location_domain = str([
-                    ('warehouse_id', 'in', warehouse_ids),
+                    ('warehouse_id', 'in', warehouse_ids), ('usage', '=', 'internal'),
                 ])
             else:
                 rec.source_location_domain = "[]"

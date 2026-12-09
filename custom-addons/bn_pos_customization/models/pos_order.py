@@ -1,6 +1,10 @@
+import copy
 import logging
+from functools import partial
 
 from odoo import api, models
+
+from .pos_order_trace import format_error
 
 _logger = logging.getLogger(__name__)
 
@@ -10,6 +14,26 @@ class PosOrder(models.Model):
 
     @api.model
     def create_from_ui(self, orders, draft=False):
+        """Every order the POS sends is tracked (bn.pos.order.trace) in its own
+        transaction: when it reached the server, when it was saved (after the
+        save is committed), or the error that stopped it, with a copy of the
+        order data to send it again."""
+        if draft:
+            return self._bn_create_from_ui(orders, draft)
+        Trace = self.env['bn.pos.order.trace']
+        sent = copy.deepcopy(orders)
+        Trace._in_own_transaction('_track', sent, 'received')
+        try:
+            result = self._bn_create_from_ui(orders, draft)
+        except Exception as error:
+            Trace._in_own_transaction('_track', sent, 'failed', error=format_error(error))
+            raise
+        self.env.cr.postcommit.add(partial(
+            Trace._in_own_transaction, '_after_sync', [r['id'] for r in result], [Trace._uid_of(o) for o in sent]))
+        return result
+
+    @api.model
+    def _bn_create_from_ui(self, orders, draft):
         """Donors created on the POS while offline come with their order: create
         them (or find the person already registered with the same mobile / CNIC)
         before the order, and tell the POS which contact each one became."""
@@ -27,6 +51,11 @@ class PosOrder(models.Model):
             if res.get('pos_reference') in created:
                 res['bn_offline_partner'] = created[res['pos_reference']]
         return result
+
+    def unlink(self):
+        """A deleted order keeps its trace: who deleted it, when, and a copy."""
+        self.env['bn.pos.order.trace'].sudo()._mark_deleted(self)
+        return super().unlink()
 
     @api.model
     def _bn_offline_partner(self, info):

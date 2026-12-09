@@ -1,4 +1,4 @@
-from odoo import _, models, fields
+from odoo import _, api, models, fields
 from odoo.exceptions import UserError
 from odoo.addons.bn_profile_management.models.partner_tag_domain import tag_domain
 
@@ -11,7 +11,25 @@ class ReturnMicrofinanceProduct(models.TransientModel):
     donee_id = fields.Many2one('res.partner', string="Donee", domain=tag_domain('donee', 'microfinance'))
     product_id = fields.Many2one('product.product', string='Product')
     microfinance_id = fields.Many2one('microfinance', string="Microfinance")
-    destination_location_id = fields.Many2one('stock.location', string="Destination Location")
+    destination_location_id = fields.Many2one(
+        'stock.location', string="Destination Location", domain="[('id', 'in', allowed_location_ids)]",
+        help="Where the recovered asset is stored: any stock location of the loan's warehouse, or of your "
+             "Branches / Sites' warehouses.")
+    allowed_location_ids = fields.Many2many('stock.location', compute='_compute_allowed_location_ids')
+
+    @api.depends('microfinance_id')
+    @api.depends_context('uid')
+    def _compute_allowed_location_ids(self):
+        Warehouse = self.env['stock.warehouse']
+        for wizard in self:
+            # back to the warehouse it left from, or one of the user's
+            loan = wizard.microfinance_id.sudo()
+            delivered_from = loan.warehouse_location_id.warehouse_id
+            locations = Warehouse._stock_locations()
+            if delivered_from:
+                locations |= self.env['stock.location'].sudo().search(
+                    [('usage', '=', 'internal'), ('warehouse_id', '=', delivered_from.id)]).sudo(False)
+            wizard.allowed_location_ids = locations
 
     product_domain = fields.Many2many('product.product', string='Product Domain')
 
@@ -22,6 +40,8 @@ class ReturnMicrofinanceProduct(models.TransientModel):
         self.microfinance_id._mf_check(_('Recover'), ('in_recovery',), 'bn_microfinance.microfinance_recovery_group')
         if not self.destination_location_id:
             raise UserError(_('Please select the destination location.'))
+        if self.destination_location_id not in self.allowed_location_ids:
+            raise UserError(_('%s is not a stock location of your Branches / Sites.') % self.destination_location_id.display_name)
         loan = self.microfinance_id
         # every product the donee got, at its quantity (a loan of one product: that one)
         products = [(line.product_id, line.quantity) for line in loan.product_line_ids] \

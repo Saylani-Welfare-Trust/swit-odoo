@@ -157,6 +157,10 @@
                                     <field name="marriage_date" optional="show" invisible="not is_wedding_type" required="is_wedding_type" />
                                     <field name="is_cash_category" column_invisible="1" />
                                     <field name="quantity" readonly="is_cash_category" force_save="1" />
+                                    <field name="allowed_source_location_ids" column_invisible="1" />
+                                    <field name="allowed_destination_location_ids" column_invisible="1" />
+                                    <field name="source_location_id" optional="show" invisible="is_cash_category" readonly="state != 'draft'" options="{'no_create': True, 'no_open': True}" />
+                                    <field name="destination_location_id" optional="show" invisible="is_cash_category" readonly="state != 'draft'" options="{'no_create': True, 'no_open': True}" />
                                     <field name="amount" readonly="1" optional="hide" />
                                     <field name="fixed_amount_check" column_invisible="1" />
                                     <field name="total_amount" readonly="fixed_amount_check" />
@@ -195,6 +199,10 @@
                                     <field name="analytic_account_id" optional="hide" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                                     <field name="collection_date" readonly="state != 'return'" />
                                     <field name='quantity' />
+                                    <field name="allowed_source_location_ids" column_invisible="1" />
+                                    <field name="allowed_destination_location_ids" column_invisible="1" />
+                                    <field name="source_location_id" optional="show" readonly="state != 'draft'" options="{'no_create': True, 'no_open': True}" />
+                                    <field name="destination_location_id" optional="show" readonly="state != 'draft'" options="{'no_create': True, 'no_open': True}" />
                                     <field name="amount" />
                                     <field name="return_bill_id" optional="hide" />
                                     <field name="show_deliver_button" column_invisible="1"/>

@@ -69,7 +69,42 @@ class DonationInKind(models.Model):
     product_uom_id = fields.Many2one('uom.uom', string='Unit of Measure', related='product_id.uom_id', store=True)
     picking_type_id = fields.Many2one('stock.picking.type', string='Operations Types', default=lambda self: self.default_set_value('picking_type_id'),
                                       domain=[('program_type', '=', 'donation_in_kind')])
-    location_id = fields.Many2one('stock.location', string='Location', default=lambda self: self.default_set_value('location_id'))
+    location_id = fields.Many2one(
+        'stock.location', string='Location', default=lambda self: self.default_set_value('location_id'),
+        domain="[('id', 'in', allowed_location_ids)]",
+        help="Where the goods are received: a location marked Is Donation In Kind Location (else the "
+             "stock) of your Branches / Sites' warehouses.")
+    allowed_location_ids = fields.Many2many('stock.location', compute='_compute_allowed_location_ids',
+                                            string='Location Choices')
+
+    # a field dependency: a new form gets its choices (a compute without one is left out of the form)
+    @api.depends('location_id')
+    @api.depends_context('uid')
+    def _compute_allowed_location_ids(self):
+        # per warehouse of the user's Branches / Sites: its Donation In Kind
+        # locations, else its stock
+        # (read as the user: the Branch / Site location rule keeps their own)
+        Location = self.env['stock.location']
+        flagged = Location._role_locations('is_donation_in_kind_location')
+        stocks = self.env['stock.warehouse'].search([]).lot_stock_id
+        locations = flagged | stocks.filtered(lambda stock: stock.warehouse_id not in flagged.warehouse_id)
+        for record in self:
+            record.allowed_location_ids = locations | record.location_id
+
+    def write(self, vals):
+        res = super().write(vals)
+        if vals.get('location_id'):
+            # lines not yet received follow the donation's location
+            self.donation_in_kind_line_ids.filtered(
+                lambda line: line.location_id.id != vals['location_id']
+                and line.donation_in_kind_id.state == 'draft').write({'location_id': vals['location_id']})
+        return res
+
+    @api.onchange('location_id')
+    def _onchange_location_id_lines(self):
+        # the lines are received where the donation is
+        for line in self.donation_in_kind_line_ids:
+            line.location_id = self.location_id
     previous_location_id = fields.Many2one('stock.location', string='Previous Location', readonly=True, copy=False)
     journal_id = fields.Many2one('account.journal', string='Journal', default=lambda self: self.default_set_value('journal_id'))
     account_move_id = fields.Many2one('account.move', string='Account Move')

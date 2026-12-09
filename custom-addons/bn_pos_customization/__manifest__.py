@@ -1,6 +1,6 @@
 {
     'name': 'POS Customization',
-    'version': '17.0.1.3.11',
+    'version': '17.0.1.3.12',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -13,6 +13,9 @@
     'data': [
         'security/group.xml',
         'security/record_rule.xml',
+        'security/ir.model.access.csv',
+        'data/cron.xml',
+        'views/pos_order_trace.xml',
 
         'views/pos_assets_index.xml',
         'views/res_company.xml',

@@ -170,10 +170,9 @@ class DonationHomeService(models.Model):
             # the DHS Gate Out operation type of the service's branch (POS where it
             # was booked) warehouse holding the items (a branch may run several;
             # else the user's): from its stock
-            PickingType = self.env['stock.warehouse']._program_type_for_goods(
-                'dhs_gate_out', [(line.product_id, line.quantity) for line in stockable_lines],
-                branch=record.pos_analytic_account_id)
-            StockLocation = PickingType.default_location_src_id
+            # (or the service's chosen Source Location and its warehouse's type)
+            PickingType, StockLocation, _destination = record._bn_route(
+                [(line.product_id, line.quantity) for line in stockable_lines])
 
             # -----------------------------------------
             # Create Picking
@@ -410,3 +409,24 @@ class DonationHomeService(models.Model):
             "name": dhs.name,
         }
     
+
+class DonationHomeServiceLocation(models.Model):
+    """Gate Out takes the items from the service's Source Location (a Branch /
+    Site may run several warehouses and stock locations); they go to the fixed
+    Gate Out location."""
+    _name = 'donation.home.service'
+    _inherit = ['donation.home.service', 'bn.program.location.mixin']
+
+    _bn_location_program = 'dhs_gate_out'
+    _bn_location_destination = False
+
+    def _bn_location_depends(self):
+        return ['pos_analytic_account_id', 'donation_home_service_line_ids.product_id',
+                'donation_home_service_line_ids.quantity']
+
+    def _bn_location_branch(self):
+        return self.pos_analytic_account_id
+
+    def _bn_location_needs(self):
+        return [(line.product_id, line.quantity) for line in self.donation_home_service_line_ids
+                if line.product_id.type == 'product']

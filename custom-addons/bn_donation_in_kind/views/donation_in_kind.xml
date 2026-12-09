@@ -74,7 +74,8 @@
                             <field name="check_bool" invisible="1" />
                         </group>
                         <group>
-                            <field name="location_id" style="pointer-events: none;" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
+                            <field name="allowed_location_ids" invisible="1" />
+                            <field name="location_id" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                             <field name="quantity" string="Total Quantity" readonly="1" />
                             <field name="journal_id" style="pointer-events: none;" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                             <field name="account_move_id" invisible="1" />

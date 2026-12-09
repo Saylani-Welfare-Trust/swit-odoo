@@ -47,7 +47,9 @@ class MedicalEquipmentWarehouse(models.Model):
     """A Branch / Site may run several warehouses: the request says which one
     the equipment is shipped from. Its serials are picked there, its stock is
     shown from there and Validate ships from there."""
-    _inherit = 'medical.equipment'
+    _name = 'medical.equipment'
+    _inherit = ['medical.equipment', 'bn.program.location.mixin']
+    _bn_location_program = 'medical_equipment'
 
     warehouse_id = fields.Many2one(
         'stock.warehouse', string='Ship From (Warehouse)', tracking=True, copy=False,
@@ -93,11 +95,40 @@ class MedicalEquipmentWarehouse(models.Model):
             default = warehouses.filtered(lambda w: w.sudo().node_id.default_warehouse_id == w)[:1]
             request.warehouse_id = default or (warehouses if len(warehouses) == 1 else False)
 
+    # --- Source / Destination Location dropdowns ------------------------------
+    def _bn_location_depends(self):
+        return ['service_node_id', 'pos_analytic_account_id', 'warehouse_id',
+                'medical_equipment_line_ids.product_id', 'medical_equipment_line_ids.quantity']
+
+    def _bn_location_branch(self):
+        return self._me_branch()
+
+    def _bn_location_needs(self):
+        return [(line.product_id, line.quantity) for line in self.medical_equipment_line_ids]
+
+    def _bn_allowed_sources(self):
+        # within the Ship From warehouse when one is chosen
+        if self.warehouse_id:
+            return self.env['stock.location'].sudo().search([
+                ('usage', '=', 'internal'), ('warehouse_id', '=', self.warehouse_id.id)],
+                order='complete_name').sudo(False)
+        return super()._bn_allowed_sources()
+
+    def _bn_default_source(self):
+        # the Ship From warehouse's; none chosen: empty, the serials decide the
+        # warehouse at Validate (as before)
+        if self.warehouse_id:
+            return self.warehouse_id._program_type('medical_equipment').default_location_src_id \
+                or self.warehouse_id.lot_stock_id
+        return self.env['stock.location']
+
     def _me_source_locations(self):
-        """Where the equipment can be taken from: the source of the Medical
-        Equipment operation type of the chosen warehouse, else of every
-        warehouse of the branch."""
+        """Where the equipment can be taken from: the request's Source Location;
+        none chosen, the source of the Medical Equipment operation type of the
+        Ship From warehouse, else of every warehouse of the branch."""
         self.ensure_one()
+        if self.source_location_id:
+            return self.source_location_id
         warehouses = self.warehouse_id or self._me_warehouses()
         return self.env['stock.location'].union(*[
             w._program_type('medical_equipment').default_location_src_id or w.lot_stock_id for w in warehouses])
@@ -107,6 +138,8 @@ class MedicalEquipmentWarehouse(models.Model):
         warehouse; none chosen, of the one warehouse holding all the serials
         (else the branch's warehouse holding the goods)."""
         self.ensure_one()
+        if self.source_location_id.sudo().warehouse_id:
+            return self.source_location_id.sudo().warehouse_id._program_type('medical_equipment')
         if self.warehouse_id:
             return self.warehouse_id._program_type('medical_equipment')
         lots = self.medical_equipment_line_ids.lot_ids

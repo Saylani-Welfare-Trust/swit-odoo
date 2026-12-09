@@ -10,6 +10,7 @@ from dateutil.relativedelta import relativedelta
 import json
 from odoo.addons.bn_profile_management.models.partner_tag_domain import tag_domain
 from urllib.parse import urlparse
+from odoo.addons.bn_master_setup import portal_http
 
 _logger = logging.getLogger(__name__)
 
@@ -98,6 +99,17 @@ order_type_selection = [
     ('one_time', 'One Time'),
     ('recurring', 'Recurring'),
 ]
+
+
+
+def _portal_odoo_id(application):
+    """The Odoo id a portal application points to (the portal may send it as text), or None"""
+    if not isinstance(application, dict):
+        return None
+    try:
+        return int(application.get('odooId'))
+    except (TypeError, ValueError):
+        return None
 
 class Welfare(models.Model):
     _name = 'welfare'
@@ -268,35 +280,33 @@ class Welfare(models.Model):
             'family_cnic_urls': 'family_cnic',
         }
 
+        urls_by_type = {}
         for url_field, doc_type in field_config.items():
             raw_urls = getattr(self, url_field, '') or ''
-            urls = [u.strip() for u in raw_urls.splitlines() if u.strip()]
+            urls_by_type[doc_type] = [u.strip() for u in raw_urls.splitlines() if u.strip()]
 
-            # Delete existing images for this document type
-            existing_images = self.document_image_ids.filtered(lambda img: img.document_type == doc_type)
+        # every picture downloaded at once, in parallel
+        downloads = portal_http.download_all(url for urls in urls_by_type.values() for url in urls)
+
+        Image = self.env['welfare.document.image']
+        for doc_type, urls in urls_by_type.items():
+            failed = [url for url in urls if isinstance(downloads.get(url), Exception)]
+            if failed:
+                # keep the pictures already saved for this document rather than lose them
+                for url in failed:
+                    _logger.error("Failed saving image from %s: %s", url, downloads[url])
+                continue
             # the portal sync replaces them (only Welfare Admins delete documents by hand)
-            existing_images.sudo().unlink()
-
-            for url in urls:
-                try:
-                    response = requests.get(url, timeout=15)
-                    response.raise_for_status()
-
-                    filename = urlparse(url).path.rsplit('/', 1)[-1] or f"{doc_type}.jpg"
-
-                    # Create using document_image_ids (the main field)
-                    self.env['welfare.document.image'].create({
-                        'welfare_id': self.id,
-                        'document_type': doc_type,
-                        'image_data': base64.b64encode(response.content).decode('utf-8'),
-                        'image_filename': filename,
-                        'source_url': url,
-                    })
-
-                    _logger.info("Saved image %s for welfare %s type %s", filename, self.id, doc_type)
-
-                except Exception as e:
-                    _logger.error("Failed saving image from %s: %s", url, str(e))
+            self.document_image_ids.filtered(lambda img: img.document_type == doc_type).sudo().unlink()
+            if urls:
+                Image.create([{
+                    'welfare_id': self.id,
+                    'document_type': doc_type,
+                    'image_data': base64.b64encode(downloads[url]).decode('utf-8'),
+                    'image_filename': urlparse(url).path.rsplit('/', 1)[-1] or f"{doc_type}.jpg",
+                    'source_url': url,
+                } for url in urls])
+                _logger.info("Saved %s %s image(s) for welfare %s", len(urls), doc_type, self.id)
     
     loan_request_amount = fields.Float(
         string='Loan Request Amount',
@@ -562,17 +572,20 @@ class Welfare(models.Model):
             except Exception as e:
                 _logger.error("Failed to prepare JSON payload: %s", e)
                 raise UserError(_("Failed to prepare request payload: %s") % e)
-        _logger.info(f"Making Sadqa Jaria API call to {url} with method {method} and data: {data}")
+        # the payload and answer are logged only at debug level: a search page holds 100
+        # applications (slow to format, and donee details do not belong in the log)
+        _logger.info("Sadqa Jaria API call %s", endpoint)
+        _logger.debug("Sadqa Jaria API call %s data: %s", url, data)
         try:
+            http = portal_http.session()
             if data is None :
-                response = requests.post(url, headers=headers, timeout=30)
+                response = http.post(url, headers=headers, timeout=30)
             else :
-                response = requests.post(url, headers=headers, json=data, timeout=30)
+                response = http.post(url, headers=headers, json=data, timeout=30)
 
-            
             response.raise_for_status()
             result = response.json()
-            _logger.info(f" URL: {url} Data: {data}  api response : {result}")
+            _logger.debug("Sadqa Jaria API %s answer: %s", url, result)
 
             
             if not result.get('json', {}):
@@ -752,9 +765,9 @@ class Welfare(models.Model):
         found = {}
         for _page, applications in self._iter_portal_application_pages():
             for app in applications:
-                if (isinstance(app, dict) and app.get('department') == "welfare"
-                        and app.get('odooId') in records_by_id):
-                    found.setdefault(app['odooId'], app)
+                odoo_id = _portal_odoo_id(app)
+                if odoo_id in records_by_id and app.get('department') == "welfare":
+                    found.setdefault(odoo_id, app)
             if len(found) == len(records_by_id):
                 break
 
@@ -781,7 +794,7 @@ class Welfare(models.Model):
                 continue
             # Match by CNIC (most reliable)
             # _logger.info(f"Checking application: {app} and id is system {self.id} portal {app.get('id')}" )
-            if app.get('odooId') == self.id and app.get('department') == "welfare":
+            if _portal_odoo_id(app) == self.id and app.get('department') == "welfare":
                 return app
         return None
     

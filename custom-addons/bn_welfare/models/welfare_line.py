@@ -94,15 +94,14 @@ class WelfareLine(models.Model):
 
     on_hand_qty = fields.Float(
         string='On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
-        help="On hand in the warehouse of the line's Branch / Site.")
+        help="On hand at the line's Source Location (else in its Branch / Site's warehouses).")
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 
-    @api.depends('product_id', 'node_id')
+    @api.depends('product_id', 'node_id', 'source_location_id')
     def _compute_on_hand_qty(self):
-        # in the warehouse of the line's Branch / Site
-        Warehouse = self.env['stock.warehouse']
+        # at the line's Source Location, else in its Branch / Site's warehouses
         for rec in self:
-            rec.on_hand_qty = Warehouse._on_hand_for_branch(rec.product_id, rec.node_id)
+            rec.on_hand_qty = rec._bn_on_hand(rec.product_id)
     
     company_id = fields.Many2one(
         'res.company',
@@ -479,15 +478,6 @@ class WelfareLine(models.Model):
         lines.write({'state': 'cancel'})
         return True
 
-    def _get_delivery_locations(self, branch=None, needs=()):
-        """The Welfare Delivery operation type of the line's branch warehouse that
-        holds ``needs`` [(product, qty)] (a branch may run several; else the
-        user's), with its source and customer locations."""
-        picking_type = self.env['stock.warehouse']._program_type_for_goods('welfare', needs, branch=branch)
-        location_src = picking_type.default_location_src_id or picking_type.warehouse_id.lot_stock_id
-        location_dest = picking_type.default_location_dest_id or self.env.ref('stock.stock_location_customers')
-        return picking_type, location_src, location_dest
-
     def action_delivered(self):
         for line in self:
             line._action_delivered_one()
@@ -502,9 +492,9 @@ class WelfareLine(models.Model):
                 StockMove = self.env['stock.move']
                 StockMoveLine = self.env['stock.move.line']
                 
-                picking_type, location_src, location_dest = self._get_delivery_locations(
-                    self.pos_analytic_account_id or self.analytic_account_id,
-                    needs=[(self.product_id, self.quantity)])
+                # the line's Source / Destination Location (default: the branch
+                # warehouse holding the goods); its warehouse gives the operation type
+                picking_type, location_src, location_dest = self._bn_route()
 
                 picking_vals = {
                     'partner_id': self.welfare_id.donee_id.id,
