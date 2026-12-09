@@ -194,6 +194,25 @@ class TestLivestockNodes(LivestockCase):
         self.assertEqual(self.env['stock.quant']._get_available_quantity(self.product, self.lahore_cutting), 0,
                          "Lahore is untouched")
 
+    def test_order_transfer_defaults_to_head_office(self):
+        Location = self.env['stock.location']
+        sdc = Location.create({'name': 'SDC', 'usage': 'view'})
+        karachi = Location.create({'name': 'Karachi', 'usage': 'view', 'location_id': sdc.id})
+        head_office = Location.create({
+            'name': 'Head Office',
+            'usage': 'internal',
+            'location_id': karachi.id,
+        })
+        record = self.env['livestock.slaugther'].create({
+            'product_id': self.product.id,
+            'quantity': 1,
+            'source_location_id': self.wh_karachi.lot_stock_id.id,
+        })
+        wizard = self.env['livestock.slaugther.wizard'].create({
+            'livestock_slaughter_id': record.id,
+        })
+        self.assertEqual(wizard.dest_location_id, head_office)
+
     def test_order_transfer_then_bulk_transfer(self):
         record = self.env['livestock.slaugther'].create({
             'product_id': self.product.id, 'quantity': 1,
