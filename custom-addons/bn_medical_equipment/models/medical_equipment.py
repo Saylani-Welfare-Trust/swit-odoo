@@ -672,10 +672,11 @@ class MedicalEquipment(models.Model):
         """
         Handle approval based on case type.
         - 0%: Two approvals (CEO → CFO) with remarks required, then → Security Received
-        - 100%: Single CEO approval → Approved (no remarks)
+        - 100%: Two approvals (CEO → CFO), then → Approved
         - 50%: Two approvals (CEO → CFO) with remarks required for both
         - Below 50%: Same as 50% but also requires welfare portal & acknowledgment
         - Reference: Two approvals (CEO → CFO) with no remarks
+        - All case types require two approvals.
         """
         self.ensure_one()
 
@@ -699,8 +700,8 @@ class MedicalEquipment(models.Model):
         # Check if this is a 0% deposit case (medical equipment reference)
         is_zero_percent = self.medical_equipment_reference_id and self.actual_deposit_percentage == 0.0
         
-        # Helper to check if case requires two approvals
-        requires_two_approvals = case_type in ['50_percent', 'below_50_percent', 'reference'] or is_zero_percent
+        # Every medical equipment case requires CEO and CFO approval.
+        requires_two_approvals = True
         requires_remarks_ceo = case_type in ['50_percent', 'below_50_percent']
         requires_remarks_cfo = case_type in ['50_percent', 'below_50_percent']
         
@@ -719,9 +720,7 @@ class MedicalEquipment(models.Model):
                 raise ValidationError('Approval(1) remarks are required for this case type.')
             if is_zero_percent and not self.remarks_approval1:
                 raise ValidationError('Approval(1) remarks are required for 0% deposit cases.')
-            # 100%: the CEO's is the only approval, the request now waits for its
-            # security deposit (taken at the POS from CFO Approval / Approved)
-            self.write({'state': 'ceo_approval' if requires_two_approvals else 'cfo_approval'})
+            self.write({'state': 'ceo_approval'})
             
         elif current_state == 'ceo_approval':
             # Second approval: from ceo_approval to cfo_approval or approved or sd_received
@@ -737,9 +736,6 @@ class MedicalEquipment(models.Model):
                     self.write({'state': 'sd_received'})
                 else:
                     self.write({'state': 'cfo_approval'})
-            else:
-                # a 100% case approved by the CEO before single approval existed
-                self.write({'state': 'cfo_approval'})
                 
         elif current_state == 'cfo_approval':
             # Final approval to approved (for non-zero cases)
