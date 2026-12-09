@@ -7,26 +7,30 @@
         <field name="inherit_id" ref="base.view_users_form"/>
         <field name="arch" type="xml">
             <xpath expr="//page[@name='access_rights']" position="after">
-                <page name="inventory" string="Inventory">
+                <page name="inventory" string="Branches / Sites">
                     <div class="text-muted mb-2">
                         The user sees and uses the warehouses, locations, operation types and program documents of
-                        their Branches / Sites (a province, city or zone gives everything under it), plus the documents
-                        they created; All Branches / Sites sees everything. Product categories limit the products.
+                        their Branches / Sites (a province, city or zone gives everything under it); All Branches / Sites
+                        sees everything. Product categories limit the products. The fields under "In scope" are
+                        worked out from the Branches / Sites and are what the record rules use.
                     </div>
-                    <group>
-                        <group name="node_access" string="Branches / Sites">
-                            <field name="all_nodes"/>
-                            <field name="all_nodes_by_role" invisible="not all_nodes"/>
-                            <field name="allowed_node_ids" widget="many2many_tags" invisible="all_nodes"
-                                   domain="[('plan_id.name', '=', 'Location')]"
-                                   options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
-                            <field name="allowed_product_category_ids" widget="many2many_tags" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
-                        </group>
-                        <group name="inventory_scope" string="In scope (what the rules use)">
-                            <field name="scope_warehouse_ids" widget="many2many_tags" readonly="1"/>
-                            <field name="scope_location_ids" widget="many2many_tags" readonly="1"/>
-                            <field name="scope_analytic_account_ids" widget="many2many_tags" readonly="1"/>
-                        </group>
+                    <!-- one section: the settings, then everything they give -->
+                    <group name="node_access" string="Branches / Sites">
+                        <field name="all_nodes"/>
+                        <field name="all_nodes_by_role" invisible="not all_nodes"/>
+                        <field name="allowed_node_ids" widget="many2many_tags" invisible="all_nodes"
+                               domain="[('plan_id.name', '=', 'Location')]"
+                               options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
+                        <field name="allowed_product_category_ids" widget="many2many_tags"
+                               options="{'no_create': True, 'no_edit': True, 'no_open': True}"/>
+                        <separator string="In scope" colspan="2" invisible="all_nodes"/>
+                        <div class="text-muted" colspan="2" invisible="not all_nodes">
+                            In scope: every province, city, zone, branch / site, warehouse, location and operation type.
+                        </div>
+                        <field name="node_scope_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
+                        <field name="scope_warehouse_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
+                        <field name="scope_location_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
+                        <field name="node_picking_type_ids" string="Operation Types in Scope" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
                     </group>
                 </page>
             </xpath>
