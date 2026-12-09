@@ -205,9 +205,12 @@ class TestLivestockNodes(LivestockCase):
         waiting = record._slaughter_source_location()
         self.assertEqual(waiting.warehouse_id, self.wh_karachi)
         # Order Transfer (Draft): the animal is brought to where it waits for slaughter
-        self.env['livestock.slaugther.wizard'].create({
+        report_action = self.env['livestock.slaugther.wizard'].create({
             'livestock_slaughter_id': record.id, 'dest_location_id': pen.id,
         }).with_user(self.manager).action_do_transfer()
+        self.assertEqual(report_action['type'], 'ir.actions.report')
+        self.assertEqual(report_action['report_name'],
+                         'bn_livestock_slaugther.report_livestock_order_transfer')
         self.assertEqual(record.order_transfer_picking_id.location_dest_id, waiting)
         self.assertEqual(record.transfer_location, pen, "the Destination Location becomes the transfer's location")
         self.assertEqual(self.env['stock.quant']._get_available_quantity(self.product, waiting), 1)
