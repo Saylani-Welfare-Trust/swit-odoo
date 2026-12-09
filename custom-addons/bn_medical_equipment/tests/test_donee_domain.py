@@ -76,10 +76,9 @@ class TestApproverReadsLines(TransactionCase):
 
 @tagged('post_install', '-at_install')
 class TestApprovals(TransactionCase):
-    """A 100% deposit case needs the CEO only; 50% (and below, referred) the CEO
-    and the CFO, before the security deposit is taken."""
+    """All medical equipment cases require CEO and CFO approval."""
 
-    def test_single_and_double_approval(self):
+    def test_all_cases_require_double_approval(self):
         ref = self.env.ref
         product = self.env['product.product'].create({
             'name': 'ME Chair', 'detailed_type': 'product', 'tracking': 'serial', 'is_medical_equipment': True})
@@ -100,7 +99,9 @@ class TestApprovals(TransactionCase):
         full = request(1000)
         self.assertEqual(full.case_type, '100_percent')
         full.with_user(ceo).action_approval()
-        self.assertEqual(full.state, 'cfo_approval', 'ready for the security deposit')
+        self.assertEqual(full.state, 'ceo_approval', '100% waits for CFO approval')
+        full.with_user(cfo).action_approval()
+        self.assertEqual(full.state, 'cfo_approval', '100% waits for final approval')
 
         half = request(500)
         self.assertEqual(half.case_type, '50_percent')
