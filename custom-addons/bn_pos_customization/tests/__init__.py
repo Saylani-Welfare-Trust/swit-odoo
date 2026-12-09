@@ -1,2 +1,3 @@
 from . import test_own_shop_payments
 from . import test_offline_donor
+from . import test_session_lock

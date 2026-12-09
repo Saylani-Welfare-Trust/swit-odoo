@@ -19,3 +19,17 @@ class PosSession(models.Model):
         vals = super()._loader_params_res_users()
         vals["search_params"]["fields"] += ["branch_code", "branch_name"]
         return vals
+
+    def _check_opened_by_current_user(self):
+        # another user (any Branch / Site) cannot enter a session someone else opened:
+        # their orders would land in it without that cashier closing it
+        self.config_id._check_session_not_opened_by_another_user()
+
+    def login(self):
+        # /pos/ui reaches the session without the dashboard's Open / Continue button
+        self._check_opened_by_current_user()
+        return super().login()
+
+    def load_pos_data(self):
+        self._check_opened_by_current_user()
+        return super().load_pos_data()
