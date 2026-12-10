@@ -39,7 +39,9 @@ class TestWelfareDeliveryLocation(TransactionCase):
         # only the store holds the ration (on its shelf): its Welfare Delivery source
         store_type = self.wh_store._program_type('welfare')
         self.assertEqual(line.source_location_id, store_type.default_location_src_id)
-        self.assertEqual(line.destination_location_id, store_type.default_location_dest_id
+        # no Destination asked: the delivery goes to the operation type's destination
+        self.assertFalse(line.destination_location_id)
+        self.assertEqual(line._bn_route()[2], store_type.default_location_dest_id
                          or self.env.ref('stock.stock_location_customers'))
         self.assertIn(self.shelf, line.allowed_source_location_ids)
         self.assertIn(self.wh_main.lot_stock_id, line.allowed_source_location_ids)

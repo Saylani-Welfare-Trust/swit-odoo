@@ -16,22 +16,23 @@ class MedicalEquipmentNode(models.Model):
 
     # The branch that serves the donee: its cashiers take the security
     # deposit and settle the request at their POS (their record rules show
-    # them only their Branch / Site's requests, online and offline). Chosen
-    # on the request, by default the creator's own branch, so a request made
-    # at Head Office (a user of several branches) is not left without one.
+    # them only their Branch / Site's requests, online and offline). Never
+    # typed in: the creator's own branch by default, then the branch of the
+    # Ship From warehouse chosen (one of the user's warehouses).
     service_node_id = fields.Many2one(
         'account.analytic.account', string='Served at (Branch / Site)', tracking=True, copy=False,
-        default=lambda self: self.env.user._default_node(),
-        domain="[('id', 'in', allowed_service_node_ids)]",
-        help="The branch whose POS takes the security deposit and settles this request.")
+        default=lambda self: self.env.user._default_node(), readonly=True,
+        help="The branch whose POS takes the security deposit and settles this request: "
+             "the Branch / Site of the Ship From warehouse.")
+    # no longer on the form; kept so that the form saved by an older version
+    # still validates while a database is upgraded
     allowed_service_node_ids = fields.Many2many(
         'account.analytic.account', compute='_compute_allowed_service_node_ids')
 
     @api.depends_context('uid')
     def _compute_allowed_service_node_ids(self):
-        nodes = self.env.user.node_scope_ids
         for request in self:
-            request.allowed_service_node_ids = nodes | request.service_node_id
+            request.allowed_service_node_ids = self.env.user.node_scope_ids | request.service_node_id
 
     @api.model
     def _node_sources(self):
@@ -64,23 +65,80 @@ class MedicalEquipmentWarehouse(models.Model):
         self.ensure_one()
         return self.service_node_id or self.pos_analytic_account_id or self.env.user._default_node()
 
+    def _me_user_warehouses(self):
+        """The warehouses of the user's Allowed Branches / Sites (all for a
+        national user), of the request's company."""
+        self.ensure_one()
+        user = self.env.user.sudo()
+        Warehouse = self.env['stock.warehouse'].sudo()
+        company = self.env.company
+        if (user._is_superuser() or user.all_nodes or user.has_group('base.group_system')
+                or user.has_group('bn_stock_location.stock_scope_unrestricted_group')):
+            warehouses = Warehouse.search([('company_id', '=', company.id)])
+        else:
+            warehouses = user.scope_warehouse_ids.filtered(lambda w: w.company_id == company)
+        return warehouses.sudo(False)
+
     def _me_warehouses(self):
-        """The warehouses the request can ship from, the Default Warehouse first."""
+        """The warehouses the request can ship from, the Default Warehouse first:
+        those of its branch the user may use; no branch yet, all of the user's."""
         self.ensure_one()
         Warehouse = self.env['stock.warehouse']
-        warehouses = Warehouse._branch_warehouses(self._me_branch())
-        if not warehouses:
+        mine = self._me_user_warehouses()
+        branch = self._me_branch()
+        if not branch:
+            return mine
+        warehouses = Warehouse._branch_warehouses(branch)
+        # never a warehouse of another user's branch (a POS request of their branch excepted)
+        allowed = warehouses.filtered(lambda w: w in mine) if mine else warehouses
+        if not allowed and not warehouses:
             try:
-                warehouses = Warehouse._warehouse_for()
+                allowed = Warehouse._warehouse_for()
             except UserError:  # no warehouse at all
-                warehouses = Warehouse
-        return warehouses
+                allowed = Warehouse
+        return allowed or warehouses
 
     @api.depends('service_node_id', 'pos_analytic_account_id')
     @api.depends_context('uid')
     def _compute_allowed_warehouse_ids(self):
         for request in self:
-            request.allowed_warehouse_ids = request._me_warehouses() | request.warehouse_id
+            # any warehouse of the user's Branches / Sites: choosing one of
+            # another of their branches makes that branch the Served at
+            mine = request._me_user_warehouses()
+            if request.pos_analytic_account_id:
+                # made at a POS: that branch serves it
+                mine = request._me_warehouses()
+            request.allowed_warehouse_ids = mine | request.warehouse_id
+
+    @api.onchange('warehouse_id')
+    def _onchange_warehouse_id_service_node(self):
+        node = self.warehouse_id.sudo().node_id
+        if node and not self.pos_analytic_account_id:
+            self.service_node_id = node
+
+    def _me_service_vals(self, vals):
+        """The Served at Branch / Site follows the Ship From warehouse chosen."""
+        if vals.get('warehouse_id') and not vals.get('pos_analytic_account_id'):
+            node = self.env['stock.warehouse'].sudo().browse(vals['warehouse_id']).node_id
+            if node:
+                vals = dict(vals, service_node_id=node.id)
+        return vals
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        return super().create([self._me_service_vals(vals) for vals in vals_list])
+
+    def write(self, vals):
+        if vals.get('warehouse_id') and not vals.get('service_node_id'):
+            node = self.env['stock.warehouse'].sudo().browse(vals['warehouse_id']).node_id
+            pos_made = self.filtered('pos_analytic_account_id')
+            if node and pos_made:
+                super(MedicalEquipmentWarehouse, pos_made).write(vals)
+                return super(MedicalEquipmentWarehouse, self - pos_made).write(
+                    dict(vals, service_node_id=node.id)) if self - pos_made else True
+            if node:
+                vals = dict(vals, service_node_id=node.id)
+        return super().write(vals)
 
     @api.depends('service_node_id', 'pos_analytic_account_id')
     def _compute_warehouse_id(self):

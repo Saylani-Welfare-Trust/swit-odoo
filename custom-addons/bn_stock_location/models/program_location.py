@@ -18,8 +18,10 @@ class ProgramLocationMixin(models.AbstractModel):
     _description = 'Program delivery locations'
 
     _bn_location_program = None
-    # False: the destination is fixed by the process (e.g. DHS Gate Out)
-    _bn_location_destination = True
+    # True: the user chooses the Destination Location. False (programs that
+    # deliver to a donee): never asked, the delivery goes to the destination of
+    # its operation type, else Partners/Customers
+    _bn_location_destination = False
 
     source_location_id = fields.Many2one(
         'stock.location', string='Source Location',
@@ -57,9 +59,21 @@ class ProgramLocationMixin(models.AbstractModel):
         return []
 
     # --- computes --------------------------------------------------------------
+    def _bn_user_locations(self, locations):
+        """``locations`` the document's user may use: those of their warehouses
+        (their Allowed Branches / Sites); all for a national or unrestricted user."""
+        self.ensure_one()
+        user = self._bn_location_user().sudo()
+        if (user._is_superuser() or user.all_nodes or user.has_group('base.group_system')
+                or user.has_group('bn_stock_location.stock_scope_unrestricted_group')):
+            return locations
+        warehouses = user.scope_warehouse_ids
+        return locations.filtered(lambda location: location.sudo().warehouse_id in warehouses)
+
     def _bn_allowed_sources(self):
         self.ensure_one()
-        return self.env['stock.warehouse']._stock_locations(self._bn_location_branch(), self._bn_location_user())
+        return self._bn_user_locations(
+            self.env['stock.warehouse']._stock_locations(self._bn_location_branch(), self._bn_location_user()))
 
     def _bn_allowed_destinations(self):
         self.ensure_one()

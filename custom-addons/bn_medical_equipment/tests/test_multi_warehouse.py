@@ -76,7 +76,8 @@ class TestMedicalEquipmentMultiWarehouse(TransactionCase):
         self.branch.default_warehouse_id = self.wh_main
         request = self._request()
         self.assertEqual(request.warehouse_id, self.wh_main, 'the branch default warehouse is proposed')
-        self.assertEqual(set(request.allowed_warehouse_ids.ids), {self.wh_main.id, self.wh_store.id})
+        # an administrator may ship from any warehouse of the company
+        self.assertTrue((self.wh_main | self.wh_store) <= request.allowed_warehouse_ids)
         line = request.medical_equipment_line_ids
         self.assertEqual(line.allowed_lot_ids, self.lot_main)
         self.assertEqual(line.on_hand_qty, 1)
@@ -170,7 +171,9 @@ class TestMedicalEquipmentMultiWarehouse(TransactionCase):
         request.write({'state': 'sd_received'})
         request.action_validate()
         self.assertEqual(request.picking_id.location_id, shelf)
-        self.assertEqual(request.picking_id.location_dest_id, request.destination_location_id)
+        self.assertFalse(request.destination_location_id, 'no Destination asked')
+        self.assertEqual(request.picking_id.location_dest_id,
+                         self.wh_store._program_type('medical_equipment').default_location_dest_id)
         self.assertEqual(request.picking_id.state, 'done')
 
     def test_no_ship_from_no_default_source(self):
@@ -183,21 +186,52 @@ class TestMedicalEquipmentMultiWarehouse(TransactionCase):
         # before: "has several warehouses" error from every On Hand column
         self.assertEqual(self.env['stock.warehouse']._on_hand_for_branch(self.product, self.branch), 3)
 
-    def test_destination_choices_not_other_branches_nor_donation_boxes(self):
-        """Destinations: shared customer locations and the branch's own; never another
-        branch's customer location, nor a Donation Box location."""
-        Location = self.env['stock.location']
+    def test_no_destination_asked(self):
+        """A delivery to the donee: no Destination Location is asked, the delivery
+        goes to the destination of the Medical Equipment operation type."""
+        request = self._request(warehouse_id=self.wh_main.id)
+        self.assertFalse(request.destination_location_id)
+        self.assertFalse(request.allowed_destination_location_ids)
+        picking_type, _source, destination = request._bn_route()
+        self.assertEqual(destination, picking_type.default_location_dest_id)
+
+    def _branch_user(self, login, nodes):
+        ref = self.env.ref
+        return self.env['res.users'].with_context(no_reset_password=True).create({
+            'name': login, 'login': login, 'allowed_node_ids': [(6, 0, nodes.ids)],
+            'groups_id': [(6, 0, [ref('base.group_user').id, ref('stock.group_stock_user').id,
+                                  ref('bn_medical_equipment.medical_equipment_user_group').id])]})
+
+    def test_served_at_follows_ship_from(self):
+        """Served at (Branch / Site) is never typed in: it is the branch of the Ship
+        From warehouse chosen."""
         plan = self.branch.plan_id
-        other_branch = self.env['account.analytic.account'].create({'name': 'MW Other', 'plan_id': plan.id})
-        other_wh = self.env['stock.warehouse'].create({'name': 'MW Other WH', 'code': 'MWO', 'node_id': other_branch.id})
-        own = Location.create({'name': 'MW Own Customer', 'usage': 'customer', 'location_id': self.wh_main.view_location_id.id})
-        other = Location.create({'name': 'MW Other Customer', 'usage': 'customer', 'location_id': other_wh.view_location_id.id})
-        box = Location.create({'name': 'MW Box', 'usage': 'customer', 'location_id': self.wh_main.view_location_id.id,
-                               'is_donation_box_location': True})
-        customers = self.env.ref('stock.stock_location_customers')
-        request = self._request()
-        allowed = request.allowed_destination_location_ids
-        self.assertIn(customers, allowed)
-        self.assertIn(own, allowed)
-        self.assertNotIn(other, allowed, "another branch's customer location")
-        self.assertNotIn(box, allowed, 'a Donation Box location')
+        other_branch = self.env['account.analytic.account'].create({'name': 'MW Second', 'plan_id': plan.id})
+        other_wh = self.env['stock.warehouse'].create({'name': 'MW Second WH', 'code': 'MWT', 'node_id': other_branch.id})
+        self.assertTrue(self.env['medical.equipment']._fields['service_node_id'].readonly)
+        request = self._request(warehouse_id=other_wh.id)
+        self.assertEqual(request.service_node_id, other_branch, 'from the warehouse, not the given branch')
+        self.assertEqual(request.node_id, other_branch)
+        request.warehouse_id = self.wh_store
+        self.assertEqual(request.service_node_id, self.branch)
+
+    def test_warehouses_and_sources_of_the_users_branches_only(self):
+        """A branch user is offered only the warehouses and stock locations of their
+        Allowed Branches / Sites, never another branch's."""
+        plan = self.branch.plan_id
+        other_branch = self.env['account.analytic.account'].create({'name': 'MW Far Branch', 'plan_id': plan.id})
+        other_wh = self.env['stock.warehouse'].create({'name': 'MW Far WH', 'code': 'MWX', 'node_id': other_branch.id})
+        user = self._branch_user('mw_branch_user', self.branch)
+        request = self._request(warehouse_id=self.wh_main.id).with_user(user)
+        self.assertEqual(set(request.allowed_warehouse_ids.ids), {self.wh_main.id, self.wh_store.id})
+        self.assertNotIn(other_wh, request.allowed_warehouse_ids)
+        # no Ship From: the sources of the user's warehouses only
+        request.sudo().warehouse_id = False
+        request.invalidate_recordset(['allowed_source_location_ids'])
+        sources = request.allowed_source_location_ids
+        self.assertIn(self.wh_store.lot_stock_id, sources)
+        self.assertNotIn(other_wh.lot_stock_id, sources)
+        # a user of both branches may ship from the other one: it becomes the Served at
+        both = self._branch_user('mw_both_user', self.branch | other_branch)
+        request = request.with_user(both)
+        self.assertIn(other_wh, request.allowed_warehouse_ids)
