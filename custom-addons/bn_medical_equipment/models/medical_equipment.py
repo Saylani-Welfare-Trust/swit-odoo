@@ -445,9 +445,11 @@ class MedicalEquipment(models.Model):
             raise_if_not_found=False,
         )
         if medical_tag:
-            for partner in self.mapped('donee_id'):
+            # sudo, as Profile Management adds tags: a Medical Equipment user may have
+            # no right to edit contacts, and adding a tag is allowed on a Registered profile
+            for partner in self.mapped('donee_id').sudo():
                 if partner.exists() and medical_tag not in partner.category_id:
-                    partner.write({'category_id': [(4, medical_tag.id)]})
+                    partner._profile_write({'category_id': [(4, medical_tag.id)]})
 
 
             

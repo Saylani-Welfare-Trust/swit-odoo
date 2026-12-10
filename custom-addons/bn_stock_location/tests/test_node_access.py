@@ -133,6 +133,9 @@ class TestNodeAccess(NodeFixture):
             'bn_pos_customization.pos_session_rule', 'bn_pos_customization.pos_shop_rule',
             'bn_medical_prescription.medical_prescription_doctor_rule',
             'bn_medical_prescription.medical_prescription_line_doctor_rule',
+            # a doctor reads the prescriptions they referred to another doctor
+            'bn_medical_prescription.medical_prescription_doctor_read_rule',
+            'bn_medical_prescription.medical_prescription_line_doctor_read_rule',
             'bn_closing_session.pos_session_slip_own_session_rule',
             'bn_donation_box.donation_box_registration_own_city_rule',
         }

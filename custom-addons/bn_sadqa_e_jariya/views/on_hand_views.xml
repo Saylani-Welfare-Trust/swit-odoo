@@ -10,17 +10,13 @@
                 <field name="stock_uom_id" optional="show"/>
                 <field name="on_hand_qty" optional="show"/>
                 <field name="allowed_source_location_ids" column_invisible="1"/>
-                <field name="allowed_destination_location_ids" column_invisible="1"/>
                 <field name="source_location_id" optional="show" invisible="is_bank_category" readonly="state != 'draft'" options="{'no_create': True, 'no_open': True}"/>
-                <field name="destination_location_id" optional="show" invisible="is_bank_category" readonly="state != 'draft'" options="{'no_create': True, 'no_open': True}"/>
             </xpath>
             <xpath expr="//field[@name='recurring_line_ids']/tree/field[@name='quantity']" position="after">
                 <field name="stock_uom_id" optional="show"/>
                 <field name="on_hand_qty" optional="show"/>
                 <field name="allowed_source_location_ids" column_invisible="1"/>
-                <field name="allowed_destination_location_ids" column_invisible="1"/>
                 <field name="source_location_id" optional="show" readonly="state != 'draft'" options="{'no_create': True, 'no_open': True}"/>
-                <field name="destination_location_id" optional="show" readonly="state != 'draft'" options="{'no_create': True, 'no_open': True}"/>
             </xpath>
         </field>
     </record>

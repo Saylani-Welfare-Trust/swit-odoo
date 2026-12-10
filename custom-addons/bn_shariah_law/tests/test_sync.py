@@ -108,3 +108,29 @@ class TestShariahSync(TransactionCase):
         self.assertEqual(action['tag'], 'display_notification')
         self.assertIn('records synced', action['params']['message'])
         self.assertEqual(self._today(self.child).transfer_amount, 9.0)
+
+    def test_welfare_one_time_and_recurring_lines(self):
+        """Welfare sync: one-time and recurring lines (two models) each counted on
+        their product's account, disbursed and collected alike; others not."""
+        if 'welfare' not in self.env:
+            self.skipTest('bn_welfare not installed')
+        self.config.enable_welfare_sync = True
+        product = self.env['product.product'].create({'name': 'SY Ration', 'analytic_account_id': self.child.id})
+        product.product_tmpl_id.is_welfare = True
+        donee = self.env['res.partner'].create({'name': 'SY Donee'})
+        welfare = self.env['welfare'].create({'donee_id': donee.id, 'order_type': 'recurring'})
+        common = {'welfare_id': welfare.id, 'product_id': product.id}
+        lines = [
+            (self.env['welfare.line'], dict(common, quantity=1, amount=100), 'disbursed'),
+            (self.env['welfare.line'], dict(common, quantity=1, amount=40), 'collected'),
+            (self.env['welfare.line'], dict(common, quantity=1, amount=7), 'draft'),
+            (self.env['welfare.recurring.line'], dict(common, amount=30), 'disbursed'),
+            (self.env['welfare.recurring.line'], dict(common, amount=20), 'collected'),
+        ]
+        for Line, vals, state in lines:
+            # the amount follows the product's price on create: set it afterwards
+            Line.create(vals).write({'amount': vals['amount'], 'state': state})
+        welfare.write({'state': 'disbursed'})
+        self.assertEqual(self.Law._sync_welfare(), {'records_synced': 1})
+        self.assertEqual(self._today(self.child).welfare_amount, -190.0)
+        self.assertTrue(welfare.is_sync_shariah_law)

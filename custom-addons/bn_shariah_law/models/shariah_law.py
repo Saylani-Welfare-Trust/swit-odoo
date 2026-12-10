@@ -381,18 +381,25 @@ class ShariahLaw(models.Model):
 
     @api.model
     def _sync_welfare(self):
-        """Welfare (NEGATIVE): disbursed one-time lines and disbursed / collected
-        recurring lines, each on its own product's analytic account (the first
-        line's when its product has none). A welfare with recurring lines only
-        is counted too."""
+        """Welfare (NEGATIVE): disbursed / collected one-time and recurring lines,
+        each on its own product's analytic account (the first line's when its
+        product has none). A welfare with recurring lines only is counted too."""
+        paid = ('disbursed', 'collected')  # collected: cash handed to the inquiry officer
+
         def collect(welfares):
             for welfare in welfares:
-                fallback = welfare.welfare_line_ids.product_id.analytic_account_id[:1]
-                lines = welfare.welfare_line_ids.filtered(lambda line: line.state == 'disbursed') \
-                    + welfare.welfare_recurring_line_ids.filtered(lambda line: line.state in ('disbursed', 'collected'))
-                for line in lines:
-                    analytic = line.product_id.analytic_account_id or fallback
-                    yield analytic.id, 'welfare', -(line.total_amount or line.amount or 0.0)
+                one_time = welfare.welfare_line_ids
+                recurring = welfare.welfare_recurring_line_ids
+                fallback = (one_time.product_id.analytic_account_id
+                            or recurring.product_id.analytic_account_id)[:1]
+                # two models: never added together into one recordset
+                amounts = [(line.product_id, line.total_amount)
+                           for line in one_time.filtered(lambda line: line.state in paid)]
+                amounts += [(line.product_id, line.amount)
+                            for line in recurring.filtered(lambda line: line.state in paid)]
+                for product, amount in amounts:
+                    analytic = product.analytic_account_id or fallback
+                    yield analytic.id, 'welfare', -(amount or 0.0)
         return self._run_sync('_sync_welfare', [('state', '=', 'disbursed')], collect)
 
     @api.model
