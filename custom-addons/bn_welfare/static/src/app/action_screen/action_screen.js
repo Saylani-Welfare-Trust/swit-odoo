@@ -3,6 +3,7 @@
 import { ActionScreen } from "@bn_pos_custom_action/app/action_screen/action_screen";
 import { ReceivingPopup } from "@bn_pos_custom_action/app/receiving_popup/receiving_popup";
 import { SelectionPopup } from "@point_of_sale/app/utils/input_popups/selection_popup";
+import { getConfiguredProduct } from "@bn_pos_custom_action/app/utils/configured_product";
 import { patch } from "@web/core/utils/patch";
 import { _t } from "@web/core/l10n/translation";
 
@@ -101,142 +102,24 @@ patch(ActionScreen.prototype, {
         }
     },
 
-    async processOneTimeReturn(welfareNumber) {
-        try {
-            const order = this.pos.get_order();
-            const hasLoadedReturn = (
-                order.extra_data &&
-                order.extra_data.welfare_return &&
-                order.extra_data.welfare_return.status === 'pending'
-            ) || order.get_orderlines().some((line) => {
-                const extras = line.get_extras ? line.get_extras() : {};
-                return extras.is_welfare_return === true && extras.welfare_number === welfareNumber;
-            });
-
-            if (hasLoadedReturn) {
-                this.env.services.notification.add(
-                    `A welfare return is already loaded on this order.`,
-                    { type: 'warning' }
-                );
-                return;
-            }
-
-            // Search for eligible one-time welfare lines
-            const lines = await this.env.services.orm.call(
-                'welfare.line',
-                'search_read',
-                [[
-                    '|',
-                    ['welfare_id.name', '=', welfareNumber],
-                    ['welfare_id.old_system_id', '=', welfareNumber],
-                    ['payment_type', '=', 'assigned_officer'],
-                    ['state', '=', 'pending'],
-                    ['welfare_id.order_type', '=', 'one_time']
-                ]],
-                { fields: ['id', 'product_id', 'total_amount', 'quantity', 'welfare_id'] }
-            );
-            if (lines.length === 0) {
-                await this.popup.add(SelectionPopup, {
-                    title: _t("No Eligible Lines"),
-                    list: [{ id: "ok", label: _t(`No pending Marfat lines found for ${welfareNumber}`), item: "ok" }],
-                });
-                return;
-            }
-            // ========== ADD DONOR/CUSTOMER TO ORDER ==========
-            // Get the welfare record to fetch donee
-            const welfareRecord = await this.env.services.orm.searchRead(
-                'welfare',
-                ['|', ['name', '=', welfareNumber], ['old_system_id', '=', welfareNumber]],
-                ['donee_id'],
-                { limit: 1 }
-            );
-            
-            if (welfareRecord && welfareRecord.length > 0 && welfareRecord[0].donee_id) {
-                const donorId = welfareRecord[0].donee_id[0];
-                const donorName = welfareRecord[0].donee_id[1];
-                
-                // Get partner from POS DB or load it
-                let partner = this.pos.db.get_partner_by_id(donorId);
-                
-                if (!partner) {
-                    // Load partner from server if not in POS
-                    const partnerData = await this.env.services.orm.searchRead(
-                        'res.partner',
-                        [['id', '=', donorId]],
-                        ['id', 'name', 'phone', 'email'],
-                        { limit: 1 }
-                    );
-                    
-                    if (partnerData && partnerData.length > 0) {
-                        this.pos.db.add_partners(partnerData);
-                        partner = this.pos.db.get_partner_by_id(donorId);
-                    }
-                }
-                
-                if (partner) {
-                    // Set the customer on the order
-                    this.pos.get_order().set_partner(partner);
-                    this.env.services.notification.add(
-                        `Customer set to: ${partner.name}`,
-                        { type: 'info' }
-                    );
-                }
-            }
-
-            if (!order.extra_data) {
-                order.extra_data = {};
-            }
-            order.extra_data.welfare_return = {
-                record_number: welfareNumber,
-                return_type: 'one_time',
-                status: 'pending',
-                line_model: 'welfare.line',
-                line_ids: lines.map((line) => ({
-                    id: line.id,
-                    amount: line.total_amount || 0,
-                })),
-            };
-
-            // Add return lines to order
-            for (const line of lines) {
-                const product = this.pos.db.get_product_by_id(line.product_id[0]);
-                if (product) {
-                    order.add_product(product, {
-                        quantity: line.quantity,
-                        price: line.total_amount / line.quantity,
-                        extras: {
-                            is_welfare_return: true,
-                            welfare_number: welfareNumber,
-                            welfare_line_id: line.id,
-                            return_type: 'one_time'
-                        }
-                    });
-                }
-            }
-
-            const totalAmount = lines.reduce((sum, l) => sum + l.total_amount, 0);
-            
-            await this.popup.add(SelectionPopup, {
-                title: _t("One Time Return Lines Added"),
-                list: [
-                    { 
-                        id: "ok", 
-                        label: _t(`Added ${lines.length} line(s). Total Return Amount: ${totalAmount}`), 
-                        item: "ok" 
-                    }
-                ],
-            });
-
-        } catch (error) {
-            console.error("One Time Return Error:", error);
-            await this.popup.add(SelectionPopup, {
-                title: _t("Error"),
-                list: [{ id: "ok", label: _t(`Error: ${error.message}`), item: "ok" }],
-            });
-        }
+    processOneTimeReturn(welfareNumber) {
+        return this.processWelfareReturn(welfareNumber, 'one_time');
     },
 
-    async processRecurringReturn(welfareNumber) {
+    processRecurringReturn(welfareNumber) {
+        return this.processWelfareReturn(welfareNumber, 'recurring');
+    },
+
+    /**
+     * The pending Marfat lines of the request, taken back on the order. The
+     * request comes from the server, or offline from the copy kept on this
+     * POS; the server records the return when it receives the order.
+     */
+    async processWelfareReturn(welfareNumber, returnType) {
+        const recurring = returnType === 'recurring';
+        const message = async (title, label) => {
+            await this.popup.add(SelectionPopup, { title, list: [{ id: "ok", label, item: "ok" }] });
+        };
         try {
             const order = this.pos.get_order();
             const hasLoadedReturn = (
@@ -247,125 +130,77 @@ patch(ActionScreen.prototype, {
                 const extras = line.get_extras ? line.get_extras() : {};
                 return extras.is_welfare_return === true && extras.welfare_number === welfareNumber;
             });
-
             if (hasLoadedReturn) {
-                this.env.services.notification.add(
-                    `A welfare return is already loaded on this order.`,
-                    { type: 'warning' }
-                );
+                this.env.services.notification.add(`A welfare return is already loaded on this order.`, { type: 'warning' });
                 return;
             }
 
-            // Search for eligible recurring welfare lines
-            const lines = await this.env.services.orm.call(
-                'welfare.recurring.line',
-                'search_read',
-                [[
-                    '|',
-                    ['welfare_id.name', '=', welfareNumber],
-                    ['welfare_id.old_system_id', '=', welfareNumber],
-                    ['payment_type', '=', 'assigned_officer'],
-                    ['state', '=', 'pending'],
-                    ['welfare_id.order_type', '=', 'recurring']
-                ]],
-                { fields: ['id', 'product_id', 'amount', 'quantity', 'welfare_id'] }
-            );
-
-            if (lines.length === 0) {
-                await this.popup.add(SelectionPopup, {
-                    title: _t("No Eligible Lines"),
-                    list: [{ id: "ok", label: _t(`No Pending recurring Marfat lines found for ${welfareNumber}`), item: "ok" }],
-                });
+            const { request, offline } = await this.pos.bnWfFindRequest(welfareNumber);
+            const lines = request && request.order_type === returnType
+                ? (recurring ? request.recurring_lines : request.lines).filter(
+                    (l) => l.state === 'pending' && l.payment_type === 'assigned_officer')
+                : [];
+            if (!lines.length) {
+                await message(_t("No Eligible Lines"), offline && !request
+                    ? _t(`${welfareNumber} is not on this POS (offline): it can be returned once the connection is back.`)
+                    : _t(`No pending ${recurring ? 'recurring ' : ''}Marfat lines found for ${welfareNumber}`));
                 return;
             }
 
-            // ========== ADD DONOR/CUSTOMER TO ORDER ==========
-            const welfareRecord = await this.env.services.orm.searchRead(
-                'welfare',
-                ['|', ['name', '=', welfareNumber], ['old_system_id', '=', welfareNumber]],
-                ['donee_id'],
-                { limit: 1 }
-            );
+            // each line's own product when it is loaded on this POS, else the
+            // configured Welfare product named after it
+            const fallback = lines.some((l) => !this.pos.db.get_product_by_id(l.product_id))
+                ? await getConfiguredProduct(this, this.pos.company.welfare_product)
+                : null;
+            if (lines.some((l) => !this.pos.db.get_product_by_id(l.product_id)) && !fallback) {
+                return;
+            }
 
-            if (welfareRecord && welfareRecord.length > 0 && welfareRecord[0].donee_id) {
-                const donorId = welfareRecord[0].donee_id[0];
-
-                let partner = this.pos.db.get_partner_by_id(donorId);
-
-                if (!partner) {
-                    const welfareRecord = await this.env.services.orm.searchRead(
-                        'welfare',
-                        ['|', ['name', '=', welfareNumber], ['old_system_id', '=', welfareNumber]],
-                        ['donee_id'],
-                        { limit: 1 }
-                    );
-
-                    if (partnerData && partnerData.length > 0) {
-                        this.pos.db.add_partners(partnerData);
-                        partner = this.pos.db.get_partner_by_id(donorId);
-                    }
-                }
-
-                if (partner) {
-                    this.pos.get_order().set_partner(partner);
-                    this.env.services.notification.add(
-                        `Customer set to: ${partner.name}`,
-                        { type: 'info' }
-                    );
-                }
+            const partner = request.donee_id && this.pos.db.get_partner_by_id(request.donee_id);
+            if (partner) {
+                order.set_partner(partner);
+                this.env.services.notification.add(`Customer set to: ${partner.name}`, { type: 'info' });
             }
 
             if (!order.extra_data) {
                 order.extra_data = {};
             }
             order.extra_data.welfare_return = {
-                record_number: welfareNumber,
-                return_type: 'recurring',
+                record_number: request.name,
+                return_type: returnType,
                 status: 'pending',
-                line_model: 'welfare.recurring.line',
-                line_ids: lines.map((line) => ({
-                    id: line.id,
-                    amount: line.amount || 0,
-                })),
+                line_model: recurring ? 'welfare.recurring.line' : 'welfare.line',
+                line_ids: lines.map((line) => ({ id: line.id, amount: line.amount || 0 })),
             };
 
-            // Add recurring return lines to order
             for (const line of lines) {
-                const product = this.pos.db.get_product_by_id(line.product_id[0]);
-                if (product) {
-                    order.add_product(product, {
-                        quantity: line.quantity,
-                        price: line.amount / line.quantity,
-                        extras: {
-                            is_welfare_return: true,
-                            welfare_number: welfareNumber,
-                            welfare_line_id: line.id,
-                            return_type: 'recurring',
-                            is_recurring_return: true
-                        }
-                    });
+                const own = this.pos.db.get_product_by_id(line.product_id);
+                const product = own || fallback;
+                const quantity = line.quantity || 1;
+                await order.add_product(product, {
+                    quantity,
+                    price: (line.amount || 0) / quantity,
+                    merge: false,
+                    extras: {
+                        is_welfare_return: true,
+                        welfare_number: request.name,
+                        welfare_line_id: line.id,
+                        return_type: returnType,
+                        ...(recurring ? { is_recurring_return: true } : {}),
+                    },
+                });
+                if (!own) {
+                    order.get_selected_orderline().full_product_name = `${fallback.display_name} - ${line.product_name}`;
                 }
             }
 
-            const totalAmount = lines.reduce((sum, l) => sum + l.amount, 0);
-            
-            await this.popup.add(SelectionPopup, {
-                title: _t("Recurring Return Lines Added"),
-                list: [
-                    { 
-                        id: "ok", 
-                        label: _t(`Added ${lines.length} recurring line(s). Total Return Amount: ${totalAmount}`), 
-                        item: "ok" 
-                    }
-                ],
-            });
-
+            const totalAmount = lines.reduce((sum, l) => sum + (l.amount || 0), 0);
+            await message(
+                recurring ? _t("Recurring Return Lines Added") : _t("One Time Return Lines Added"),
+                _t(`Added ${lines.length} ${recurring ? 'recurring ' : ''}line(s). Total Return Amount: ${totalAmount}`));
         } catch (error) {
-            console.error("Recurring Return Error:", error);
-            await this.popup.add(SelectionPopup, {
-                title: _t("Error"),
-                list: [{ id: "ok", label: _t(`Error: ${error.message}`), item: "ok" }],
-            });
+            console.error("Welfare Return Error:", error);
+            await message(_t("Error"), _t(`Error: ${error.message}`));
         }
     },
 });

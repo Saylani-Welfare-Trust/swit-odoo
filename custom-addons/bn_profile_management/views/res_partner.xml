@@ -99,7 +99,7 @@
 
             <xpath expr="//field[@name='mobile']" position="replace">
                 <div style="display: flex;">
-                    <field options="{'no_create': True, 'no_edit': True, 'no_open': True}" style="width: 30% !important;" name="country_code_id" nolabel="1" /> 
+                    <field options="{'no_create': True, 'no_edit': True, 'no_open': True}" style="width: 30% !important;" name="country_code_id" context="{'bn_phone_code': True}" nolabel="1" /> 
                     <field style="width: 70% !important;" name="mobile" nolabel="1" />
                 </div>
             </xpath>

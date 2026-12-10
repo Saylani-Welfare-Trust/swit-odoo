@@ -32,9 +32,5 @@
         <field name="name">Sadqa e Jariya All Lines</field>
         <field name="category_id" ref="base.module_category_hidden"/>
     </record>
-    <record id="group_sadqa_jariya_pos_action" model="res.groups">
-        <field name="name">Sadqa e Jariya / POS Action</field>
-        <field name="category_id" ref="base.module_category_hidden"/>
-    </record>
 
 </odoo>

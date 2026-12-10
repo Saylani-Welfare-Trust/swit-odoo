@@ -7,7 +7,8 @@ import { patch } from "@web/core/utils/patch";
 
 // Medical equipment security deposits, payments and refunds at the POS.
 // The request and its security deposit are updated on the server once the
-// order is saved (pos.order._apply_medical_equipment_payment).
+// order is saved (pos.order._apply_medical_equipment_payment): online at once,
+// offline once the order is sent.
 patch(PaymentScreen.prototype, {
     async validateOrder(isForceValidate) {
         const currentOrder = this.currentOrder;
@@ -31,6 +32,11 @@ patch(PaymentScreen.prototype, {
             }
         }
 
-        return super.validateOrder(...arguments);
+        const result = await super.validateOrder(...arguments);
+        if (medicalData && currentOrder.finalized) {
+            // the copy kept on this POS, so the request is not paid twice from here
+            this.pos.bnMePaidHere(medicalData, Boolean(currentOrder.cheque_number));
+        }
+        return result;
     },
 });

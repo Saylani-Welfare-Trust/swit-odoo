@@ -11,6 +11,7 @@ from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 
 from .sadqa_jariya import FORM_KINDS
+from odoo.addons.bn_master_setup import portal_http
 
 # a completed inquiry is reopened before the Final Approval
 REOPEN_STATES = ('inquiry', 'hod_approve', 'committee_approval')
@@ -61,7 +62,8 @@ class SadqaJariya(models.Model):
         # payload is not logged, it may hold the donee's password
         _logger.info("Sadqa e Jariya portal call %s", operation)
         try:
-            response = requests.post(url, headers=headers, json=body, timeout=30)
+            # one kept-alive connection for every page and acknowledgement of a sync
+            response = portal_http.session().post(url, headers=headers, json=body, timeout=30)
         except requests.exceptions.RequestException as e:
             raise UserError(_("Portal %s failed: %s") % (operation, e))
         try:
@@ -142,24 +144,16 @@ class SadqaJariya(models.Model):
         }
         return {key: value for key, value in values.items() if value}
 
-    def _portal_login_channels(self):
-        """In order of preference: WhatsApp once an approved template is set in the Company settings,
-        then SMS (when WhatsApp isn't set up or fails to send). A channel switched off in Settings
-        (SMS & WhatsApp) is not used. DO NOT reduce this to one channel: a failed WhatsApp then
-        leaves the donee without their login."""
+    def _portal_login_channel(self):
+        """WhatsApp once an approved template is set in the Company settings, SMS until then;
+        a channel switched off in Settings (SMS & WhatsApp) is not used: None when neither is on"""
         company = self.env.company
-        channels = []
         if company.send_whatsapp and company.institution_login_whatsapp_template \
                 and company.institution_login_whatsapp_namespace:
-            channels.append('WhatsApp')
+            return 'WhatsApp'
         if company.send_sms:
-            channels.append('SMS')
-        return channels
-
-    def _portal_login_channel(self):
-        """The first channel tried, None when WhatsApp and SMS are both switched off"""
-        channels = self._portal_login_channels()
-        return channels[0] if channels else None
+            return 'SMS'
+        return None
 
     def _portal_login_by_hand(self, title, login, password_text):
         """WhatsApp and SMS are switched off: the officer gives the donee the login
@@ -187,33 +181,26 @@ class SadqaJariya(models.Model):
         return '\n'.join(lines)
 
     def _send_portal_login(self, login, password_text):
-        """Send the portal login to the donee: WhatsApp, and SMS if WhatsApp fails.
-        Returns (the channel that delivered it or None, the errors of the channels that failed)"""
+        """Send the portal login to the donee, returns the error if it couldn't be sent"""
         self.ensure_one()
         company = self.env.company
-        errors = []
-        for channel in self._portal_login_channels():
-            try:
-                if channel == 'WhatsApp':
-                    self.env['whatsapp.service'].send_text_template(
-                        self.donee_id.mobile,
-                        company.institution_login_whatsapp_template,
-                        company.institution_login_whatsapp_namespace,
-                        [self.donee_id.name, company.institution_portal_login_url, login, password_text],
-                        language=company.institution_login_whatsapp_language,
-                    )
-                else:
-                    self.env['sms.service'].send_sms(self.donee_id.mobile, self._portal_login_sms(login, password_text))
-                return channel, errors
-            except Exception as e:
-                _logger.warning("Sadqa e Jariya %s: portal login %s failed: %s", self.name, channel, e)
-                errors.append(_("%s failed: %s") % (channel, str(e) or e.__class__.__name__))
-        return None, errors or [_("WhatsApp and SMS are switched off in Settings")]
-
-    def _portal_login_sent_note(self, channel, errors):
-        """'by SMS', or 'by SMS (WhatsApp failed: ...)' when SMS stood in for WhatsApp"""
-        note = _("by %s") % channel
-        return note + (' (%s)' % '; '.join(errors) if errors else '')
+        if not self._portal_login_channel():
+            return _("WhatsApp and SMS are switched off in Settings")
+        try:
+            if self._portal_login_channel() == 'WhatsApp':
+                self.env['whatsapp.service'].send_text_template(
+                    self.donee_id.mobile,
+                    company.institution_login_whatsapp_template,
+                    company.institution_login_whatsapp_namespace,
+                    [self.donee_id.name, company.institution_portal_login_url, login, password_text],
+                    language=company.institution_login_whatsapp_language,
+                )
+            else:
+                self.env['sms.service'].send_sms(self.donee_id.mobile, self._portal_login_sms(login, password_text))
+        except Exception as e:
+            _logger.warning("Sadqa e Jariya %s: portal login %s failed: %s", self.name, self._portal_login_channel(), e)
+            return str(e) or e.__class__.__name__
+        return None
 
     def action_send_institution_form(self):
         """createApplication: the donee gets the form on the portal, with their login by WhatsApp / SMS"""
@@ -268,16 +255,13 @@ class SadqaJariya(models.Model):
             self.message_post(body=_("📨 Form sent on the portal, login %s given to the donee by hand "
                                      "(WhatsApp and SMS are switched off).") % login)
             return self._portal_login_by_hand(_('Send Form'), login, password_text)
-        channel, errors = self._send_portal_login(login, password_text)
-        if not channel:
-            self.message_post(body=_("⚠️ Form sent on the portal (login %s) but the login could not be sent: %s. "
-                                     "Use Reset Portal Password to send the donee a login.") % (login, '; '.join(errors)))
-            return self._show_notification(_('Send Form'), _('Form sent on the portal, but the login could not be sent (%s). '
-                                                             'Use Reset Portal Password.') % '; '.join(errors), 'warning')
-        sent = self._portal_login_sent_note(channel, errors)
-        self.message_post(body=_("📨 Form sent on the portal, login %s sent %s to %s.") % (login, sent, donee.mobile))
-        return self._show_notification(_('Send Form'), _('Form sent, the donee got the portal login %s.') % sent,
-                                       'warning' if errors else 'success')
+        error = self._send_portal_login(login, password_text)
+        if error:
+            self.message_post(body=_("⚠️ Form sent on the portal (login %s) but the %s failed: %s. "
+                                     "Use Reset Portal Password to send the donee a login.") % (login, channel, error))
+            return self._show_notification(_('Send Form'), _('Form sent on the portal, but the %s failed. Use Reset Portal Password.') % channel, 'warning')
+        self.message_post(body=_("📨 Form sent on the portal, login %s sent by %s to %s.") % (login, channel, donee.mobile))
+        return self._show_notification(_('Send Form'), _('Form sent, the donee got the portal login by %s.') % channel, 'success')
 
     def action_reset_portal_password(self):
         """resetDoneePassword: new password on the portal, sent to the donee by WhatsApp / SMS"""
@@ -287,18 +271,16 @@ class SadqaJariya(models.Model):
             raise UserError(_("Donee %s has no portal login yet, use Send Form.") % donee.name)
         password = self._generate_portal_password()
         self._portal_call('resetDoneePassword', {'doneeOdooId': donee.id, 'password': password})
-        if not self._portal_login_channel():
+        channel = self._portal_login_channel()
+        if not channel:
             self.message_post(body=_("🔑 Portal password reset, login %s given to the donee by hand "
                                      "(WhatsApp and SMS are switched off).") % donee.sadqa_portal_login)
             return self._portal_login_by_hand(_('Reset Portal Password'), donee.sadqa_portal_login, password)
-        channel, errors = self._send_portal_login(donee.sadqa_portal_login, password)
-        if not channel:
-            raise UserError(_("The password was changed on the portal but could not be sent to the donee (%s). "
-                              "Reset it again.") % '; '.join(errors))
-        sent = self._portal_login_sent_note(channel, errors)
-        self.message_post(body=_("🔑 Portal password reset, login %s sent %s to %s.") % (donee.sadqa_portal_login, sent, donee.mobile))
-        return self._show_notification(_('Reset Portal Password'), _('New password sent to the donee %s.') % sent,
-                                       'warning' if errors else 'success')
+        error = self._send_portal_login(donee.sadqa_portal_login, password)
+        if error:
+            raise UserError(_("The password was changed on the portal but the %s failed (%s). Reset it again.") % (channel, error))
+        self.message_post(body=_("🔑 Portal password reset, login %s sent by %s to %s.") % (donee.sadqa_portal_login, channel, donee.mobile))
+        return self._show_notification(_('Reset Portal Password'), _('New password sent to the donee by %s.') % channel, 'success')
 
     def _acknowledge(self, operation, field_name, report_id=None):
         """acknowledgeDoneeForm / acknowledgeInquiry (idempotent, the portal keeps the first timestamp);

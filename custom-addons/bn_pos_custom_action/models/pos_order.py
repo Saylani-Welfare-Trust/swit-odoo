@@ -1,6 +1,17 @@
+import re
+
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools import float_round
+
+# the states of a paid order: each has its own receipt number
+PAID_STATES = ('paid', 'done', 'invoiced')
+# the DN # stored before the order had its number: <branch>-C<counter>-<year>-0000
+DN_PLACEHOLDER = re.compile(r'^\S+-C\d+-\d{4}-0000$')
+
+
+def is_dn_placeholder(value):
+    return bool(value) and bool(DN_PLACEHOLDER.match(value))
 
 
 class POSOrder(models.Model):
@@ -126,12 +137,34 @@ class POSOrder(models.Model):
         self._assign_pos_order_seq()
         return result
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        """An order made already paid (imported, made by a program) is numbered too."""
+        orders = super().create(vals_list)
+        orders.filtered(lambda o: o.state in PAID_STATES and not o.pos_order_seq)._assign_pos_order_seq()
+        return orders
+
+    def write(self, vals):
+        """However an order becomes paid or posted, it has its receipt number."""
+        result = super().write(vals)
+        if vals.get('state') in PAID_STATES:
+            self.filtered(lambda o: not o.pos_order_seq)._assign_pos_order_seq()
+        return result
+
+    @api.model
+    def _cron_number_paid_orders(self):
+        """Daily: number the paid orders still without one (orders written
+        straight into the database, by an import or a script), then put the
+        number in the DN # stored with 0000."""
+        self._fill_missing_pos_order_seq()
+        self._repair_dn_placeholders()
+
     @api.model
     def _fill_missing_pos_order_seq(self):
         """Number the paid orders left without one (paid in the backend before
         every paid order was numbered), oldest first, and put the number in the
         DN # already stored with -0000 (livestock, rider collections)."""
-        orders = self.sudo().search([('state', 'in', ('paid', 'done', 'invoiced', 'refund')),
+        orders = self.sudo().search([('state', 'in', PAID_STATES),
                                      ('pos_order_seq', 'in', (False, ''))], order='date_order, id')
         for order in orders:
             order._assign_pos_order_seq()
@@ -165,11 +198,13 @@ class POSOrder(models.Model):
         DN Number) and where it was copied (livestock records, rider
         collection). True when something was replaced."""
         self.ensure_one()
-        old_dn, new_dn = self._dn_number_with('0000'), self._dn_number_with(self.pos_order_seq)
-        if not self.pos_order_seq or old_dn == new_dn:
+        if not self.pos_order_seq:
             return False
+        new_dn = self._dn_number_with(self.pos_order_seq)
+        # any DN # ending in 0000, also one made with another branch code,
+        # counter or year (the shop's set-up changed since, or the time zone)
         vals = {fname: new_dn for fname in ('source_document', 'dn_number')
-                if fname in self._fields and self[fname] == old_dn}
+                if fname in self._fields and is_dn_placeholder(self[fname])}
         if vals:
             self.sudo().write(vals)
         for model, field, link in self._DN_COPIES:
@@ -179,7 +214,8 @@ class POSOrder(models.Model):
                     continue
                 # the 0000 DN # is the same for every unnumbered order of the
                 # counter: only the records of this order
-                records = Model.search([(field, '=', old_dn), (link, '=', self.id)])
+                records = Model.search([(field, '=like', '%-0000'), (link, '=', self.id)]).filtered(
+                    lambda record: is_dn_placeholder(record[field]))
                 if records:
                     records.write({field: new_dn})
                     vals[model] = True

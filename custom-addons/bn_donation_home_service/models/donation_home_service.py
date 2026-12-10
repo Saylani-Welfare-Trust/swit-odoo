@@ -42,6 +42,8 @@ class DonationHomeService(models.Model):
     service_charges = fields.Monetary('Service Charges', currency_field='currency_id')
 
     tag_number = fields.Char('Tag Number')
+    pos_offline_ref = fields.Char('POS Offline Reference', index=True, copy=False, readonly=True,
+                                  help="Reference of an order created at the POS while offline (on its provisional receipt).")
 
     donation_home_service_line_ids = fields.One2many('donation.home.service.line', 'donation_home_service_id', string="Donation Home Service Lines")
 
@@ -154,11 +156,6 @@ class DonationHomeService(models.Model):
             if record.picking_id:
                 continue
 
-            # the DHS Gate Out operation type of the warehouse of the service's
-            # branch (POS where it was booked), else the user's: from its stock
-            PickingType = self.env['stock.warehouse']._get_program_type(
-                'dhs_gate_out', branch=record.pos_analytic_account_id)
-            StockLocation = PickingType.default_location_src_id
 
             # Only NON-service product lines
             stockable_lines = record.donation_home_service_line_ids.filtered(
@@ -169,6 +166,13 @@ class DonationHomeService(models.Model):
             if not stockable_lines:
                 record.state = 'gate_out'   # or 'paid' if you prefer
                 continue
+
+            # the DHS Gate Out operation type of the service's branch (POS where it
+            # was booked) warehouse holding the items (a branch may run several;
+            # else the user's): from its stock
+            # (or the service's chosen Source Location and its warehouse's type)
+            PickingType, StockLocation, _destination = record._bn_route(
+                [(line.product_id, line.quantity) for line in stockable_lines])
 
             # -----------------------------------------
             # Create Picking
@@ -319,6 +323,23 @@ class DonationHomeService(models.Model):
 
     @api.model
     def create_dhs_record(self, data):
+        """POS Action Donation Home Service > Create an order. Saved while
+        offline, the POS sends it later with ``offline_ref`` (sent again, it
+        returns the record the first one made, with ``already``), its
+        ``pos_session_id`` and, for a donor also created offline,
+        ``offline_partner`` ({ref, vals})."""
+        self._bn_pos_check_access()
+        offline_ref = data.get('offline_ref') or False
+        if offline_ref:
+            done = self.sudo().search([('pos_offline_ref', '=', offline_ref)], limit=1)
+            if done:
+                return {"status": "success", "id": done.id, "name": done.name, "already": True}
+        if data.get('offline_partner'):
+            # a donor created on the POS while offline: the contact its orders made, else created now
+            data['donor_id'] = self.env['pos.order']._bn_offline_partner(data['offline_partner'])
+            if not data['donor_id']:
+                return {"status": "error", "body": _("The donor %s could not be created: check the donor's details.")
+                        % ((data['offline_partner'].get('vals') or {}).get('name') or '')}
         # records made here carry the POS session / POS they come from
         self = self.with_context(pos_link_create=True)
         # -------------------------
@@ -336,7 +357,11 @@ class DonationHomeService(models.Model):
         # -------------------------
         # 2. Create DHS Record
         # -------------------------
+        vals = {'pos_offline_ref': offline_ref}
+        if data.get('pos_session_id'):
+            vals['pos_session_id'] = data['pos_session_id']
         dhs = self.env['donation.home.service'].create({
+            **vals,
             'donor_id': data['donor_id'],
             'address': data['address'],
             'service_charges': data['service_charges'],
@@ -381,5 +406,27 @@ class DonationHomeService(models.Model):
         return {
             "status": "success",
             "id": dhs.id,
+            "name": dhs.name,
         }
     
+
+class DonationHomeServiceLocation(models.Model):
+    """Gate Out takes the items from the service's Source Location (a Branch /
+    Site may run several warehouses and stock locations); they go to the fixed
+    Gate Out location."""
+    _name = 'donation.home.service'
+    _inherit = ['donation.home.service', 'bn.program.location.mixin']
+
+    _bn_location_program = 'dhs_gate_out'
+    _bn_location_destination = False
+
+    def _bn_location_depends(self):
+        return ['pos_analytic_account_id', 'donation_home_service_line_ids.product_id',
+                'donation_home_service_line_ids.quantity']
+
+    def _bn_location_branch(self):
+        return self.pos_analytic_account_id
+
+    def _bn_location_needs(self):
+        return [(line.product_id, line.quantity) for line in self.donation_home_service_line_ids
+                if line.product_id.type == 'product']

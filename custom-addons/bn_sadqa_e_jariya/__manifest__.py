@@ -1,6 +1,6 @@
 {
     'name': 'Sadqa e Jariya',
-    'version': '17.0.2.35',
+    'version': '17.0.2.43',
     'author': 'BytesNode',
     'website': 'https://bytesnode.com/',
     'license': 'LGPL-3',
@@ -53,11 +53,6 @@
         'views/node_views.xml',
         'security/node_rules.xml',
     ],
-    'assets': {
-        'point_of_sale._assets_pos': [
-            'bn_sadqa_e_jariya/static/src/pos/**/*',
-        ],
-    },
     'auto_install': False,
     'application': True,
 } # type: ignore

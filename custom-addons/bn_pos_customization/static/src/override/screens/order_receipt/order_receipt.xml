@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <templates id="template" xml:space="preserve">
 
+    <!-- DN #: <branch code>-C<counter>-<year>-<receipt number>. The server gives the
+         receipt number when it saves the order; saved offline, the order has none yet:
+         the receipt says so and shows the order's own reference, kept on the server order. -->
+    <t t-name="bn_pos_customization.ReceiptDnNumber">
+        <div>
+            <strong>DN #:</strong>
+            <span t-if="order.pos_order_seq" class="fw-medium"><t t-esc="order.branch_code or 'UNK'"/>-C<t t-esc="order.counter or '0'"/>-<t t-esc="new Date(order.date).getFullYear()"/>-<t t-esc="order.pos_order_seq"/></span>
+            <span t-else="" class="fw-medium">Pending (saved offline)</span>
+        </div>
+        <div t-if="!order.pos_order_seq"><strong>Ref #:</strong> <t t-esc="order.name"/></div>
+    </t>
+
     <t t-name="bn_pos_customization.OrderReceipt" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
         <!-- Odoo's receipt stays in the template, hidden: other modules (pos_sale,
              pos_loyalty, pos_restaurant, l10n_*_pos ...) add to its parts
@@ -45,14 +57,7 @@
                 <!-- ===== BASIC INFO ===== -->
                 <div class="row mb-2" style="font-size: 11px;">
                     <div class="col-6">
-                        <div>
-                            <strong>DN #:</strong>
-                            <t t-set="city_code" t-value="order.branch_code or 'UNK'"/>
-                            <t t-set="counter" t-value="order.counter or '0'"/>
-                            <t t-set="current_year" t-value="new Date(order.date).getFullYear()"/>
-                            <t t-set="pos_order_seq" t-value="order.pos_order_seq or '0000'"/>
-                            <span class="fw-medium"><t t-esc="city_code"/>-C<t t-esc="counter"/>-<t t-esc="current_year"/>-<t t-esc="pos_order_seq"/></span>
-                        </div>
+                        <t t-call="bn_pos_customization.ReceiptDnNumber"/>
                         <div name="custom-donor">
                             <strong>Donor Name:</strong> <t t-esc="partner.name or '-'"/>
                         </div>
@@ -123,6 +128,11 @@
                     </div>
                 </div>
 
+                <!-- saved offline: provisional until the server gives the DN # -->
+                <div t-if="!order.pos_order_seq" class="pos-receipt-watermark-anchor">
+                    <div class="pos-receipt-watermark">Provisional</div>
+                </div>
+
                 <!-- Items Table -->
                 <table name="items-table" class="table table-bordered">
                     <thead>
@@ -157,14 +167,7 @@
 
                 <div name="custom-details" class="row mb-2" style="font-size: 11px;">
                     <div class="col-6">
-                        <div>
-                            <strong>DN #:</strong>
-                            <t t-set="city_code" t-value="order.branch_code or 'UNK'"/>
-                            <t t-set="counter" t-value="order.counter or '0'"/>
-                            <t t-set="current_year" t-value="new Date(order.date).getFullYear()"/>
-                            <t t-set="pos_order_seq" t-value="order.pos_order_seq or '0000'"/>
-                            <span class="fw-medium"><t t-esc="city_code"/>-C<t t-esc="counter"/>-<t t-esc="current_year"/>-<t t-esc="pos_order_seq"/></span>
-                        </div>
+                        <t t-call="bn_pos_customization.ReceiptDnNumber"/>
                         <div name="footer-custom-donor"><strong>Donor Name:</strong> <t t-esc="partner.name or '-'"/></div>
                         <div>
                             <strong>Products:</strong>

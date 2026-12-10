@@ -1,11 +1,15 @@
 {
     'name': 'Access Right',
-    'version': '17.0.1.1.0',
+    'version': '17.0.1.1.2',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
     'category': 'BytesNode/Access Right',
     'depends': [
+        # contacts / base_install_request: their menus are changed in
+        # views/menu.xml, so they must load before this module
+        'contacts',
+        'base_install_request',
         'hr_attendance',
         'spreadsheet_dashboard',
         'account',

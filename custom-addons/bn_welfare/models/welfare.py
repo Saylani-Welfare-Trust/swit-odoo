@@ -6,16 +6,29 @@ import requests
 
 import base64
 import logging
+import time
 from dateutil.relativedelta import relativedelta
 import json
 from odoo.addons.bn_profile_management.models.partner_tag_domain import tag_domain
 from urllib.parse import urlparse
+from odoo.addons.bn_master_setup import portal_http
 
 _logger = logging.getLogger(__name__)
 
-# Portal search paging: send {limit, cursor}, where cursor is the portal id of the last record of the previous page.
+# Portal search paging: send {limit, cursor}; the next cursor is the page's nextCursor when the portal
+# sends one, else the portal id of the last record of the previous page.
 PORTAL_SEARCH_PAGE_LIMIT = 100   # portal accepts 1-100 per page
 PORTAL_SEARCH_MAX_PAGES = 200    # safety stop (up to 20,000 applications) so paging can never loop forever
+# A button click searches the portal list for this long at most, so the request ends before the
+# server's time limit; the scheduled action pages through the whole list.
+PORTAL_SEARCH_BUTTON_SECONDS = 45
+PORTAL_API_TIMEOUT = 30          # seconds per portal request
+PORTAL_MIN_REQUEST_SECONDS = 3   # with less time left before the deadline, no further page is requested
+
+
+class PortalSearchTimeout(Exception):
+    """The portal search reached its deadline before the end of the portal's list"""
+
 
 WF = 'bn_welfare.%s'
 # Change Inquiry Officer / Reopen Inquiry: full path on the portal server, see _welfare_inquiry_endpoint
@@ -47,6 +60,7 @@ STEP_GROUPS = {
     'recurring': WF % 'group_welfare_member',
     'return': WF % 'group_welfare_member',
 }
+
 
 assest_availability_selection = [
     ('not_available', 'Not Available'),
@@ -98,6 +112,17 @@ order_type_selection = [
     ('recurring', 'Recurring'),
 ]
 
+
+
+def _portal_odoo_id(application):
+    """The Odoo id a portal application points to (the portal may send it as text), or None"""
+    if not isinstance(application, dict):
+        return None
+    try:
+        return int(application.get('odooId'))
+    except (TypeError, ValueError):
+        return None
+
 class Welfare(models.Model):
     _name = 'welfare'
     # the application is filled in these states; its form is read-only after
@@ -129,11 +154,11 @@ class Welfare(models.Model):
     'welfare_id',
     string='Document Images'
 )
-    name = fields.Char('Name', default="NEW")
+    name = fields.Char('Name', default="NEW", copy=False)
     cnic_no = fields.Char(related='donee_id.cnic_no', string="CNIC No.", store=True, size=15)
     father_name = fields.Char(related='donee_id.father_name', string="Father Name", store=True)
     father_cnic_no = fields.Char(related='donee_id.father_cnic_no', string="Father CNIC No.", store=True, size=15)
-    old_system_id = fields.Char('Old System ID')
+    old_system_id = fields.Char('Old System ID', copy=False)
     
     applicantLocationLink = fields.Char('Applicant Location Link') 
     date = fields.Date('Date', default=fields.Date.context_today)
@@ -267,35 +292,33 @@ class Welfare(models.Model):
             'family_cnic_urls': 'family_cnic',
         }
 
+        urls_by_type = {}
         for url_field, doc_type in field_config.items():
             raw_urls = getattr(self, url_field, '') or ''
-            urls = [u.strip() for u in raw_urls.splitlines() if u.strip()]
+            urls_by_type[doc_type] = [u.strip() for u in raw_urls.splitlines() if u.strip()]
 
-            # Delete existing images for this document type
-            existing_images = self.document_image_ids.filtered(lambda img: img.document_type == doc_type)
+        # every picture downloaded at once, in parallel
+        downloads = portal_http.download_all(url for urls in urls_by_type.values() for url in urls)
+
+        Image = self.env['welfare.document.image']
+        for doc_type, urls in urls_by_type.items():
+            failed = [url for url in urls if isinstance(downloads.get(url), Exception)]
+            if failed:
+                # keep the pictures already saved for this document rather than lose them
+                for url in failed:
+                    _logger.error("Failed saving image from %s: %s", url, downloads[url])
+                continue
             # the portal sync replaces them (only Welfare Admins delete documents by hand)
-            existing_images.sudo().unlink()
-
-            for url in urls:
-                try:
-                    response = requests.get(url, timeout=15)
-                    response.raise_for_status()
-
-                    filename = urlparse(url).path.rsplit('/', 1)[-1] or f"{doc_type}.jpg"
-
-                    # Create using document_image_ids (the main field)
-                    self.env['welfare.document.image'].create({
-                        'welfare_id': self.id,
-                        'document_type': doc_type,
-                        'image_data': base64.b64encode(response.content).decode('utf-8'),
-                        'image_filename': filename,
-                        'source_url': url,
-                    })
-
-                    _logger.info("Saved image %s for welfare %s type %s", filename, self.id, doc_type)
-
-                except Exception as e:
-                    _logger.error("Failed saving image from %s: %s", url, str(e))
+            self.document_image_ids.filtered(lambda img: img.document_type == doc_type).sudo().unlink()
+            if urls:
+                Image.create([{
+                    'welfare_id': self.id,
+                    'document_type': doc_type,
+                    'image_data': base64.b64encode(downloads[url]).decode('utf-8'),
+                    'image_filename': urlparse(url).path.rsplit('/', 1)[-1] or f"{doc_type}.jpg",
+                    'source_url': url,
+                } for url in urls])
+                _logger.info("Saved %s %s image(s) for welfare %s", len(urls), doc_type, self.id)
     
     loan_request_amount = fields.Float(
         string='Loan Request Amount',
@@ -501,7 +524,7 @@ class Welfare(models.Model):
     def create(self, vals_list):
         for vals in vals_list:
             self._check_count_values(vals)
-            if not vals.get('name') or vals.get('name') == 'New':
+            if not vals.get('name') or vals.get('name') in ('New', 'NEW'):
                 seq = self.env['ir.sequence'].sudo().next_by_code('welfare_sequence')
                 vals['name'] = seq if seq else _('New')
         records = super().create(vals_list)
@@ -548,7 +571,7 @@ class Welfare(models.Model):
         )
 
     
-    def _make_sadqa_api_call(self, endpoint, method='POST', data=None):
+    def _make_sadqa_api_call(self, endpoint, method='POST', data=None, timeout=PORTAL_API_TIMEOUT):
         """Make API call to Sadqa Jaria portal"""
         url = f"{self.env.company.welfare_url}{endpoint}"
         headers = self._get_sadqa_api_headers()
@@ -561,17 +584,20 @@ class Welfare(models.Model):
             except Exception as e:
                 _logger.error("Failed to prepare JSON payload: %s", e)
                 raise UserError(_("Failed to prepare request payload: %s") % e)
-        _logger.info(f"Making Sadqa Jaria API call to {url} with method {method} and data: {data}")
+        # the payload and answer are logged only at debug level: a search page holds 100
+        # applications (slow to format, and donee details do not belong in the log)
+        _logger.info("Sadqa Jaria API call %s", endpoint)
+        _logger.debug("Sadqa Jaria API call %s data: %s", url, data)
         try:
+            http = portal_http.session()
             if data is None :
-                response = requests.post(url, headers=headers, timeout=30)
+                response = http.post(url, headers=headers, timeout=timeout)
             else :
-                response = requests.post(url, headers=headers, json=data, timeout=30)
+                response = http.post(url, headers=headers, json=data, timeout=timeout)
 
-            
             response.raise_for_status()
             result = response.json()
-            _logger.info(f" URL: {url} Data: {data}  api response : {result}")
+            _logger.debug("Sadqa Jaria API %s answer: %s", url, result)
 
             
             if not result.get('json', {}):
@@ -609,27 +635,29 @@ class Welfare(models.Model):
         self.ensure_one()
         # only an inquiry on its way: applied later it would move the welfare back to Inquiry
         self._check_welfare_state(('send_for_inquiry',), _('Check Portal Status'))
+        deadline = time.monotonic() + PORTAL_SEARCH_BUTTON_SECONDS
 
         if not self.is_synced:
             donee_data = self._check_donee_exists_in_portal()
             if not donee_data:
                 self._create_donee_in_portal()
 
-        application = self._search_portal_applications()
-        message, pulled = self._apply_portal_application(application)
-        if pulled:
-            # Last step: all the portal data is saved in Odoo, now mark the application synced on the portal
-            self.env.flush_all()
-            result = self._handle_existing_application(application)
-            message += f" | 📋 {result['message']}"
+        application, timed_out = self._search_portal_applications(deadline)
+        if not application and timed_out:
+            return self._show_notification('Portal Status Check', _(
+                "The portal's application list is too long to search within %(seconds)s seconds, and this "
+                "application was not in the part searched. The scheduled action \"Welfare: Auto Check "
+                "Portal Status\" searches the whole list in the background and moves the welfare to "
+                "Inquiry once the inquiry is complete: make sure it is active in Settings > Technical > "
+                "Scheduled Actions.", seconds=PORTAL_SEARCH_BUTTON_SECONDS), 'warning', sticky=True)
+        message     = self._apply_portal_application(application)
         return self._show_notification('Portal Status Check', message, 'info')
 
     def _apply_portal_application(self, application):
         """Pull a completed inquiry from the portal application into this record.
 
         Shared by the Check Portal Status button and the scheduled action.
-        Returns (status message, pulled): the caller marks the application synced
-        on the portal once pulled is True, as its last step.
+        Returns the status message.
         """
         self.ensure_one()
         app_state       = application.get('status') if application else None
@@ -724,9 +752,14 @@ class Welfare(models.Model):
             # ── 2. Then download and save images ──────────────────
             self.sudo()._save_portal_images_to_document_model()
 
-            return f" | 📋 application status: {app_state}", True
+            result  = self._handle_existing_application(application)
+            message = f" | 📋 application status: {app_state}"
+            message += f" | 📋 {result['message']}"
 
-        return " | 📋 No applications found", False
+        else:
+            message = " | 📋 No applications found"
+
+        return message
 
     @api.model
     def _auto_check_portal_status(self):
@@ -749,12 +782,27 @@ class Welfare(models.Model):
             return
 
         records_by_id = {record.id: record for record in pending}
-        found = {}
+        found = set()
+        # Apply each application as its page arrives: if the run hits the cron time limit
+        # on a long portal list, the records found before that are kept.
         for _page, applications in self._iter_portal_application_pages():
-            for app in applications:
-                if (isinstance(app, dict) and app.get('department') == "welfare"
-                        and app.get('odooId') in records_by_id):
-                    found.setdefault(app['odooId'], app)
+            for application in applications:
+                if not isinstance(application, dict) or application.get('department') != "welfare":
+                    continue
+                odoo_id = _portal_odoo_id(application)
+                if odoo_id not in records_by_id or odoo_id in found:
+                    continue
+                found.add(odoo_id)
+                record = records_by_id[odoo_id]
+                try:
+                    with self.env.cr.savepoint():
+                        message = record._apply_portal_application(application)
+                    # The portal has been told this application is synced, so commit now:
+                    # a later failure or cron timeout must not roll this record back.
+                    self.env.cr.commit()
+                    _logger.info("Welfare portal status for %s:%s", record.display_name, message)
+                except Exception:
+                    _logger.exception("Could not check Welfare portal status for %s", record.display_name)
             if len(found) == len(records_by_id):
                 break
 
@@ -762,21 +810,6 @@ class Welfare(models.Model):
             "Welfare portal status check: %s of %s pending applications found in portal",
             len(found), len(records_by_id),
         )
-        for odoo_id, application in found.items():
-            record = records_by_id[odoo_id]
-            try:
-                with self.env.cr.savepoint():
-                    message, pulled = record._apply_portal_application(application)
-                    if pulled:
-                        # as on the button: mark it synced on the portal last, once everything is saved
-                        self.env.flush_all()
-                        message += f" | 📋 {record._handle_existing_application(application)['message']}"
-                # The portal has been told this application is synced, so commit now:
-                # a later failure or cron timeout must not roll this record back.
-                self.env.cr.commit()
-                _logger.info("Welfare portal status for %s:%s", record.display_name, message)
-            except Exception:
-                _logger.exception("Could not check Welfare portal status for %s", record.display_name)
 
     def _find_matching_application(self, applications):
         """Find matching application from portal data"""
@@ -785,56 +818,54 @@ class Welfare(models.Model):
                 continue
             # Match by CNIC (most reliable)
             # _logger.info(f"Checking application: {app} and id is system {self.id} portal {app.get('id')}" )
-            if app.get('odooId') == self.id and app.get('department') == "welfare":
+            if _portal_odoo_id(app) == self.id and app.get('department') == "welfare":
                 return app
         return None
     
-    def _search_portal_applications(self):
-        """Page through the portal search results until this record's application is found."""
-        for page, applications in self._iter_portal_application_pages():
-            matching_app = self._find_matching_application(applications)
-            if matching_app:
-                _logger.info(
-                    f"Portal application for odooId {self.id} found on page {page}: "
-                    f"id={matching_app.get('id')} status={matching_app.get('status')!r}"
-                )
-                return matching_app
+    def _search_portal_applications(self, deadline=None):
+        """Page through the portal search results until this record's application is found.
+
+        Returns (application or None, timed_out): timed_out is True when the search stopped at
+        ``deadline`` (a time.monotonic() value) before reaching the end of the portal's list.
+        """
+        try:
+            for page, applications in self._iter_portal_application_pages(deadline):
+                matching_app = self._find_matching_application(applications)
+                if matching_app:
+                    _logger.info(
+                        f"Portal application for odooId {self.id} found on page {page}: "
+                        f"id={matching_app.get('id')} status={matching_app.get('status')!r}"
+                    )
+                    return matching_app, False
+        except PortalSearchTimeout as e:
+            _logger.warning(f"Portal search for odooId {self.id} stopped at the time limit: {e}")
+            return None, True
         _logger.info(f"No portal application found for odooId {self.id}")
-        return None
+        return None, False
 
-    def _iter_portal_application_pages(self):
-        """Yield (page number, applications) for the portal search endpoint.
+    def _iter_portal_application_pages(self, deadline=None):
+        """Yield (page number, applications) for each page of the portal search endpoint.
 
-        First one call without a body (yielded as page 0): the portal answers it with its
-        whole list in one reply, in about 2 seconds, where paging takes one request per
-        100 applications. A reply longer than a page is that whole list, and nothing more
-        is requested.
-        Otherwise each page is requested with {"limit", "cursor"}, where cursor is the
-        portal id ("id", or Mongo "_id") of the last record on the previous page (no cursor
-        for the first page). The portal may answer with a plain list or {"data": [...]}.
-        Paging stops on a short or empty page, or when the cursor stops advancing;
-        callers stop early by breaking out of the loop.
+        Each page is requested with {"limit", "cursor"}. The next cursor is the page's
+        "nextCursor" when the portal answers {"data": [...], "nextCursor": ...}, otherwise the
+        portal id ("id", or Mongo "_id") of the last record on the previous page (no cursor for
+        the first page). The portal may also answer with a plain list.
+        Paging stops at the last page, or when the cursor stops advancing; callers stop early
+        by breaking out of the loop. With a ``deadline`` (a time.monotonic() value) no request
+        runs past it, and PortalSearchTimeout is raised once it is reached.
         """
         endpoint = self.env.company.search_endpoint
         cursor = None
         seen_cursors = set()
 
-        def applications_of(result):
-            if isinstance(result, dict):
-                return result.get('data') or []
-            return result or []
-
-        try:
-            result = self._make_sadqa_api_call(endpoint)
-        except Exception as e:
-            _logger.info(f"Portal search without paging failed ({e}); paging instead")
-        else:
-            applications = applications_of(result)
-            _logger.info(f"Portal search without paging: {len(applications)} applications")
-            yield 0, applications
-            # a page holds at most PORTAL_SEARCH_PAGE_LIMIT applications: this was the whole list
-            if len(applications) > PORTAL_SEARCH_PAGE_LIMIT:
-                return
+        def request_timeout(page):
+            """Seconds the next request may take, within the deadline"""
+            if deadline is None:
+                return PORTAL_API_TIMEOUT
+            remaining = deadline - time.monotonic()
+            if remaining < PORTAL_MIN_REQUEST_SECONDS:
+                raise PortalSearchTimeout(f"stopped before page {page}")
+            return min(PORTAL_API_TIMEOUT, remaining)
 
         for page in range(1, PORTAL_SEARCH_MAX_PAGES + 1):
             payload = {"json": {"limit": PORTAL_SEARCH_PAGE_LIMIT}}
@@ -842,29 +873,53 @@ class Welfare(models.Model):
                 payload["json"]["cursor"] = cursor
 
             try:
-                result = self._make_sadqa_api_call(endpoint, 'POST', payload)
+                result = self._make_sadqa_api_call(endpoint, 'POST', payload, timeout=request_timeout(page))
+            except PortalSearchTimeout:
+                raise
             except Exception as e:
-                _logger.warning(f"Portal search failed on page {page}: {e}")
-                return
+                if page > 1:
+                    # a request cut short by the deadline is a timeout, not the end of the list
+                    request_timeout(page)
+                    _logger.warning(f"Portal search failed on page {page}: {e}")
+                    return
+                # The endpoint may not accept a paging body: fall back to the old unpaged call.
+                _logger.info(f"Paged portal search failed ({e}); retrying without paging")
+                try:
+                    result = self._make_sadqa_api_call(endpoint, timeout=request_timeout(page))
+                except PortalSearchTimeout:
+                    raise
+                except Exception as fallback_error:
+                    request_timeout(page)
+                    _logger.warning(f"No unsynced applications found: {fallback_error}")
+                    return
 
-            applications = applications_of(result)
+            if isinstance(result, dict):
+                applications = result.get('data') or []
+            else:
+                applications = result or []
 
-            # Cursor for the next page = portal id of the last record that has one.
-            next_cursor = next(
-                (app.get('id') or app.get('_id') for app in reversed(applications)
-                 if isinstance(app, dict) and (app.get('id') or app.get('_id'))),
-                None,
-            )
+            if isinstance(result, dict) and 'nextCursor' in result:
+                # The portal's own cursor: no next page when it is empty
+                next_cursor = result.get('nextCursor') or None
+                last_page = next_cursor is None
+            else:
+                # Cursor for the next page = portal id of the last record that has one.
+                next_cursor = next(
+                    (app.get('id') or app.get('_id') for app in reversed(applications)
+                     if isinstance(app, dict) and (app.get('id') or app.get('_id'))),
+                    None,
+                )
+                last_page = len(applications) < PORTAL_SEARCH_PAGE_LIMIT  # short page
 
             _logger.info(
                 f"Portal search page {page} (cursor={cursor!r}): {len(applications)} applications, "
-                f"last portal id={next_cursor!r}"
+                f"next cursor={next_cursor!r}"
             )
 
             yield page, applications
 
-            if len(applications) < PORTAL_SEARCH_PAGE_LIMIT:
-                return  # short page: this was the last one
+            if last_page:
+                return
             if next_cursor is None or next_cursor in seen_cursors:
                 _logger.warning(
                     f"Portal search cannot advance past page {page} "
@@ -931,23 +986,40 @@ class Welfare(models.Model):
         return result
 
     def _portal_disbursement_info(self):
-        """Form number, collection date, products and their total for the portal (cancelled lines left out)"""
+        """Form number, collection date, marriage date, products and their total for the portal
+        (cancelled lines left out)"""
         lines = self.welfare_line_ids.filtered(lambda l: l.state != 'cancel')
         dates = [d for d in lines.mapped('collection_date') if d]
+        # In Kind / Monetary Support Wedding lines only
+        marriage_dates = [d for d in lines.filtered('is_wedding_type').mapped('marriage_date') if d]
         return {
             "formNumber": self.name,
             # lines can have their own date: the first one here, each line's below
             "collectionDate": str(min(dates)) if dates else None,
+            "marriageDate": str(min(marriage_dates)) if marriage_dates else None,
             "totalAmount": sum(lines.mapped('total_amount')),
             "products": [{
                 "productId": line.product_id.id,
                 "productName": line.product_id.display_name,
+                "applicationType": line.disbursement_application_type_id.name or None,
                 "quantity": line.quantity,
                 "amount": line.amount,
                 "totalAmount": line.total_amount,
                 "collectionDate": str(line.collection_date) if line.collection_date else None,
+                "marriageDate": str(line.marriage_date)
+                                if line.is_wedding_type and line.marriage_date else None,
             } for line in lines],
         }
+
+    def _lines_without_marriage_date(self):
+        """Wedding Disbursement Items without their Marriage Date (lines saved before it was required),
+        as the user sees them: 'line 2 (Monetary Support Wedding)'"""
+        self.ensure_one()
+        return [
+            f"line {number} ({line.disbursement_application_type_id.name})"
+            for number, line in enumerate(self.welfare_line_ids, start=1)
+            if line.state != 'cancel' and line.is_wedding_type and not line.marriage_date
+        ]
 
     def _lines_without_product(self):
         """Disbursement Items sent to the portal that have no product, as the user sees them: 'line 2 (Ration)'"""
@@ -1031,8 +1103,15 @@ class Welfare(models.Model):
             # application, or sent from this record before (reverted to Completed and sent again)
             if f"odooId {self.id} already exists" not in str(e):
                 raise
-            portal_application = self._search_portal_applications() or {}
+            portal_application, timed_out = self._search_portal_applications(
+                time.monotonic() + PORTAL_SEARCH_BUTTON_SECONDS)
+            portal_application = portal_application or {}
             if not portal_application.get('id') and not self.portal_application_id:
+                if timed_out:
+                    raise Exception(
+                        f"The portal already has an application with odooId {self.id}, but its welfare list "
+                        f"is too long to check within {PORTAL_SEARCH_BUTTON_SECONDS} seconds whether it is "
+                        f"this welfare application. Ask the portal team to check odooId {self.id}.")
                 raise Exception(
                     f"The portal already has an application with odooId {self.id}, but it is not this "
                     f"welfare application: this record was never sent before and the portal's welfare list "
@@ -1170,6 +1249,12 @@ class Welfare(models.Model):
             no_product = rec._lines_without_product()
             if no_product:
                 error_msgs.append(f"[{rec.display_name}] Select a Product in Disbursement Items: {', '.join(no_product)}.")
+                continue
+            # the inquiry officer sees the Marriage Date on the portal
+            no_marriage_date = rec._lines_without_marriage_date()
+            if no_marriage_date:
+                error_msgs.append(f"[{rec.display_name}] Enter the Marriage Date in Disbursement Items: "
+                                  f"{', '.join(no_marriage_date)}.")
                 continue
             try:
                 rec.write({
@@ -1540,6 +1625,10 @@ class Welfare(models.Model):
             no_product = rec._lines_without_product()
             if no_product:
                 raise ValidationError(_('Select a Product in Disbursement Items: %s.') % ', '.join(no_product))
+            no_marriage_date = rec._lines_without_marriage_date()
+            if no_marriage_date:
+                raise ValidationError(_('Enter the Marriage Date in Disbursement Items: %s.')
+                                      % ', '.join(no_marriage_date))
         self.write({'state': 'completed'})
 
     def action_disburse(self):
