@@ -12,6 +12,7 @@
                 <field name="cnic_no" optional="hide"/>
                 <field name="mobile" optional="hide"/>
                 <field name="doctor_id" optional="show"/>
+                <field name="referred_by_id" optional="hide"/>
                 <field name="category_name" optional="show"/>
                 <field name="approved_date" optional="show"/>
                 <field name="desk_config_id" optional="hide" groups="bn_medical_pos.group_medical_user"/>
@@ -80,6 +81,10 @@
                         </group>
                         <group string="Doctor" name="desk">
                             <field name="doctor_id" readonly="has_till or state != 'draft'" options="{'no_create': True, 'no_open': True}"/>
+                            <!-- referral: the prescription and its category go to the doctor chosen here -->
+                            <field name="referred_doctor_id" invisible="not id" readonly="state != 'draft'"
+                                   options="{'no_create': True, 'no_open': True}" placeholder="Refer to another doctor..."/>
+                            <field name="referred_by_id" invisible="not referred_by_id" options="{'no_open': True}"/>
                             <field name="location_id" readonly="state != 'draft'" options="{'no_create': True, 'no_open': True}"/>
                             <field name="doctor_name" readonly="1" invisible="doctor_id or not doctor_name"/>
                             <field name="category_name" invisible="not has_till"/>
@@ -147,6 +152,7 @@
                 <field name="cnic_no"/>
                 <field name="mobile"/>
                 <field name="doctor_id"/>
+                <field name="referred_by_id"/>
                 <field name="category_name"/>
                 <field name="line_ids" string="Product" filter_domain="[('line_ids.product_id', 'ilike', self)]"/>
                 <field name="pos_order_id" groups="bn_medical_pos.group_medical_user"/>
@@ -155,10 +161,13 @@
                 <filter name="filter_billed" string="Billed" domain="[('state', '=', 'billed')]"/>
                 <filter name="filter_cancel" string="Cancelled" domain="[('state', '=', 'cancel')]"/>
                 <separator/>
+                <filter name="filter_referred" string="Referred" domain="[('referred_by_id', '!=', False)]"/>
+                <separator/>
                 <filter name="filter_approved_date" string="Approved On" date="approved_date"/>
                 <group expand="0" string="Group By">
                     <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
                     <filter name="group_doctor" string="Doctor" context="{'group_by': 'doctor_id'}"/>
+                    <filter name="group_referred_by" string="Referred By" context="{'group_by': 'referred_by_id'}"/>
                     <filter name="group_desk" string="Counter" context="{'group_by': 'desk_config_id'}" groups="bn_medical_pos.group_medical_user"/>
                     <filter name="group_approved_date" string="Approved On" context="{'group_by': 'approved_date:day'}"/>
                 </group>

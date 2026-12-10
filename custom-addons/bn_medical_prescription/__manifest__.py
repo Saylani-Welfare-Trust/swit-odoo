@@ -1,12 +1,13 @@
 {
     'name': 'Medical Prescription Billing',
-    'version': '1.18',
+    'version': '1.19',
     'summary': 'One Medical & Health counter: paid till with a doctor, prescription approved on stock, then its bill',
     'description': """
 Flow on a Medical & Health POS counter:
 
 1. Select the patient and the product, Approve, choose the doctor of that product, take the payment: a till is made and a draft prescription is created with the product as its Category.
 2. Prescriptions: the doctor or a Medical & Health user adds the products and approves (refused when a product's on hand quantity is 0 or less).
+   A draft can be referred to another doctor (Refer To): it becomes theirs, with the products they are listed on as its Category.
 3. Counter: the approved prescription loads for the patient and is billed.
 """,
     'author': 'BytesNode',

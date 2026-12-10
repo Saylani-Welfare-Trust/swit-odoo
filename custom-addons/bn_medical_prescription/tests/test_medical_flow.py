@@ -141,6 +141,45 @@ class TestMedicalFlow(MedicalCase):
         with self.assertRaises(AccessError):
             prescription.with_user(self.doctor_user).write({'doctor_id': self.other_doctor.id})
 
+    def test_referral_to_another_doctor(self):
+        _order, prescription = self._till()
+        Prescription = self.env['medical.prescription']
+        as_doctor = prescription.with_user(self.doctor_user)
+        as_doctor.write({'line_ids': [(0, 0, {'product_id': self.medicine.id, 'qty': 1})]})
+        as_doctor.write({'referred_doctor_id': self.other_doctor.id})
+        # the prescription is the other doctor's, with the products they are listed on as its Category
+        self.assertEqual(prescription.doctor_id, self.other_doctor)
+        self.assertEqual(prescription.referred_by_id, self.doctor)
+        self.assertEqual(prescription.category_product_ids, self.other_service)
+        self.assertEqual(prescription.category_name, self.other_service.display_name)
+        self.assertIn(prescription, Prescription.with_user(self.other_user).search([]))
+        prescription.with_user(self.other_user).write({'note': 'Seen by Dr. B'})
+        # the referring doctor still reads it, but no longer changes it
+        self.assertIn(prescription, Prescription.with_user(self.doctor_user).search([]))
+        lines = self.env['medical.prescription.line'].with_user(self.doctor_user).search(
+            [('prescription_id', '=', prescription.id)])
+        self.assertEqual(lines.product_id, self.medicine)
+        with self.assertRaises(AccessError):
+            as_doctor.write({'note': 'Changed by Dr. A'})
+        with self.assertRaises(AccessError):
+            as_doctor.action_approve()
+        # Referred By is set by the referral only
+        with self.assertRaises(AccessError):
+            prescription.with_user(self.other_user).write({'referred_by_id': False})
+
+    def test_referral_needs_draft_and_a_doctor_category(self):
+        _order, prescription = self._till()
+        no_products = self.env['medical.doctor'].create({'name': 'Dr. C', 'user_ids': [(6, 0, self.other_user.ids)]})
+        with self.assertRaises(UserError):
+            prescription.with_user(self.doctor_user).write({'referred_doctor_id': no_products.id})
+        self.assertEqual(prescription.doctor_id, self.doctor)
+        as_doctor = prescription.with_user(self.doctor_user)
+        as_doctor.write({'line_ids': [(0, 0, {'product_id': self.medicine.id, 'qty': 1})]})
+        self._stock(1)
+        as_doctor.action_approve()
+        with self.assertRaises(UserError):
+            prescription.with_user(self.doctor_user).write({'referred_doctor_id': self.other_doctor.id})
+
     def test_doctor_with_only_doctor_and_menu_groups(self):
         _order, prescription = self._till()
         self.assertTrue(prescription.pos_analytic_account_id, "made at a branch the doctor isn't scoped on")
