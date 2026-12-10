@@ -241,125 +241,127 @@
                         <page name="donee_form_page" string="Donee Form" invisible="not donee_form_id">
                             <field name="donee_form_id" invisible="1"/>
                             <field name="donee_form_form_kind" invisible="1"/>
+                            <field name="form_difference_names" invisible="1"/>
+                            <div class="text-danger mb-2" invisible="not form_difference_names">Answers in red differ between the donee's form and the officer's form.</div>
                             <group string="General">
                                 <group>
-                                    <field name="donee_form_request_date"/>
-                                    <field name="donee_form_institution_name"/>
-                                    <field name="donee_form_institution_address"/>
-                                    <field name="donee_form_responsible_person_name"/>
-                                    <field name="donee_form_contact_number"/>
-                                    <field name="donee_form_whatsapp_number"/>
-                                    <field name="donee_form_registered_trust"/>
-                                    <field name="donee_form_org_affiliation"/>
-                                    <field name="donee_form_established_year"/>
-                                    <field name="donee_form_teaching_rooms"/>
-                                    <field name="donee_form_residential_rooms"/>
-                                    <field name="donee_form_total_area"/>
-                                    <field name="donee_form_account_title"/>
-                                    <field name="donee_form_account_number"/>
+                                    <field name="donee_form_request_date" decoration-danger="',request_date,' in form_difference_names"/>
+                                    <field name="donee_form_institution_name" decoration-danger="',institution_name,' in form_difference_names"/>
+                                    <field name="donee_form_institution_address" decoration-danger="',institution_address,' in form_difference_names"/>
+                                    <field name="donee_form_responsible_person_name" decoration-danger="',responsible_person_name,' in form_difference_names"/>
+                                    <field name="donee_form_contact_number" decoration-danger="',contact_number,' in form_difference_names"/>
+                                    <field name="donee_form_whatsapp_number" decoration-danger="',whatsapp_number,' in form_difference_names"/>
+                                    <field name="donee_form_registered_trust" decoration-danger="',registered_trust,' in form_difference_names"/>
+                                    <field name="donee_form_org_affiliation" decoration-danger="',org_affiliation,' in form_difference_names"/>
+                                    <field name="donee_form_established_year" decoration-danger="',established_year,' in form_difference_names"/>
+                                    <field name="donee_form_teaching_rooms" decoration-danger="',teaching_rooms,' in form_difference_names"/>
+                                    <field name="donee_form_residential_rooms" decoration-danger="',residential_rooms,' in form_difference_names"/>
+                                    <field name="donee_form_total_area" decoration-danger="',total_area,' in form_difference_names"/>
+                                    <field name="donee_form_account_title" decoration-danger="',account_title,' in form_difference_names"/>
+                                    <field name="donee_form_account_number" decoration-danger="',account_number,' in form_difference_names"/>
                                 </group>
                                 <group>
-                                    <field name="donee_form_cnic_number"/>
-                                    <field name="donee_form_monthly_expense"/>
-                                    <field name="donee_form_exp_salaries"/>
-                                    <field name="donee_form_exp_ration"/>
-                                    <field name="donee_form_exp_utility_bills"/>
-                                    <field name="donee_form_emergency_contact_if_no_support"/>
-                                    <field name="donee_form_current_saylani_support"/>
-                                    <field name="donee_form_support_construction"/>
-                                    <field name="donee_form_support_meat"/>
-                                    <field name="donee_form_support_cooked_food"/>
-                                    <field name="donee_form_student_standard"/>
-                                    <field name="donee_form_cleanliness_env"/>
-                                    <field name="donee_form_committee_members"/>
-                                    <field name="donee_form_monthly_meetings"/>
+                                    <field name="donee_form_cnic_number" decoration-danger="',cnic_number,' in form_difference_names"/>
+                                    <field name="donee_form_monthly_expense" decoration-danger="',monthly_expense,' in form_difference_names"/>
+                                    <field name="donee_form_exp_salaries" decoration-danger="',exp_salaries,' in form_difference_names"/>
+                                    <field name="donee_form_exp_ration" decoration-danger="',exp_ration,' in form_difference_names"/>
+                                    <field name="donee_form_exp_utility_bills" decoration-danger="',exp_utility_bills,' in form_difference_names"/>
+                                    <field name="donee_form_emergency_contact_if_no_support" decoration-danger="',emergency_contact_if_no_support,' in form_difference_names"/>
+                                    <field name="donee_form_current_saylani_support" decoration-danger="',current_saylani_support,' in form_difference_names"/>
+                                    <field name="donee_form_support_construction" decoration-danger="',support_construction,' in form_difference_names"/>
+                                    <field name="donee_form_support_meat" decoration-danger="',support_meat,' in form_difference_names"/>
+                                    <field name="donee_form_support_cooked_food" decoration-danger="',support_cooked_food,' in form_difference_names"/>
+                                    <field name="donee_form_student_standard" decoration-danger="',student_standard,' in form_difference_names"/>
+                                    <field name="donee_form_cleanliness_env" decoration-danger="',cleanliness_env,' in form_difference_names"/>
+                                    <field name="donee_form_committee_members" decoration-danger="',committee_members,' in form_difference_names"/>
+                                    <field name="donee_form_monthly_meetings" decoration-danger="',monthly_meetings,' in form_difference_names"/>
                                 </group>
                             </group>
                             <group string="Masjid Information" invisible="institution_type != 'masjid'">
                                 <group>
-                                    <field name="donee_form_worshippers_fajr"/>
-                                    <field name="donee_form_worshippers_dhuhr"/>
-                                    <field name="donee_form_worshippers_asr"/>
-                                    <field name="donee_form_worshippers_maghrib"/>
-                                    <field name="donee_form_worshippers_isha"/>
-                                    <field name="donee_form_worshippers_jumuah"/>
+                                    <field name="donee_form_worshippers_fajr" decoration-danger="',worshippers_fajr,' in form_difference_names"/>
+                                    <field name="donee_form_worshippers_dhuhr" decoration-danger="',worshippers_dhuhr,' in form_difference_names"/>
+                                    <field name="donee_form_worshippers_asr" decoration-danger="',worshippers_asr,' in form_difference_names"/>
+                                    <field name="donee_form_worshippers_maghrib" decoration-danger="',worshippers_maghrib,' in form_difference_names"/>
+                                    <field name="donee_form_worshippers_isha" decoration-danger="',worshippers_isha,' in form_difference_names"/>
+                                    <field name="donee_form_worshippers_jumuah" decoration-danger="',worshippers_jumuah,' in form_difference_names"/>
                                 </group>
                                 <group>
-                                    <field name="donee_form_dars_schedule"/>
-                                    <field name="donee_form_book_name"/>
-                                    <field name="donee_form_participants_count"/>
-                                    <field name="donee_form_imam_other_engagements"/>
-                                    <field name="donee_form_other_income_sources"/>
-                                    <field name="donee_form_monthly_masjid_support"/>
+                                    <field name="donee_form_dars_schedule" decoration-danger="',dars_schedule,' in form_difference_names"/>
+                                    <field name="donee_form_book_name" decoration-danger="',book_name,' in form_difference_names"/>
+                                    <field name="donee_form_participants_count" decoration-danger="',participants_count,' in form_difference_names"/>
+                                    <field name="donee_form_imam_other_engagements" decoration-danger="',imam_other_engagements,' in form_difference_names"/>
+                                    <field name="donee_form_other_income_sources" decoration-danger="',other_income_sources,' in form_difference_names"/>
+                                    <field name="donee_form_monthly_masjid_support" decoration-danger="',monthly_masjid_support,' in form_difference_names"/>
                                 </group>
                             </group>
                             <group string="Madrasa Information" invisible="institution_type != 'madrasa'">
                                 <group string="Male Students">
-                                    <field name="donee_form_male_aidadiyah" string="Aidadiyah"/>
-                                    <field name="donee_form_male_aamah1" string="Aamah, Year 1"/>
-                                    <field name="donee_form_male_aamah2" string="Aamah, Year 2"/>
-                                    <field name="donee_form_male_khassah1" string="Khassah, Year 1"/>
-                                    <field name="donee_form_male_khassah2" string="Khassah, Year 2"/>
-                                    <field name="donee_form_male_aaliyah1" string="Aaliyah, Year 1"/>
-                                    <field name="donee_form_male_aaliyah2" string="Aaliyah, Year 2"/>
-                                    <field name="donee_form_male_almiyah1" string="Almiyah, Year 1"/>
-                                    <field name="donee_form_male_almiyah2" string="Almiyah, Year 2"/>
-                                    <field name="donee_form_male_takhasus1" string="Takhasus, Year 1"/>
-                                    <field name="donee_form_male_takhasus2" string="Takhasus, Year 2"/>
+                                    <field name="donee_form_male_aidadiyah" decoration-danger="',male_aidadiyah,' in form_difference_names" string="Aidadiyah"/>
+                                    <field name="donee_form_male_aamah1" decoration-danger="',male_aamah1,' in form_difference_names" string="Aamah, Year 1"/>
+                                    <field name="donee_form_male_aamah2" decoration-danger="',male_aamah2,' in form_difference_names" string="Aamah, Year 2"/>
+                                    <field name="donee_form_male_khassah1" decoration-danger="',male_khassah1,' in form_difference_names" string="Khassah, Year 1"/>
+                                    <field name="donee_form_male_khassah2" decoration-danger="',male_khassah2,' in form_difference_names" string="Khassah, Year 2"/>
+                                    <field name="donee_form_male_aaliyah1" decoration-danger="',male_aaliyah1,' in form_difference_names" string="Aaliyah, Year 1"/>
+                                    <field name="donee_form_male_aaliyah2" decoration-danger="',male_aaliyah2,' in form_difference_names" string="Aaliyah, Year 2"/>
+                                    <field name="donee_form_male_almiyah1" decoration-danger="',male_almiyah1,' in form_difference_names" string="Almiyah, Year 1"/>
+                                    <field name="donee_form_male_almiyah2" decoration-danger="',male_almiyah2,' in form_difference_names" string="Almiyah, Year 2"/>
+                                    <field name="donee_form_male_takhasus1" decoration-danger="',male_takhasus1,' in form_difference_names" string="Takhasus, Year 1"/>
+                                    <field name="donee_form_male_takhasus2" decoration-danger="',male_takhasus2,' in form_difference_names" string="Takhasus, Year 2"/>
                                 </group>
                                 <group string="Female Students">
-                                    <field name="donee_form_female_aidadiyah" string="Aidadiyah"/>
-                                    <field name="donee_form_female_aamah1" string="Aamah, Year 1"/>
-                                    <field name="donee_form_female_aamah2" string="Aamah, Year 2"/>
-                                    <field name="donee_form_female_khassah1" string="Khassah, Year 1"/>
-                                    <field name="donee_form_female_khassah2" string="Khassah, Year 2"/>
-                                    <field name="donee_form_female_aaliyah1" string="Aaliyah, Year 1"/>
-                                    <field name="donee_form_female_aaliyah2" string="Aaliyah, Year 2"/>
-                                    <field name="donee_form_female_almiyah1" string="Almiyah, Year 1"/>
-                                    <field name="donee_form_female_almiyah2" string="Almiyah, Year 2"/>
-                                    <field name="donee_form_female_takhasus1" string="Takhasus, Year 1"/>
-                                    <field name="donee_form_female_takhasus2" string="Takhasus, Year 2"/>
+                                    <field name="donee_form_female_aidadiyah" decoration-danger="',female_aidadiyah,' in form_difference_names" string="Aidadiyah"/>
+                                    <field name="donee_form_female_aamah1" decoration-danger="',female_aamah1,' in form_difference_names" string="Aamah, Year 1"/>
+                                    <field name="donee_form_female_aamah2" decoration-danger="',female_aamah2,' in form_difference_names" string="Aamah, Year 2"/>
+                                    <field name="donee_form_female_khassah1" decoration-danger="',female_khassah1,' in form_difference_names" string="Khassah, Year 1"/>
+                                    <field name="donee_form_female_khassah2" decoration-danger="',female_khassah2,' in form_difference_names" string="Khassah, Year 2"/>
+                                    <field name="donee_form_female_aaliyah1" decoration-danger="',female_aaliyah1,' in form_difference_names" string="Aaliyah, Year 1"/>
+                                    <field name="donee_form_female_aaliyah2" decoration-danger="',female_aaliyah2,' in form_difference_names" string="Aaliyah, Year 2"/>
+                                    <field name="donee_form_female_almiyah1" decoration-danger="',female_almiyah1,' in form_difference_names" string="Almiyah, Year 1"/>
+                                    <field name="donee_form_female_almiyah2" decoration-danger="',female_almiyah2,' in form_difference_names" string="Almiyah, Year 2"/>
+                                    <field name="donee_form_female_takhasus1" decoration-danger="',female_takhasus1,' in form_difference_names" string="Takhasus, Year 1"/>
+                                    <field name="donee_form_female_takhasus2" decoration-danger="',female_takhasus2,' in form_difference_names" string="Takhasus, Year 2"/>
                                 </group>
                             </group>
                             <group invisible="institution_type != 'madrasa'">
                                 <group>
-                                    <field name="donee_form_total_dars_nizami"/>
-                                    <field name="donee_form_res_dars_nizami"/>
-                                    <field name="donee_form_non_res_dars_nizami"/>
-                                    <field name="donee_form_hifz_students"/>
-                                    <field name="donee_form_nazra_students"/>
-                                    <field name="donee_form_tajweed_students"/>
-                                    <field name="donee_form_school_students"/>
-                                    <field name="donee_form_other_courses"/>
-                                    <field name="donee_form_total_residential"/>
+                                    <field name="donee_form_total_dars_nizami" decoration-danger="',total_dars_nizami,' in form_difference_names"/>
+                                    <field name="donee_form_res_dars_nizami" decoration-danger="',res_dars_nizami,' in form_difference_names"/>
+                                    <field name="donee_form_non_res_dars_nizami" decoration-danger="',non_res_dars_nizami,' in form_difference_names"/>
+                                    <field name="donee_form_hifz_students" decoration-danger="',hifz_students,' in form_difference_names"/>
+                                    <field name="donee_form_nazra_students" decoration-danger="',nazra_students,' in form_difference_names"/>
+                                    <field name="donee_form_tajweed_students" decoration-danger="',tajweed_students,' in form_difference_names"/>
+                                    <field name="donee_form_school_students" decoration-danger="',school_students,' in form_difference_names"/>
+                                    <field name="donee_form_other_courses" decoration-danger="',other_courses,' in form_difference_names"/>
+                                    <field name="donee_form_total_residential" decoration-danger="',total_residential,' in form_difference_names"/>
                                 </group>
                                 <group>
-                                    <field name="donee_form_total_non_residential"/>
-                                    <field name="donee_form_total_madrasa_students"/>
-                                    <field name="donee_form_staff_dars_nizami"/>
-                                    <field name="donee_form_staff_hifz_nazra"/>
-                                    <field name="donee_form_staff_non_teaching"/>
-                                    <field name="donee_form_total_staff"/>
-                                    <field name="donee_form_curr_test_percentage"/>
-                                    <field name="donee_form_org_students_count"/>
-                                    <field name="donee_form_org_student_exam_percentage"/>
+                                    <field name="donee_form_total_non_residential" decoration-danger="',total_non_residential,' in form_difference_names"/>
+                                    <field name="donee_form_total_madrasa_students" decoration-danger="',total_madrasa_students,' in form_difference_names"/>
+                                    <field name="donee_form_staff_dars_nizami" decoration-danger="',staff_dars_nizami,' in form_difference_names"/>
+                                    <field name="donee_form_staff_hifz_nazra" decoration-danger="',staff_hifz_nazra,' in form_difference_names"/>
+                                    <field name="donee_form_staff_non_teaching" decoration-danger="',staff_non_teaching,' in form_difference_names"/>
+                                    <field name="donee_form_total_staff" decoration-danger="',total_staff,' in form_difference_names"/>
+                                    <field name="donee_form_curr_test_percentage" decoration-danger="',curr_test_percentage,' in form_difference_names"/>
+                                    <field name="donee_form_org_students_count" decoration-danger="',org_students_count,' in form_difference_names"/>
+                                    <field name="donee_form_org_student_exam_percentage" decoration-danger="',org_student_exam_percentage,' in form_difference_names"/>
                                 </group>
                             </group>
                             <group string="Flood Situation" invisible="donee_form_form_kind != 'flood-institute'">
-                                <field name="donee_form_short_intro"/>
-                                <field name="donee_form_status_before_flood"/>
-                                <field name="donee_form_status_after_flood"/>
+                                <field name="donee_form_short_intro" decoration-danger="',short_intro,' in form_difference_names"/>
+                                <field name="donee_form_status_before_flood" decoration-danger="',status_before_flood,' in form_difference_names"/>
+                                <field name="donee_form_status_after_flood" decoration-danger="',status_after_flood,' in form_difference_names"/>
                             </group>
                             <group string="Construction" invisible="donee_form_form_kind not in ('construction', 'flood-institute')">
                                 <group>
-                                    <field name="donee_form_total_estimate"/>
-                                    <field name="donee_form_cost_iron_steel"/>
-                                    <field name="donee_form_cost_cement"/>
-                                    <field name="donee_form_cost_labor"/>
+                                    <field name="donee_form_total_estimate" decoration-danger="',total_estimate,' in form_difference_names"/>
+                                    <field name="donee_form_cost_iron_steel" decoration-danger="',cost_iron_steel,' in form_difference_names"/>
+                                    <field name="donee_form_cost_cement" decoration-danger="',cost_cement,' in form_difference_names"/>
+                                    <field name="donee_form_cost_labor" decoration-danger="',cost_labor,' in form_difference_names"/>
                                 </group>
                                 <group>
-                                    <field name="donee_form_current_work"/>
-                                    <field name="donee_form_remaining_work"/>
+                                    <field name="donee_form_current_work" decoration-danger="',current_work,' in form_difference_names"/>
+                                    <field name="donee_form_remaining_work" decoration-danger="',remaining_work,' in form_difference_names"/>
                                 </group>
                             </group>
                         </page>
@@ -367,125 +369,126 @@
                         <page name="officer_form_page" string="Officer Form" invisible="not officer_form_id">
                             <field name="officer_form_id" invisible="1"/>
                             <field name="officer_form_form_kind" invisible="1"/>
+                            <div class="text-danger mb-2" invisible="not form_difference_names">Answers in red differ between the donee's form and the officer's form.</div>
                             <group string="General">
                                 <group>
-                                    <field name="officer_form_request_date"/>
-                                    <field name="officer_form_institution_name"/>
-                                    <field name="officer_form_institution_address"/>
-                                    <field name="officer_form_responsible_person_name"/>
-                                    <field name="officer_form_contact_number"/>
-                                    <field name="officer_form_whatsapp_number"/>
-                                    <field name="officer_form_registered_trust"/>
-                                    <field name="officer_form_org_affiliation"/>
-                                    <field name="officer_form_established_year"/>
-                                    <field name="officer_form_teaching_rooms"/>
-                                    <field name="officer_form_residential_rooms"/>
-                                    <field name="officer_form_total_area"/>
-                                    <field name="officer_form_account_title"/>
-                                    <field name="officer_form_account_number"/>
+                                    <field name="officer_form_request_date" decoration-danger="',request_date,' in form_difference_names"/>
+                                    <field name="officer_form_institution_name" decoration-danger="',institution_name,' in form_difference_names"/>
+                                    <field name="officer_form_institution_address" decoration-danger="',institution_address,' in form_difference_names"/>
+                                    <field name="officer_form_responsible_person_name" decoration-danger="',responsible_person_name,' in form_difference_names"/>
+                                    <field name="officer_form_contact_number" decoration-danger="',contact_number,' in form_difference_names"/>
+                                    <field name="officer_form_whatsapp_number" decoration-danger="',whatsapp_number,' in form_difference_names"/>
+                                    <field name="officer_form_registered_trust" decoration-danger="',registered_trust,' in form_difference_names"/>
+                                    <field name="officer_form_org_affiliation" decoration-danger="',org_affiliation,' in form_difference_names"/>
+                                    <field name="officer_form_established_year" decoration-danger="',established_year,' in form_difference_names"/>
+                                    <field name="officer_form_teaching_rooms" decoration-danger="',teaching_rooms,' in form_difference_names"/>
+                                    <field name="officer_form_residential_rooms" decoration-danger="',residential_rooms,' in form_difference_names"/>
+                                    <field name="officer_form_total_area" decoration-danger="',total_area,' in form_difference_names"/>
+                                    <field name="officer_form_account_title" decoration-danger="',account_title,' in form_difference_names"/>
+                                    <field name="officer_form_account_number" decoration-danger="',account_number,' in form_difference_names"/>
                                 </group>
                                 <group>
-                                    <field name="officer_form_cnic_number"/>
-                                    <field name="officer_form_monthly_expense"/>
-                                    <field name="officer_form_exp_salaries"/>
-                                    <field name="officer_form_exp_ration"/>
-                                    <field name="officer_form_exp_utility_bills"/>
-                                    <field name="officer_form_emergency_contact_if_no_support"/>
-                                    <field name="officer_form_current_saylani_support"/>
-                                    <field name="officer_form_support_construction"/>
-                                    <field name="officer_form_support_meat"/>
-                                    <field name="officer_form_support_cooked_food"/>
-                                    <field name="officer_form_student_standard"/>
-                                    <field name="officer_form_cleanliness_env"/>
-                                    <field name="officer_form_committee_members"/>
-                                    <field name="officer_form_monthly_meetings"/>
+                                    <field name="officer_form_cnic_number" decoration-danger="',cnic_number,' in form_difference_names"/>
+                                    <field name="officer_form_monthly_expense" decoration-danger="',monthly_expense,' in form_difference_names"/>
+                                    <field name="officer_form_exp_salaries" decoration-danger="',exp_salaries,' in form_difference_names"/>
+                                    <field name="officer_form_exp_ration" decoration-danger="',exp_ration,' in form_difference_names"/>
+                                    <field name="officer_form_exp_utility_bills" decoration-danger="',exp_utility_bills,' in form_difference_names"/>
+                                    <field name="officer_form_emergency_contact_if_no_support" decoration-danger="',emergency_contact_if_no_support,' in form_difference_names"/>
+                                    <field name="officer_form_current_saylani_support" decoration-danger="',current_saylani_support,' in form_difference_names"/>
+                                    <field name="officer_form_support_construction" decoration-danger="',support_construction,' in form_difference_names"/>
+                                    <field name="officer_form_support_meat" decoration-danger="',support_meat,' in form_difference_names"/>
+                                    <field name="officer_form_support_cooked_food" decoration-danger="',support_cooked_food,' in form_difference_names"/>
+                                    <field name="officer_form_student_standard" decoration-danger="',student_standard,' in form_difference_names"/>
+                                    <field name="officer_form_cleanliness_env" decoration-danger="',cleanliness_env,' in form_difference_names"/>
+                                    <field name="officer_form_committee_members" decoration-danger="',committee_members,' in form_difference_names"/>
+                                    <field name="officer_form_monthly_meetings" decoration-danger="',monthly_meetings,' in form_difference_names"/>
                                 </group>
                             </group>
                             <group string="Masjid Information" invisible="institution_type != 'masjid'">
                                 <group>
-                                    <field name="officer_form_worshippers_fajr"/>
-                                    <field name="officer_form_worshippers_dhuhr"/>
-                                    <field name="officer_form_worshippers_asr"/>
-                                    <field name="officer_form_worshippers_maghrib"/>
-                                    <field name="officer_form_worshippers_isha"/>
-                                    <field name="officer_form_worshippers_jumuah"/>
+                                    <field name="officer_form_worshippers_fajr" decoration-danger="',worshippers_fajr,' in form_difference_names"/>
+                                    <field name="officer_form_worshippers_dhuhr" decoration-danger="',worshippers_dhuhr,' in form_difference_names"/>
+                                    <field name="officer_form_worshippers_asr" decoration-danger="',worshippers_asr,' in form_difference_names"/>
+                                    <field name="officer_form_worshippers_maghrib" decoration-danger="',worshippers_maghrib,' in form_difference_names"/>
+                                    <field name="officer_form_worshippers_isha" decoration-danger="',worshippers_isha,' in form_difference_names"/>
+                                    <field name="officer_form_worshippers_jumuah" decoration-danger="',worshippers_jumuah,' in form_difference_names"/>
                                 </group>
                                 <group>
-                                    <field name="officer_form_dars_schedule"/>
-                                    <field name="officer_form_book_name"/>
-                                    <field name="officer_form_participants_count"/>
-                                    <field name="officer_form_imam_other_engagements"/>
-                                    <field name="officer_form_other_income_sources"/>
-                                    <field name="officer_form_monthly_masjid_support"/>
+                                    <field name="officer_form_dars_schedule" decoration-danger="',dars_schedule,' in form_difference_names"/>
+                                    <field name="officer_form_book_name" decoration-danger="',book_name,' in form_difference_names"/>
+                                    <field name="officer_form_participants_count" decoration-danger="',participants_count,' in form_difference_names"/>
+                                    <field name="officer_form_imam_other_engagements" decoration-danger="',imam_other_engagements,' in form_difference_names"/>
+                                    <field name="officer_form_other_income_sources" decoration-danger="',other_income_sources,' in form_difference_names"/>
+                                    <field name="officer_form_monthly_masjid_support" decoration-danger="',monthly_masjid_support,' in form_difference_names"/>
                                 </group>
                             </group>
                             <group string="Madrasa Information" invisible="institution_type != 'madrasa'">
                                 <group string="Male Students">
-                                    <field name="officer_form_male_aidadiyah" string="Aidadiyah"/>
-                                    <field name="officer_form_male_aamah1" string="Aamah, Year 1"/>
-                                    <field name="officer_form_male_aamah2" string="Aamah, Year 2"/>
-                                    <field name="officer_form_male_khassah1" string="Khassah, Year 1"/>
-                                    <field name="officer_form_male_khassah2" string="Khassah, Year 2"/>
-                                    <field name="officer_form_male_aaliyah1" string="Aaliyah, Year 1"/>
-                                    <field name="officer_form_male_aaliyah2" string="Aaliyah, Year 2"/>
-                                    <field name="officer_form_male_almiyah1" string="Almiyah, Year 1"/>
-                                    <field name="officer_form_male_almiyah2" string="Almiyah, Year 2"/>
-                                    <field name="officer_form_male_takhasus1" string="Takhasus, Year 1"/>
-                                    <field name="officer_form_male_takhasus2" string="Takhasus, Year 2"/>
+                                    <field name="officer_form_male_aidadiyah" decoration-danger="',male_aidadiyah,' in form_difference_names" string="Aidadiyah"/>
+                                    <field name="officer_form_male_aamah1" decoration-danger="',male_aamah1,' in form_difference_names" string="Aamah, Year 1"/>
+                                    <field name="officer_form_male_aamah2" decoration-danger="',male_aamah2,' in form_difference_names" string="Aamah, Year 2"/>
+                                    <field name="officer_form_male_khassah1" decoration-danger="',male_khassah1,' in form_difference_names" string="Khassah, Year 1"/>
+                                    <field name="officer_form_male_khassah2" decoration-danger="',male_khassah2,' in form_difference_names" string="Khassah, Year 2"/>
+                                    <field name="officer_form_male_aaliyah1" decoration-danger="',male_aaliyah1,' in form_difference_names" string="Aaliyah, Year 1"/>
+                                    <field name="officer_form_male_aaliyah2" decoration-danger="',male_aaliyah2,' in form_difference_names" string="Aaliyah, Year 2"/>
+                                    <field name="officer_form_male_almiyah1" decoration-danger="',male_almiyah1,' in form_difference_names" string="Almiyah, Year 1"/>
+                                    <field name="officer_form_male_almiyah2" decoration-danger="',male_almiyah2,' in form_difference_names" string="Almiyah, Year 2"/>
+                                    <field name="officer_form_male_takhasus1" decoration-danger="',male_takhasus1,' in form_difference_names" string="Takhasus, Year 1"/>
+                                    <field name="officer_form_male_takhasus2" decoration-danger="',male_takhasus2,' in form_difference_names" string="Takhasus, Year 2"/>
                                 </group>
                                 <group string="Female Students">
-                                    <field name="officer_form_female_aidadiyah" string="Aidadiyah"/>
-                                    <field name="officer_form_female_aamah1" string="Aamah, Year 1"/>
-                                    <field name="officer_form_female_aamah2" string="Aamah, Year 2"/>
-                                    <field name="officer_form_female_khassah1" string="Khassah, Year 1"/>
-                                    <field name="officer_form_female_khassah2" string="Khassah, Year 2"/>
-                                    <field name="officer_form_female_aaliyah1" string="Aaliyah, Year 1"/>
-                                    <field name="officer_form_female_aaliyah2" string="Aaliyah, Year 2"/>
-                                    <field name="officer_form_female_almiyah1" string="Almiyah, Year 1"/>
-                                    <field name="officer_form_female_almiyah2" string="Almiyah, Year 2"/>
-                                    <field name="officer_form_female_takhasus1" string="Takhasus, Year 1"/>
-                                    <field name="officer_form_female_takhasus2" string="Takhasus, Year 2"/>
+                                    <field name="officer_form_female_aidadiyah" decoration-danger="',female_aidadiyah,' in form_difference_names" string="Aidadiyah"/>
+                                    <field name="officer_form_female_aamah1" decoration-danger="',female_aamah1,' in form_difference_names" string="Aamah, Year 1"/>
+                                    <field name="officer_form_female_aamah2" decoration-danger="',female_aamah2,' in form_difference_names" string="Aamah, Year 2"/>
+                                    <field name="officer_form_female_khassah1" decoration-danger="',female_khassah1,' in form_difference_names" string="Khassah, Year 1"/>
+                                    <field name="officer_form_female_khassah2" decoration-danger="',female_khassah2,' in form_difference_names" string="Khassah, Year 2"/>
+                                    <field name="officer_form_female_aaliyah1" decoration-danger="',female_aaliyah1,' in form_difference_names" string="Aaliyah, Year 1"/>
+                                    <field name="officer_form_female_aaliyah2" decoration-danger="',female_aaliyah2,' in form_difference_names" string="Aaliyah, Year 2"/>
+                                    <field name="officer_form_female_almiyah1" decoration-danger="',female_almiyah1,' in form_difference_names" string="Almiyah, Year 1"/>
+                                    <field name="officer_form_female_almiyah2" decoration-danger="',female_almiyah2,' in form_difference_names" string="Almiyah, Year 2"/>
+                                    <field name="officer_form_female_takhasus1" decoration-danger="',female_takhasus1,' in form_difference_names" string="Takhasus, Year 1"/>
+                                    <field name="officer_form_female_takhasus2" decoration-danger="',female_takhasus2,' in form_difference_names" string="Takhasus, Year 2"/>
                                 </group>
                             </group>
                             <group invisible="institution_type != 'madrasa'">
                                 <group>
-                                    <field name="officer_form_total_dars_nizami"/>
-                                    <field name="officer_form_res_dars_nizami"/>
-                                    <field name="officer_form_non_res_dars_nizami"/>
-                                    <field name="officer_form_hifz_students"/>
-                                    <field name="officer_form_nazra_students"/>
-                                    <field name="officer_form_tajweed_students"/>
-                                    <field name="officer_form_school_students"/>
-                                    <field name="officer_form_other_courses"/>
-                                    <field name="officer_form_total_residential"/>
+                                    <field name="officer_form_total_dars_nizami" decoration-danger="',total_dars_nizami,' in form_difference_names"/>
+                                    <field name="officer_form_res_dars_nizami" decoration-danger="',res_dars_nizami,' in form_difference_names"/>
+                                    <field name="officer_form_non_res_dars_nizami" decoration-danger="',non_res_dars_nizami,' in form_difference_names"/>
+                                    <field name="officer_form_hifz_students" decoration-danger="',hifz_students,' in form_difference_names"/>
+                                    <field name="officer_form_nazra_students" decoration-danger="',nazra_students,' in form_difference_names"/>
+                                    <field name="officer_form_tajweed_students" decoration-danger="',tajweed_students,' in form_difference_names"/>
+                                    <field name="officer_form_school_students" decoration-danger="',school_students,' in form_difference_names"/>
+                                    <field name="officer_form_other_courses" decoration-danger="',other_courses,' in form_difference_names"/>
+                                    <field name="officer_form_total_residential" decoration-danger="',total_residential,' in form_difference_names"/>
                                 </group>
                                 <group>
-                                    <field name="officer_form_total_non_residential"/>
-                                    <field name="officer_form_total_madrasa_students"/>
-                                    <field name="officer_form_staff_dars_nizami"/>
-                                    <field name="officer_form_staff_hifz_nazra"/>
-                                    <field name="officer_form_staff_non_teaching"/>
-                                    <field name="officer_form_total_staff"/>
-                                    <field name="officer_form_curr_test_percentage"/>
-                                    <field name="officer_form_org_students_count"/>
-                                    <field name="officer_form_org_student_exam_percentage"/>
+                                    <field name="officer_form_total_non_residential" decoration-danger="',total_non_residential,' in form_difference_names"/>
+                                    <field name="officer_form_total_madrasa_students" decoration-danger="',total_madrasa_students,' in form_difference_names"/>
+                                    <field name="officer_form_staff_dars_nizami" decoration-danger="',staff_dars_nizami,' in form_difference_names"/>
+                                    <field name="officer_form_staff_hifz_nazra" decoration-danger="',staff_hifz_nazra,' in form_difference_names"/>
+                                    <field name="officer_form_staff_non_teaching" decoration-danger="',staff_non_teaching,' in form_difference_names"/>
+                                    <field name="officer_form_total_staff" decoration-danger="',total_staff,' in form_difference_names"/>
+                                    <field name="officer_form_curr_test_percentage" decoration-danger="',curr_test_percentage,' in form_difference_names"/>
+                                    <field name="officer_form_org_students_count" decoration-danger="',org_students_count,' in form_difference_names"/>
+                                    <field name="officer_form_org_student_exam_percentage" decoration-danger="',org_student_exam_percentage,' in form_difference_names"/>
                                 </group>
                             </group>
                             <group string="Flood Situation" invisible="officer_form_form_kind != 'flood-institute'">
-                                <field name="officer_form_short_intro"/>
-                                <field name="officer_form_status_before_flood"/>
-                                <field name="officer_form_status_after_flood"/>
+                                <field name="officer_form_short_intro" decoration-danger="',short_intro,' in form_difference_names"/>
+                                <field name="officer_form_status_before_flood" decoration-danger="',status_before_flood,' in form_difference_names"/>
+                                <field name="officer_form_status_after_flood" decoration-danger="',status_after_flood,' in form_difference_names"/>
                             </group>
                             <group string="Construction" invisible="officer_form_form_kind not in ('construction', 'flood-institute')">
                                 <group>
-                                    <field name="officer_form_total_estimate"/>
-                                    <field name="officer_form_cost_iron_steel"/>
-                                    <field name="officer_form_cost_cement"/>
-                                    <field name="officer_form_cost_labor"/>
+                                    <field name="officer_form_total_estimate" decoration-danger="',total_estimate,' in form_difference_names"/>
+                                    <field name="officer_form_cost_iron_steel" decoration-danger="',cost_iron_steel,' in form_difference_names"/>
+                                    <field name="officer_form_cost_cement" decoration-danger="',cost_cement,' in form_difference_names"/>
+                                    <field name="officer_form_cost_labor" decoration-danger="',cost_labor,' in form_difference_names"/>
                                 </group>
                                 <group>
-                                    <field name="officer_form_current_work"/>
-                                    <field name="officer_form_remaining_work"/>
+                                    <field name="officer_form_current_work" decoration-danger="',current_work,' in form_difference_names"/>
+                                    <field name="officer_form_remaining_work" decoration-danger="',remaining_work,' in form_difference_names"/>
                                 </group>
                             </group>
                         </page>
