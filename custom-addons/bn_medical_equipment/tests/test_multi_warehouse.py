@@ -182,3 +182,22 @@ class TestMedicalEquipmentMultiWarehouse(TransactionCase):
     def test_on_hand_for_branch_with_several_warehouses_and_no_default(self):
         # before: "has several warehouses" error from every On Hand column
         self.assertEqual(self.env['stock.warehouse']._on_hand_for_branch(self.product, self.branch), 3)
+
+    def test_destination_choices_not_other_branches_nor_donation_boxes(self):
+        """Destinations: shared customer locations and the branch's own; never another
+        branch's customer location, nor a Donation Box location."""
+        Location = self.env['stock.location']
+        plan = self.branch.plan_id
+        other_branch = self.env['account.analytic.account'].create({'name': 'MW Other', 'plan_id': plan.id})
+        other_wh = self.env['stock.warehouse'].create({'name': 'MW Other WH', 'code': 'MWO', 'node_id': other_branch.id})
+        own = Location.create({'name': 'MW Own Customer', 'usage': 'customer', 'location_id': self.wh_main.view_location_id.id})
+        other = Location.create({'name': 'MW Other Customer', 'usage': 'customer', 'location_id': other_wh.view_location_id.id})
+        box = Location.create({'name': 'MW Box', 'usage': 'customer', 'location_id': self.wh_main.view_location_id.id,
+                               'is_donation_box_location': True})
+        customers = self.env.ref('stock.stock_location_customers')
+        request = self._request()
+        allowed = request.allowed_destination_location_ids
+        self.assertIn(customers, allowed)
+        self.assertIn(own, allowed)
+        self.assertNotIn(other, allowed, "another branch's customer location")
+        self.assertNotIn(box, allowed, 'a Donation Box location')

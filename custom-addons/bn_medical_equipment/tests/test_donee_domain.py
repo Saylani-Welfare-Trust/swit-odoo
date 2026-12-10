@@ -20,6 +20,30 @@ class TestEquipmentDoneeDomain(TransactionCase):
         self.assertIn(medical_tag, existing.category_id)
         self.assertEqual(request.donee_id, existing)
 
+    def test_tag_added_by_equipment_user_on_registered_donee(self):
+        """An equipment user who cannot edit contacts picks a Registered donee (from the
+        record search): the request saves and the donee gets the Medical Equipment tag,
+        keeping its other tags."""
+        ref = self.env.ref
+        donee_tag = ref('bn_profile_management.donee_partner_category')
+        welfare_tag = ref('bn_profile_management.welfare_partner_category')
+        medical_tag = ref('bn_profile_management.medical_partner_category')
+        donee = self.env['res.partner'].create({
+            'name': 'Registered Welfare Donee', 'category_id': [(6, 0, (donee_tag | welfare_tag).ids)]})
+        donee.sudo()._profile_write({'state': 'register'})
+        user = self.env['res.users'].create({
+            'name': 'ME Clerk', 'login': 'me_clerk_tag', 'all_nodes': True,
+            'groups_id': [(6, 0, [ref('base.group_user').id,
+                                  ref('bn_medical_equipment.medical_equipment_user_group').id])]})
+        request = self.env['medical.equipment'].with_user(user).create({'donee_id': donee.id})
+        self.assertEqual(request.donee_id, donee)
+        self.assertEqual(donee.category_id, donee_tag | welfare_tag | medical_tag)
+        self.assertEqual(donee.state, 'register')
+        # choosing another donee later tags that one too
+        other = self.env['res.partner'].create({'name': 'Second Donee', 'category_id': [(6, 0, donee_tag.ids)]})
+        request.with_user(user).write({'donee_id': other.id})
+        self.assertIn(medical_tag, other.category_id)
+
     def test_only_medical_equipment_donees(self):
         ref = lambda name: self.env.ref('bn_profile_management.%s_partner_category' % name)
         Partner = self.env['res.partner']

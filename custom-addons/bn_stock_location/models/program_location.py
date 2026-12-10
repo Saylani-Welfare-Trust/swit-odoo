@@ -64,8 +64,14 @@ class ProgramLocationMixin(models.AbstractModel):
     def _bn_allowed_destinations(self):
         self.ensure_one()
         Location = self.env['stock.location']
-        return Location.sudo().search([('usage', '=', 'customer')], order='complete_name').sudo(False) \
-            | self._bn_default_destination()
+        # customer locations shared by all (Partners/Customers) or of the document's own
+        # warehouses; never another branch's, nor a Donation Box location (boxes only)
+        warehouses = self.env['stock.warehouse']._document_warehouses(
+            self._bn_location_branch(), self._bn_location_user()).sudo()
+        return Location.sudo().search([
+            ('usage', '=', 'customer'), ('is_donation_box_location', '=', False),
+            '|', ('warehouse_id', '=', False), ('warehouse_id', 'in', warehouses.ids),
+        ], order='complete_name').sudo(False) | self._bn_default_destination()
 
     def _bn_default_destination(self):
         self.ensure_one()
