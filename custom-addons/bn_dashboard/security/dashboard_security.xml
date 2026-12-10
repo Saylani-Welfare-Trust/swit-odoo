@@ -55,6 +55,11 @@
         <field name="category_id" ref="module_category_bn_dashboard"/>
     </record>
 
+    <record id="group_server_status_user" model="res.groups">
+        <field name="name">Server Status</field>
+        <field name="category_id" ref="module_category_bn_dashboard"/>
+    </record>
+
     <record id="group_shariah_dashboard_user" model="res.groups">
         <field name="name">Shariah Law</field>
         <field name="category_id" ref="module_category_bn_dashboard"/>
