@@ -4,4 +4,3 @@ from . import test_refunded_totals
 from . import test_receipt_dn
 from . import test_receipt_number
 from . import test_return_products
-from . import test_receipt_watermark

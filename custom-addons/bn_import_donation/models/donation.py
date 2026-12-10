@@ -43,7 +43,6 @@ class Donation(models.Model):
     amount = fields.Monetary('Amount', tracking=True)
 
     is_fee = fields.Boolean('Is Fee', tracking=True)
-    course = fields.Char('Course', tracking=True, help="Course of the fee file (information only).")
 
     state = fields.Selection(selection=state_selection, string="State", default="draft", tracking=True, index=True)
     notification_state = fields.Selection(selection=notification_selection, string="WhatsApp / SMS", copy=False)

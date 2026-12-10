@@ -173,18 +173,8 @@ class PlanningLine(models.Model):
                 line.warehouse_id = line.source_warehouse_id
             else:
                 if line.node_id.id not in by_node:
-                    try:
-                        by_node[line.node_id.id] = Warehouse._warehouse_for_branch(line.node_id)
-                    except UserError:  # several warehouses, no default: per product below
-                        by_node[line.node_id.id] = None
-                warehouse = by_node[line.node_id.id]
-                if warehouse is None:
-                    # the branch warehouse holding the product, else its first one (never an error here)
-                    warehouses = Warehouse._branch_warehouses(line.node_id)
-                    warehouse = next((w for w in warehouses if line.product_id.type == 'product'
-                                      and line.product_id.with_context(warehouse=w.id).qty_available >= line.quantity),
-                                     warehouses[:1])
-                line.warehouse_id = warehouse
+                    by_node[line.node_id.id] = Warehouse._warehouse_for_branch(line.node_id).id
+                line.warehouse_id = by_node[line.node_id.id]
 
     @api.depends('is_auto', 'product_id', 'quantity')
     def _compute_amount(self):

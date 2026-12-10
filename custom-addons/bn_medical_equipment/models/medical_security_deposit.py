@@ -1,4 +1,4 @@
-from odoo import models, fields, api
+from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError
 import logging
 import re
@@ -74,3 +74,41 @@ class MedicalSecurityDeposit(models.Model):
 
             if not self.is_valid_cnic_format(self.cnic_no):
                 raise ValidationError('Invalid CNIC No. format ( acceptable format XXXXX-XXXXXXX-X )')
+    
+    @api.model
+    def get_medical_equipment_security_deposit(self, data):
+        """POS 'me' provisional popup: the security deposit to collect for a
+        request. The deposit itself is recorded when the order is saved
+        (pos.order._apply_medical_equipment_payment)."""
+        medical_equipment_request = self.env['medical.equipment'].search(
+            [('name', '=', data['medical_equipment_request_no'])],
+            limit=1
+        )
+
+        if not medical_equipment_request:
+            return {
+                'status': "error",
+                'body': _("No request found against entered number."),
+            }
+
+        security_deposit = medical_equipment_request._get_security_deposit()
+        if security_deposit.state == 'paid':
+            return {'status': "error", 'body': _("The security deposit of %s is already paid.") % medical_equipment_request.name}
+        if security_deposit.state == 'pending':
+            return {'status': "error", 'body': _("The security deposit of %s waits for its cheque to clear.") % medical_equipment_request.name}
+
+        donee = medical_equipment_request.donee_id
+        return {
+            'status': "success",
+            'id': medical_equipment_request.id,
+            'donee_id': donee.id,
+            'donee_name': donee.name or '',
+            'cnic_no': donee.cnic_no or '',
+            'deposit_id': security_deposit.id,
+            # a draft / bounced deposit is collected again
+            'deposit_exists': False,
+            # one line for the whole deposit of the request
+            'amount': medical_equipment_request.total_amount,
+            'quantity': 1,
+            'date': fields.Date.today(),
+        }

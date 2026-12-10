@@ -194,27 +194,6 @@ class TestLivestockNodes(LivestockCase):
         self.assertEqual(self.env['stock.quant']._get_available_quantity(self.product, self.lahore_cutting), 0,
                          "Lahore is untouched")
 
-    def test_order_transfer_defaults_to_head_office(self):
-        Location = self.env['stock.location']
-        sdc = Location.create({'name': 'SDC', 'usage': 'view'})
-        # a view location's full name is its own name only (Odoo): Karachi is a
-        # stock location, so the full name is SDC/Karachi/Head Office
-        karachi = Location.create({'name': 'Karachi', 'usage': 'internal', 'location_id': sdc.id})
-        head_office = Location.create({
-            'name': 'Head Office',
-            'usage': 'internal',
-            'location_id': karachi.id,
-        })
-        record = self.env['livestock.slaugther'].create({
-            'product_id': self.product.id,
-            'quantity': 1,
-            'source_location_id': self.wh_karachi.lot_stock_id.id,
-        })
-        wizard = self.env['livestock.slaugther.wizard'].create({
-            'livestock_slaughter_id': record.id,
-        })
-        self.assertEqual(wizard.dest_location_id, head_office)
-
     def test_order_transfer_then_bulk_transfer(self):
         record = self.env['livestock.slaugther'].create({
             'product_id': self.product.id, 'quantity': 1,
@@ -226,12 +205,9 @@ class TestLivestockNodes(LivestockCase):
         waiting = record._slaughter_source_location()
         self.assertEqual(waiting.warehouse_id, self.wh_karachi)
         # Order Transfer (Draft): the animal is brought to where it waits for slaughter
-        report_action = self.env['livestock.slaugther.wizard'].create({
+        self.env['livestock.slaugther.wizard'].create({
             'livestock_slaughter_id': record.id, 'dest_location_id': pen.id,
         }).with_user(self.manager).action_do_transfer()
-        self.assertEqual(report_action['type'], 'ir.actions.report')
-        self.assertEqual(report_action['report_name'],
-                         'bn_livestock_slaugther.report_livestock_order_transfer')
         self.assertEqual(record.order_transfer_picking_id.location_dest_id, waiting)
         self.assertEqual(record.transfer_location, pen, "the Destination Location becomes the transfer's location")
         self.assertEqual(self.env['stock.quant']._get_available_quantity(self.product, waiting), 1)

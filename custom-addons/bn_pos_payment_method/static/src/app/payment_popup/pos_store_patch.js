@@ -1,43 +1,23 @@
 /** @odoo-module **/
 
-// Cheque banks (Master Setup > Banks) kept on this POS, so a cheque can be
-// taken offline too: loaded when the POS opens, refreshed on the POS refresh setting (5 minutes by default)
-// and each time the cheque popup opens; offline, the kept list is used.
-
 import { patch } from "@web/core/utils/patch";
 import { PosStore } from "@point_of_sale/app/store/pos_store";
-
-const BANK_KEY = "pos_bank_list";
 
 patch(PosStore.prototype, {
     async after_load_server_data() {
         const res = await super.after_load_server_data(...arguments);
-        // not awaited: a slow or missing connection does not hold the POS
-        this.bnRefreshChequeBanks();
+        await this.preloadBanks();
         return res;
     },
 
-    /** The cheque banks kept on this POS. */
-    bnChequeBanks() {
+    async preloadBanks() {
         try {
-            return JSON.parse(localStorage.getItem(BANK_KEY) || "[]");
-        } catch {
-            return [];
-        }
-    },
-
-    /** Fresh from the server, else (offline) the ones kept on this POS. */
-    async bnRefreshChequeBanks() {
-        try {
-            const banks = await this.env.services.orm.silent.call("bank", "get_banks", []);
-            try {
-                localStorage.setItem(BANK_KEY, JSON.stringify(banks));
-            } catch {
-                // storage full: the list still shows now
-            }
-            return banks;
-        } catch {
-            return this.bnChequeBanks();
+            const banks = await this.orm.call("bank", "get_banks", []);
+            localStorage.setItem("pos_bank_list", JSON.stringify(banks));
+        } catch (error) {
+            // Session is opening offline or the call failed — nothing to do,
+            // the popup will fall back to any previously cached list.
+            console.warn("Could not preload bank list for offline use", error);
         }
     },
 });

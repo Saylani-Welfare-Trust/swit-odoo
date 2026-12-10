@@ -1,6 +1,6 @@
 import logging
 
-from odoo import _, api, models
+from odoo import api, models
 
 _logger = logging.getLogger(__name__)
 
@@ -22,22 +22,15 @@ class POSOrder(models.Model):
         order_id = super()._process_order(order, draft, existing_order)
         box_data = ((order.get('data') or {}).get('extra_data') or {}).get('donation_box')
         pos_order = self.browse(order_id)
-        if not box_data or pos_order.state not in ('paid', 'done', 'invoiced') \
-                or self.env['rider.collection'].sudo().search_count([('pos_order_id', '=', pos_order.id)]):
-            # nothing to close, or this order already closed its box (sent twice)
-            return order_id
-        if not self.env['key.issuance']._can_use_pos_box():
+        if box_data and pos_order.state in ('paid', 'done', 'invoiced') \
+                and not self.env['key.issuance']._can_use_pos_box():
             # the button is not shown to them: the order stays, the box is left open
-            pos_order._box_not_closed(box_data, _("%s is not in Donation Box / POS Action") % self.env.user.name)
-            return order_id
-        KeyIssuance = self.env['key.issuance'].sudo()
-        result, collection, issuance = KeyIssuance._check_donation_box(box_data)
-        if result.get('status') != 'success':
-            # already paid (at another counter, or offline twice) or changed meanwhile
-            pos_order._box_not_closed(box_data, result.get('body'))
-            return order_id
-        try:
-            with self.env.cr.savepoint():
+            _logger.warning("POS order %s: donation box not closed: %s is not in Donation Box / POS Action",
+                            pos_order.name, self.env.user.login)
+        elif box_data and pos_order.state in ('paid', 'done', 'invoiced'):
+            KeyIssuance = self.env['key.issuance'].sudo()
+            result, collection, issuance = KeyIssuance._check_donation_box(box_data)
+            if result.get('status') == 'success':
                 KeyIssuance._apply_donation_box(collection, issuance, box_data)
                 pos_order._link_rider_collection(collection.id)
                 # the key issuance of the box: same order, session, POS and cashier
@@ -49,24 +42,10 @@ class POSOrder(models.Model):
                     (pos_order.pos_order_seq and pos_order._dn_number())
                     or box_data.get('receipt_number')
                     or pos_order.pos_reference or pos_order.name)
-        except Exception as error:  # the money is in: the order stays, someone settles the box
-            _logger.exception("POS order %s: donation box not closed", pos_order.name)
-            pos_order._box_not_closed(box_data, str(error), collection)
+            else:
+                # already closed (order synced twice) or changed meanwhile
+                _logger.warning("POS order %s: donation box not closed: %s", pos_order.name, result.get('body'))
         return order_id
-
-    def _box_not_closed(self, box_data, reason, collection=None):
-        """The order paid a box that could not be closed: the order is kept and
-        a note goes on the collection, so someone refunds or adjusts it."""
-        self.ensure_one()
-        _logger.warning("POS order %s: donation box not closed: %s", self.name, reason)
-        collection = (collection or self.env['rider.collection'].sudo().browse(
-            box_data.get('collection_id') or 0).exists()).sudo()
-        if collection:
-            collection.message_post(body=_(
-                "POS order %(order)s (%(amount)s) paid box %(box)s, but the box could not be closed: "
-                "%(reason)s. Refund or adjust it.",
-                order=self.pos_reference or self.name, amount=self.amount_total,
-                box=box_data.get('box_no') or collection.lot_id.name or '-', reason=reason or '-'))
 
     def _link_rider_collection(self, collection_id):
         """Keep on the rider collection the POS order that paid it and its DN #."""

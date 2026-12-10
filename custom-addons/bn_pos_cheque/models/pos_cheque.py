@@ -38,8 +38,6 @@ class POSCheque(models.Model):
     order_reference = fields.Char('Order Reference', compute="_set_details", store=True)
     bank_name = fields.Char('Bank Name')
     date = fields.Date('Cheque Date', index=True)
-    # re-deposits made offline at the POS and already applied (sent twice: once)
-    pos_redeposit_refs = fields.Char('POS Re-Deposit References', copy=False, readonly=True)
     bounce_count = fields.Integer('Bounce Count')
     amount = fields.Float('Amount', compute="_set_details", store=True)
     # Program modules add their own values (bn_welfare, bn_medical_equipment)

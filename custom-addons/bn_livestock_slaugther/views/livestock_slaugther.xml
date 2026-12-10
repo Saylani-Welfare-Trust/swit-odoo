@@ -7,7 +7,7 @@
         <field name="arch" type="xml">
             <tree delete="0">
                 <header>
-                    <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="pending transfers" name="action_open_order_transfer" type="object" class="btn-primary" />
+                    <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Order Transfer" name="action_open_order_transfer" type="object" class="btn-primary" />
                     <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Bulk Transfer" name="action_open_bulk_transfer" type="object" class="btn-primary" />
                     <button groups="bn_livestock_slaugther.livestock_slaugther_user_group" string="Bulk Cutting" name="action_bulk_cutting" type="object" class="btn-primary" />
                 </header>

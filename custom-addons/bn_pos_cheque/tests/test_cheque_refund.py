@@ -43,6 +43,10 @@ class TestChequeRefund(TransactionCase):
         return {'data': {'name': 'Order 9-9-%s' % order.id, 'pos_session_id': self.session.id, 'lines': [
             [0, 0, {'product_id': self.product.id, 'qty': -1, 'refunded_orderline_id': line.id}]]}}
 
+    def _ui_settle(self, order, name):
+        return {'data': {'name': name, 'pos_session_id': self.session.id,
+                         'pos_cheque_order_id': order.id, 'lines': []}}
+
     def test_pending_cheque_cannot_be_refunded(self):
         order = self._order('draft')
         self.assertIn('not cleared yet', self.env['pos.order'].check_cheque_refund(order.ids))
@@ -53,6 +57,8 @@ class TestChequeRefund(TransactionCase):
         # nor settled: the bank has not refused it
         with self.assertRaises(UserError):
             order._check_cheque_settle()
+        with self.assertRaises(UserError):
+            self.env['pos.order']._process_order(self._ui_settle(order, 'Order 9-9-901'), False, False)
         with self.assertRaises(UserError):
             order.pos_cheque_id.action_cancel()
         self.assertEqual(order.pos_cheque_id.state, 'draft')
@@ -73,18 +79,19 @@ class TestChequeRefund(TransactionCase):
         # a second settlement, or a refund afterwards, would pay it back twice
         self.assertTrue(self.env['pos.order'].check_cheque_settle(order.id))
         with self.assertRaises(UserError):
+            self.env['pos.order']._process_order(self._ui_settle(order, 'Order 9-9-903'), False, False)
+        with self.assertRaises(UserError):
             order.refund()
         self.assertIn('settled', self.env['pos.order'].check_cheque_refund(order.ids))
 
     def test_settle_also_counts_another_open_return(self):
-        """Two POS tabs settling the same bounced cheque: the second is seen
-        (the return itself is kept: see test_pos_offline)."""
+        """Two POS tabs settling the same bounced cheque: the second is refused."""
         order = self._order('bounce')
         self.env['pos.order'].create({
             'session_id': self.session.id, 'pos_cheque_order_id': order.id, 'pos_reference': 'Order 9-9-904', 'name': 'Settle 904',
             'amount_total': -1000, 'amount_tax': 0, 'amount_paid': -1000, 'amount_return': 0, 'state': 'paid'})
         with self.assertRaises(UserError):
-            order._check_cheque_settle(return_reference='Order 9-9-905')
+            self.env['pos.order']._process_order(self._ui_settle(order, 'Order 9-9-905'), False, False)
 
     def test_cleared_cheque_is_refunded_normally(self):
         order = self._order('clear')

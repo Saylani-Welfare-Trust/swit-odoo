@@ -32,7 +32,7 @@ class TestSadqaEJariya(TransactionCase):
         cls.user = user('sq_user', 'bn_sadqa_e_jariya.group_institutional_disbursement')
         cls.auditor = user('sq_audit', 'bn_sadqa_e_jariya.sadqa_e_jariya_audit_group')
         cls.admin = user('sq_admin', 'bn_sadqa_e_jariya.sadqa_e_jariya_admin_group')
-        cls.cashier = user('sq_pos', 'point_of_sale.group_pos_user')
+        cls.cashier = user('sq_pos', 'bn_sadqa_e_jariya.group_sadqa_jariya_pos_action')
         cls.employee = user('sq_none')
 
     def _institution(self, name):
@@ -137,12 +137,9 @@ class TestSadqaEJariya(TransactionCase):
         with self.assertRaises(AccessError):
             self.env['sadqa.jariya.area'].with_user(self.user).create({'name': 'X'})
         self.env['sadqa.jariya.area'].with_user(self.admin).create({'name': 'Admin Area'})
-        # paid through the bank, not at the POS: a cashier has no access
+        # the cashier disburses lines at the POS
         line = self.env['sadqa.jariya.line'].create({'application_id': application.id, 'collection_point': 'bank'})
-        with self.assertRaises(AccessError):
-            line.with_user(self.cashier).action_disbursed()
-        self.assertFalse(self.env.ref('bn_sadqa_e_jariya.group_sadqa_jariya_pos_action', raise_if_not_found=False))
-        line.action_disbursed()
+        line.with_user(self.cashier).action_disbursed()
         self.assertEqual(line.state, 'disbursed')
         # tiers: Administrator = Manager + Audit; Manager = User
         admin_groups = self.admin.groups_id
@@ -328,3 +325,30 @@ class TestSadqaEJariya(TransactionCase):
         self.env.company.send_whatsapp = False
         with self.assertRaisesRegex(UserError, 'switched off'):
             donee._send_sadqa_profile_whatsapp(self.env['ir.attachment'])
+
+    def test_portal_login_falls_back_to_sms(self):
+        """WhatsApp set up but failing: the login still reaches the donee by SMS"""
+        from unittest.mock import patch
+        self.env.company.write({
+            'send_sms': True, 'send_whatsapp': True,
+            'institution_login_whatsapp_template': 'login_tpl', 'institution_login_whatsapp_namespace': 'ns',
+        })
+        donee = self._institution('Fallback Masjid')
+        donee.write({'mobile': '3001234567', 'sadqa_portal_login': 'fallback@portal.test'})
+        application = self.env['sadqa.jariya'].create({'donee_id': donee.id})
+        self.assertEqual(application._portal_login_channels(), ['WhatsApp', 'SMS'])
+        WhatsApp, SMS = type(self.env['whatsapp.service']), type(self.env['sms.service'])
+        with patch.object(type(application), '_portal_call', return_value={}), \
+                patch.object(WhatsApp, 'send_text_template', side_effect=Exception('template rejected')), \
+                patch.object(SMS, 'send_sms', return_value=True) as sms:
+            action = application.action_reset_portal_password()
+        sms.assert_called_once()
+        self.assertEqual(action['params']['type'], 'warning')
+        self.assertIn('SMS', action['params']['message'])
+        self.assertIn('template rejected', action['params']['message'])
+        # both fail: nothing reached the donee, the officer is told
+        with patch.object(type(application), '_portal_call', return_value={}), \
+                patch.object(WhatsApp, 'send_text_template', side_effect=Exception('template rejected')), \
+                patch.object(SMS, 'send_sms', side_effect=Exception('no credit')):
+            with self.assertRaisesRegex(UserError, 'no credit'):
+                application.action_reset_portal_password()

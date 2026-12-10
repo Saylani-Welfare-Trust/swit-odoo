@@ -16,45 +16,16 @@
     <!-- Global rules, so they apply on top of the branch rules (group rules only add up):
          a user works on the prescriptions of the doctors they are listed on in Master Setup.
          Medical Administrators see everything, and so do Settings users unless they are marked Doctor. -->
-    <!-- read: also the prescriptions the user's doctors referred to another doctor (Referred By) -->
-    <record id="medical_prescription_doctor_read_rule" model="ir.rule">
-        <field name="name">Medical Prescription: the user's doctors and their referrals (read)</field>
-        <field name="model_id" ref="model_medical_prescription"/>
-        <field name="domain_force">[(1, '=', 1)] if user.has_group('bn_medical_pos.group_medical_manager') or (user.has_group('base.group_system') and not user.has_group('bn_medical_pos.group_medical_doctor')) else ['|', ('doctor_id.user_ids', 'in', user.ids), ('referred_by_id.user_ids', 'in', user.ids)]</field>
-        <field name="perm_read" eval="True"/>
-        <field name="perm_write" eval="False"/>
-        <field name="perm_create" eval="False"/>
-        <field name="perm_unlink" eval="False"/>
-    </record>
-
     <record id="medical_prescription_doctor_rule" model="ir.rule">
         <field name="name">Medical Prescription: the user's doctors</field>
         <field name="model_id" ref="model_medical_prescription"/>
         <field name="domain_force">[(1, '=', 1)] if user.has_group('bn_medical_pos.group_medical_manager') or (user.has_group('base.group_system') and not user.has_group('bn_medical_pos.group_medical_doctor')) else [('doctor_id.user_ids', 'in', user.ids)]</field>
-        <field name="perm_read" eval="False"/>
-        <field name="perm_write" eval="True"/>
-        <field name="perm_create" eval="True"/>
-        <field name="perm_unlink" eval="True"/>
-    </record>
-
-    <record id="medical_prescription_line_doctor_read_rule" model="ir.rule">
-        <field name="name">Medical Prescription Line: the user's doctors and their referrals (read)</field>
-        <field name="model_id" ref="model_medical_prescription_line"/>
-        <field name="domain_force">[(1, '=', 1)] if user.has_group('bn_medical_pos.group_medical_manager') or (user.has_group('base.group_system') and not user.has_group('bn_medical_pos.group_medical_doctor')) else ['|', ('prescription_id.doctor_id.user_ids', 'in', user.ids), ('prescription_id.referred_by_id.user_ids', 'in', user.ids)]</field>
-        <field name="perm_read" eval="True"/>
-        <field name="perm_write" eval="False"/>
-        <field name="perm_create" eval="False"/>
-        <field name="perm_unlink" eval="False"/>
     </record>
 
     <record id="medical_prescription_line_doctor_rule" model="ir.rule">
         <field name="name">Medical Prescription Line: the user's doctors</field>
         <field name="model_id" ref="model_medical_prescription_line"/>
         <field name="domain_force">[(1, '=', 1)] if user.has_group('bn_medical_pos.group_medical_manager') or (user.has_group('base.group_system') and not user.has_group('bn_medical_pos.group_medical_doctor')) else [('prescription_id.doctor_id.user_ids', 'in', user.ids)]</field>
-        <field name="perm_read" eval="False"/>
-        <field name="perm_write" eval="True"/>
-        <field name="perm_create" eval="True"/>
-        <field name="perm_unlink" eval="True"/>
     </record>
 
     <!-- A doctor sees only their own prescriptions: the global "doctor" rules above

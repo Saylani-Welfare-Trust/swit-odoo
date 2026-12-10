@@ -1,92 +1,95 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- Each main menu opens for its custom "Menu" group only.
-
-         The groups the standard module gives the menu are removed one by one (3)
-         and the custom group is added (4). The groups list is not replaced (6):
-         a replace would also take away groups other modules add to the same menu
-         (Purchase Audit on Accounting, User + Reporting on Inventory Reporting)
-         when this module is updated alone, and groups the administrator added. -->
 
     <!-- HR -->
     <record id="hr.menu_hr_root" model="ir.ui.menu">
         <field name="groups_id" eval="[
-            (3, ref('hr.group_hr_manager')),
-            (3, ref('hr.group_hr_user')),
-            (3, ref('base.group_user')),
-            (4, ref('bn_access_right.custom_employees_menu_group')),
+            (6, 0, [
+                ref('hr.group_hr_manager'),
+                ref('hr.group_hr_user'),
+                ref('bn_access_right.custom_employees_menu_group')
+            ])
         ]"/>
     </record>
-
-    <!-- App: base_install_request empties the groups (everyone sees Apps) -->
+    
+    <!-- App -->
     <record id="base.menu_management" model="ir.ui.menu">
         <field name="groups_id" eval="[
-            (3, ref('base.group_system')),
-            (4, ref('bn_access_right.custom_app_menu_group')),
+            (6, 0, [
+                ref('bn_access_right.custom_app_menu_group'),
+            ])
         ]"/>
     </record>
-
+    
     <!-- Contacts -->
     <record id="contacts.menu_contacts" model="ir.ui.menu">
         <field name="groups_id" eval="[
-            (3, ref('base.group_user')),
-            (3, ref('base.group_partner_manager')),
-            (4, ref('bn_access_right.custom_contacts_menu_group')),
+            (6, 0, [
+                ref('bn_access_right.custom_contacts_menu_group'),
+            ])
         ]"/>
     </record>
-
-    <!-- Dashboard (no standard groups) -->
+    
+    <!-- Dashboard -->
     <record id="spreadsheet_dashboard.spreadsheet_dashboard_menu_root" model="ir.ui.menu">
         <field name="groups_id" eval="[
-            (4, ref('bn_access_right.custom_dashboard_menu_group')),
+            (6, 0, [
+                ref('bn_access_right.custom_dashboard_menu_group'),
+            ])
         ]"/>
     </record>
-
+    
     <!-- Accounting -->
     <record id="account.menu_finance" model="ir.ui.menu">
         <field name="groups_id" eval="[
-            (3, ref('account.group_account_readonly')),
-            (3, ref('account.group_account_invoice')),
-            (4, ref('bn_access_right.custom_accounting_menu_group')),
+            (6, 0, [
+                ref('bn_access_right.custom_accounting_menu_group'),
+            ])
         ]"/>
     </record>
-
-    <!-- Expense (no standard groups) -->
+    
+    <!-- Expense -->
     <record id="hr_expense.menu_hr_expense_root" model="ir.ui.menu">
         <field name="groups_id" eval="[
-            (4, ref('bn_access_right.custom_expense_menu_group')),
+            (6, 0, [
+                ref('bn_access_right.custom_expense_menu_group'),
+            ])
         ]"/>
     </record>
 
     <!-- Inventory -->
     <record id="stock.menu_stock_root" model="ir.ui.menu">
         <field name="groups_id" eval="[
-            (3, ref('stock.group_stock_manager')),
-            (3, ref('stock.group_stock_user')),
-            (4, ref('bn_access_right.custom_inventory_menu_group')),
+            (6, 0, [
+                ref('bn_access_right.custom_inventory_menu_group'),
+            ])
         ]"/>
     </record>
-
+    
     <record id="stock.menu_warehouse_report" model="ir.ui.menu">
         <field name="groups_id" eval="[
-            (3, ref('stock.group_stock_manager')),
-            (4, ref('bn_access_right.custom_inventory_reporting_menu_group')),
+        (6, 0, [
+        ref('bn_access_right.custom_inventory_reporting_menu_group'),
+        ])
         ]"/>
     </record>
-
+    
     <!-- Manufacturing -->
     <record id="mrp.menu_mrp_root" model="ir.ui.menu">
         <field name="groups_id" eval="[
-            (3, ref('mrp.group_mrp_user')),
-            (3, ref('mrp.group_mrp_manager')),
-            (4, ref('bn_access_right.custom_manufacturing_menu_group')),
+            (6, 0, [
+                ref('bn_access_right.custom_manufacturing_menu_group'),
+            ])
         ]"/>
     </record>
 
-    <!-- Sales (no standard groups) -->
+    <!-- Sales -->
     <record id="sale.sale_menu_root" model="ir.ui.menu">
         <field name="groups_id" eval="[
-            (4, ref('bn_access_right.custom_sale_menu_group')),
+            (6, 0, [
+                ref('bn_access_right.custom_sale_menu_group'),
+            ])
         ]"/>
     </record>
+    
 </odoo>

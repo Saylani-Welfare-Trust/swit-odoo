@@ -29,8 +29,8 @@ class GatewayConfig(models.Model):
     account_id = fields.Many2one('account.account', string="Debit Account", tracking=True)
     product_id = fields.Many2one(
         'product.product', string="Fee Product", tracking=True,
-        help="Student fees: every line of the file is booked on this product (required). "
-             "The Course of the file is kept on the fee as information only.")
+        help="Student fees only: every line of the file is booked on this product, whatever its Course. "
+             "Empty: the Course is mapped to a product by the configuration lines.")
     bank_charges_account_id = fields.Many2one(
         'account.account', string="Bank Charges Account", tracking=True,
         help="Expense account for the charges the gateway keeps. The donation income is booked gross, "
@@ -47,8 +47,8 @@ class GatewayConfig(models.Model):
 
     is_fee = fields.Boolean(
         'Student Fees', tracking=True,
-        help="The file contains student fees (SMIT, PIAIC ...): every line is booked on the Fee Product "
-             "and the payers are tagged as students. No stock is moved.")
+        help="The file contains student fees (SMIT, PIAIC ...): the Course column is used as the product "
+             "and the payers are tagged as students.")
 
     gateway_config_line_ids = fields.One2many('gateway.config.line', 'gateway_config_id', string="Gateway Config Lines")
     gateway_config_header_ids = fields.One2many('gateway.config.header', 'gateway_config_id', string="Gateway Config Headers")
@@ -98,10 +98,10 @@ class GatewayConfig(models.Model):
         return journal
 
     def _get_product(self, name):
-        """Product of a file line: the Fee Product of a student fees gateway
-        (never the mapping lines), else the product mapped to the line's Product."""
+        """Product of a file line: the Fee Product of a student fees file,
+        else the product mapped to the line's Product / Course."""
         self.ensure_one()
-        if self.is_fee:
+        if self.is_fee and self.product_id:
             return self.product_id
         return self._get_product_line(name).product_id
 
@@ -141,11 +141,3 @@ class GatewayConfig(models.Model):
             [('type', '=', 'bank'), ('company_id', '=', self.env.company.id)], order='sequence, id', limit=1)
         if journal:
             self.search([('journal_id', '=', False)]).write({'journal_id': journal.id})
-        # fees imported before the Course was kept: take it from their import line
-        self.env.cr.execute("""
-            UPDATE donation d SET course = v.product
-              FROM valid_import_donation v
-             WHERE d.is_fee AND d.course IS NULL AND v.is_student
-               AND v.import_donation_id = d.import_donation_id
-               AND v.transaction_id = d.transaction_id AND v.product IS NOT NULL
-        """)

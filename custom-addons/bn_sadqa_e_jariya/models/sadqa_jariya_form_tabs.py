@@ -9,18 +9,6 @@ FORM_TABS = {
     'officer_form': ('officer', 'Officer Form'),
 }
 
-# (field, type) of every portal form field, compared between the donee's form and the officer's
-FORM_FIELDS = tuple((field_name(key), field_type) for section in FORM_SECTIONS for key, _label, field_type in section)
-
-
-def _comparable(value, field_type):
-    """What counts as the same answer: text without case / extra spaces, numbers by value, empty = 0"""
-    if field_type in ('char', 'text'):
-        return ' '.join((value or '').split()).casefold()
-    if field_type in ('integer', 'float'):
-        return round(value or 0, 2)
-    return value or False
-
 
 def _search_form_tab(submission):
     """Applications by their form of ``submission`` (needed to recompute the
@@ -54,20 +42,6 @@ def _form_tab_attrs():
                 rec[f'{prefix}_id'] = rec.form_ids.filtered(lambda f: f.submission == submission).sorted('id')[-1:]
 
     attrs['_compute_form_tab_ids'] = _compute_form_tab_ids
-
-    # ',field,field,' of the answers that differ between the donee's form and the (latest) officer's,
-    # shown in red on both tabs: "',institution_name,' in form_difference_names"
-    attrs['form_difference_names'] = fields.Char('Donee / Officer Differences', compute='_compute_form_difference_names')
-
-    @api.depends('form_ids')
-    def _compute_form_difference_names(self):
-        for rec in self:
-            donee, officer = rec.donee_form_id, rec.officer_form_id
-            names = [name for name, field_type in FORM_FIELDS
-                     if donee and officer and _comparable(donee[name], field_type) != _comparable(officer[name], field_type)]
-            rec.form_difference_names = ',%s,' % ','.join(names) if names else False
-
-    attrs['_compute_form_difference_names'] = _compute_form_difference_names
     return attrs
 
 

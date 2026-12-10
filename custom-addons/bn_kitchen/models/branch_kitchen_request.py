@@ -39,58 +39,16 @@ class BranchKitchenRequest(models.Model):
     # the kitchen that cooks for the branch (a location marked Is Kitchen Location; a
     # warehouse may hold several): ingredients from its warehouse's stock, dishes into it
     kitchen_location_id = fields.Many2one(
-        'stock.location', string="Kitchen", domain="[('id', 'in', allowed_kitchen_location_ids)]",
+        'stock.location', string="Kitchen", domain="[('is_kitchen_location', '=', True)]",
         default=lambda self: self._default_kitchen_location(),
-        help="The kitchen that produces this request (a location marked Is Kitchen Location of your "
-             "Branches / Sites' warehouses).")
-    allowed_kitchen_location_ids = fields.Many2many(
-        'stock.location', compute='_compute_allowed_locations', string='Kitchen Choices')
-    # a warehouse may keep its ingredients in several locations
-    ingredient_location_id = fields.Many2one(
-        'stock.location', string="Ingredients From",
-        compute='_compute_ingredient_location_id', store=True, readonly=False, precompute=True,
-        domain="[('id', 'in', allowed_ingredient_location_ids)]",
-        help="Where the ingredients are taken from: a stock location of the kitchen's warehouse "
-             "(by default its main stock).")
-    allowed_ingredient_location_ids = fields.Many2many(
-        'stock.location', compute='_compute_allowed_locations', string='Ingredient Location Choices')
-
-    @api.model
-    def _user_kitchens(self):
-        """The kitchens of the user's Branches / Sites' warehouses."""
-        # read as the user: the Branch / Site location rule keeps their own
-        return self.env['stock.location']._role_locations('is_kitchen_location')
+        help="The kitchen that produces this request (a location marked Is Kitchen Location): the "
+             "ingredients come from the stock of its warehouse.")
 
     @api.model
     def _default_kitchen_location(self):
-        """The only kitchen of the user's warehouses (several: chosen on the request)."""
-        kitchens = self._user_kitchens()
-        return kitchens if len(kitchens) == 1 else self.env['stock.location']
-
-    def _kitchen_stock_locations(self):
-        self.ensure_one()
-        warehouse = self.kitchen_location_id.sudo().warehouse_id
-        if not warehouse:
-            return self.env['stock.location']
-        return self.env['stock.location'].sudo().search(
-            [('usage', '=', 'internal'), ('warehouse_id', '=', warehouse.id),
-             ('id', '!=', self.kitchen_location_id.id)], order='complete_name').sudo(False)
-
-    @api.depends('kitchen_location_id')
-    @api.depends_context('uid')
-    def _compute_allowed_locations(self):
-        kitchens = self._user_kitchens()
-        for request in self:
-            request.allowed_kitchen_location_ids = kitchens | request.kitchen_location_id
-            request.allowed_ingredient_location_ids = request._kitchen_stock_locations()
-
-    @api.depends('kitchen_location_id')
-    def _compute_ingredient_location_id(self):
-        for request in self:
-            # kept while it is a location of the kitchen's warehouse
-            if request.ingredient_location_id and request.ingredient_location_id in request._kitchen_stock_locations():
-                continue
-            request.ingredient_location_id = request.kitchen_location_id.sudo().warehouse_id.lot_stock_id.sudo(False)
+        """The only kitchen (several: chosen on the request)."""
+        kitchens = self.env['stock.location'].sudo()._role_locations('is_kitchen_location')
+        return kitchens.sudo(False) if len(kitchens) == 1 else self.env['stock.location']
 
     type = fields.Selection(selection=type_selection, string="Type")
 
@@ -126,13 +84,9 @@ class BranchKitchenRequest(models.Model):
             raise UserError(_('Choose the Kitchen of %s.') % (self.name or self.branch_id.display_name))
         # the kitchen: ingredients from its warehouse's stock, dishes into it
         kitchen_loc = self.kitchen_location_id
-        if not kitchen_loc.warehouse_id:
+        warehouse_loc = kitchen_loc.warehouse_id.lot_stock_id
+        if not warehouse_loc:
             raise UserError(_('The kitchen %s is not in a warehouse.') % kitchen_loc.display_name)
-        # the request's Ingredients From location (a location of the kitchen's warehouse)
-        warehouse_loc = self.ingredient_location_id or kitchen_loc.warehouse_id.lot_stock_id
-        if warehouse_loc.warehouse_id != kitchen_loc.warehouse_id:
-            raise UserError(_('The ingredients of %(kitchen)s come from its own warehouse, not %(location)s.',
-                              kitchen=kitchen_loc.display_name, location=warehouse_loc.display_name))
 
         mo_ids = []
 

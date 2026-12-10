@@ -8,42 +8,6 @@ class TestEquipmentDoneeDomain(TransactionCase):
     """The Donee picker of Medical Equipment offers registered donees tagged
     Medical Equipment only (not the "Medical" patients of the Medical POS)."""
 
-    def test_existing_donee_gets_medical_equipment_tag(self):
-        Partner = self.env['res.partner']
-        donee_tag = self.env.ref('bn_profile_management.donee_partner_category')
-        existing = Partner.create({
-            'name': 'Existing ME Donee',
-            'category_id': [(6, 0, donee_tag.ids)],
-        })
-        request = self.env['medical.equipment'].create({'donee_id': existing.id})
-        medical_tag = self.env.ref('bn_profile_management.medical_partner_category')
-        self.assertIn(medical_tag, existing.category_id)
-        self.assertEqual(request.donee_id, existing)
-
-    def test_tag_added_by_equipment_user_on_registered_donee(self):
-        """An equipment user who cannot edit contacts picks a Registered donee (from the
-        record search): the request saves and the donee gets the Medical Equipment tag,
-        keeping its other tags."""
-        ref = self.env.ref
-        donee_tag = ref('bn_profile_management.donee_partner_category')
-        welfare_tag = ref('bn_profile_management.welfare_partner_category')
-        medical_tag = ref('bn_profile_management.medical_partner_category')
-        donee = self.env['res.partner'].create({
-            'name': 'Registered Welfare Donee', 'category_id': [(6, 0, (donee_tag | welfare_tag).ids)]})
-        donee.sudo()._profile_write({'state': 'register'})
-        user = self.env['res.users'].create({
-            'name': 'ME Clerk', 'login': 'me_clerk_tag', 'all_nodes': True,
-            'groups_id': [(6, 0, [ref('base.group_user').id,
-                                  ref('bn_medical_equipment.medical_equipment_user_group').id])]})
-        request = self.env['medical.equipment'].with_user(user).create({'donee_id': donee.id})
-        self.assertEqual(request.donee_id, donee)
-        self.assertEqual(donee.category_id, donee_tag | welfare_tag | medical_tag)
-        self.assertEqual(donee.state, 'register')
-        # choosing another donee later tags that one too
-        other = self.env['res.partner'].create({'name': 'Second Donee', 'category_id': [(6, 0, donee_tag.ids)]})
-        request.with_user(user).write({'donee_id': other.id})
-        self.assertIn(medical_tag, other.category_id)
-
     def test_only_medical_equipment_donees(self):
         ref = lambda name: self.env.ref('bn_profile_management.%s_partner_category' % name)
         Partner = self.env['res.partner']
@@ -86,7 +50,7 @@ class TestEquipmentLotsOnHand(TransactionCase):
 
 @tagged('post_install', '-at_install')
 class TestApproverReadsLines(TransactionCase):
-    """The Approval 1 / Approval 2 groups (Medical Equipment, no Inventory rights) open a
+    """The CEO / CFO approvers (Medical Equipment, no Inventory rights) open a
     request: its lines show the serials and the quantity on hand."""
 
     def test_approver_reads_lines(self):
@@ -112,9 +76,10 @@ class TestApproverReadsLines(TransactionCase):
 
 @tagged('post_install', '-at_install')
 class TestApprovals(TransactionCase):
-    """All medical equipment cases require Approval 1 and Approval 2."""
+    """A 100% deposit case needs the CEO only; 50% (and below, referred) the CEO
+    and the CFO, before the security deposit is taken."""
 
-    def test_all_cases_require_double_approval(self):
+    def test_single_and_double_approval(self):
         ref = self.env.ref
         product = self.env['product.product'].create({
             'name': 'ME Chair', 'detailed_type': 'product', 'tracking': 'serial', 'is_medical_equipment': True})
@@ -135,14 +100,12 @@ class TestApprovals(TransactionCase):
         full = request(1000)
         self.assertEqual(full.case_type, '100_percent')
         full.with_user(ceo).action_approval()
-        self.assertEqual(full.state, 'ceo_approval', '100% waits for Approval 2')
-        full.with_user(cfo).action_approval()
-        self.assertEqual(full.state, 'cfo_approval', '100% waits for final approval')
+        self.assertEqual(full.state, 'cfo_approval', 'ready for the security deposit')
 
         half = request(500)
         self.assertEqual(half.case_type, '50_percent')
         half.remarks_approval1 = half.remarks_approval2 = 'ok'
         half.with_user(ceo).action_approval()
-        self.assertEqual(half.state, 'ceo_approval', 'waits for Approval 2')
+        self.assertEqual(half.state, 'ceo_approval', 'waits for the CFO')
         half.with_user(cfo).action_approval()
         self.assertEqual(half.state, 'cfo_approval')

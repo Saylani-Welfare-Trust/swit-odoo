@@ -41,9 +41,8 @@ class MemberApproval(models.Model):
         'Remaining to transfer', compute='_compute_has_remaining', compute_sudo=True,
         help='Part of the request is not on a transfer yet (it was short at approval).')
     is_requisition_free = fields.Boolean(
-        'Shortage Left to Purchase', compute='_compute_is_requisition_free', search='_search_is_requisition_free',
-        help='Part of the shortage of this request is on no open (not cancelled) Purchase Request: a Purchase '
-             'Request can take it (a quantity lowered or a line removed on a Purchase Request comes back here).')
+        'Not on a Purchase Request', compute='_compute_is_requisition_free', search='_search_is_requisition_free',
+        help='The shortage of this request is on no open (not cancelled) Purchase Request.')
     purchase_requisition_count = fields.Integer(
         string='Purchase Request Count', compute='_compute_purchase_requisition_count')
     # what was bought for it: Purchase Orders, their receipts and vendor bills
@@ -149,23 +148,22 @@ class MemberApproval(models.Model):
         """Its Purchase Requests not cancelled (sudo: the requester need not be a purchase user)."""
         return self.sudo().purchase_requisition_ids.filtered(lambda r: r.state != 'cancel')
 
-    def _has_shortage_left_to_requisition(self):
-        self.ensure_one()
-        return any(line._qty_left_to_requisition() > 0 for line in self.sudo().line_ids)
-
-    @api.depends('purchase_requisition_ids.state', 'line_ids.to_requisition_qty')
+    @api.depends('purchase_requisition_ids.state')
     def _compute_is_requisition_free(self):
         for rec in self:
-            rec.is_requisition_free = rec._has_shortage_left_to_requisition()
+            rec.is_requisition_free = not rec._open_requisitions()
 
     def _search_is_requisition_free(self, operator, value):
         if operator not in ('=', '!=') or not isinstance(value, bool):
             raise UserError(_('Unsupported search.'))
-        # sudo: the purchaser need not see the requests' lines by their own rules
-        candidates = self.sudo().search([('has_shortage', '=', True)])
-        free = candidates.filtered(lambda r: r._has_shortage_left_to_requisition())
-        wanted = (operator == '=') == value
-        return [('id', 'in' if wanted else 'not in', free.ids)]
+        self.env['purchase.requisition'].flush_model(['state'])
+        self.env.cr.execute("""
+            SELECT DISTINCT rel.material_request_id FROM purchase_requisition_material_request_rel rel
+              JOIN purchase_requisition pr ON pr.id = rel.requisition_id WHERE pr.state != 'cancel'
+        """)
+        busy = [row[0] for row in self.env.cr.fetchall()]
+        free = (operator == '=') == value
+        return [('id', 'not in' if free else 'in', busy)]
 
     @api.depends('line_ids.product_id')
     def _compute_selected_product_ids(self):
@@ -201,9 +199,8 @@ class MemberApproval(models.Model):
             warehouse_ids = rec.user_id.scope_warehouse_ids.ids or self.env.user.scope_warehouse_ids.ids
             
             if warehouse_ids:
-                # the stock locations (not the view ones) of the user's warehouses
                 rec.source_location_domain = str([
-                    ('warehouse_id', 'in', warehouse_ids), ('usage', '=', 'internal'),
+                    ('warehouse_id', 'in', warehouse_ids),
                 ])
             else:
                 rec.source_location_domain = "[]"
@@ -442,11 +439,13 @@ class MemberApproval(models.Model):
         if self.state != 'pending':
             raise ValidationError(_('Only a request waiting for delivery can transfer its remaining products.'))
         free = self._source_quantities()
-        quantities = {line: min(line.remaining_qty, line._to_line_uom(free[line.product_id]))
+        quantities = {line: line.remaining_qty
                       for line in self.line_ids if line.remaining_qty > 0}
-        if not any(quantity > 0 for quantity in quantities.values()):
-            raise ValidationError(_('The remaining products are still not available at %s.',
-                                    self.source_location_id.display_name))
+        # quantities = {line: min(line.remaining_qty, line._to_line_uom(free[line.product_id]))
+        #               for line in self.line_ids if line.remaining_qty > 0}
+        # if not any(quantity > 0 for quantity in quantities.values()):
+        #     raise ValidationError(_('The remaining products are still not available at %s.',
+        #                             self.source_location_id.display_name))
         picking = self._create_transfer_for(quantities, _('%s (remaining)', self.name))
         self.message_post(body=_('Remaining products transferred: %s', picking._get_html_link()))
         return self.action_view_transfers()

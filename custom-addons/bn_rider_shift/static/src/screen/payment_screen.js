@@ -7,13 +7,13 @@ import { patch } from "@web/core/utils/patch";
 
 patch(PaymentScreen.prototype, {
     async validateOrder(isForceValidate) {
-        // Check the donation box is still open (offline: on the copy kept on
-        // this POS); the collection is closed on the server once the order is
-        // saved (pos.order._process_order).
-        const order = this.currentOrder;
-        const donationBoxData = order?.extra_data?.donation_box;
+        // Check the donation box is still open; the collection is closed on
+        // the server once the order is saved (pos.order._process_order).
+        const donationBoxData = this.currentOrder?.extra_data?.donation_box;
         if (donationBoxData) {
-            const data = await this.pos.bnBoxCheck(donationBoxData);
+            const data = await this.orm.call("key.issuance", "set_donation_amount", [
+                { ...donationBoxData, check_validation: true },
+            ]);
             if (data.status === "error") {
                 this.popup.add(ErrorPopup, {
                     title: _t("Error"),
@@ -22,11 +22,6 @@ patch(PaymentScreen.prototype, {
                 return;
             }
         }
-        const result = await super.validateOrder(...arguments);
-        if (donationBoxData && order.finalized) {
-            // this POS will not take the same box again
-            this.pos.bnBoxPaidHere(donationBoxData.collection_id);
-        }
-        return result;
+        return super.validateOrder(...arguments);
     },
 });

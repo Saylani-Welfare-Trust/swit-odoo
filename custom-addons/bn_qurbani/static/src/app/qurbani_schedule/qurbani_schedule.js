@@ -24,7 +24,6 @@ export class QurbaniSchedule extends AbstractAwaitablePopup {
             selectedSlot: null,
             selectedSlotId: null,   // ✅ ADDED
             name: "",
-            offline: false,
         });
 
         this.defaultCity = this.pos.config.city_id?.[1]?.split('/')?.pop() || "";
@@ -36,10 +35,11 @@ export class QurbaniSchedule extends AbstractAwaitablePopup {
     async loadData() {
         const productId = this.product.id;
 
-        // offline: the slots kept on this POS (offline/qurbani_offline.js)
-        const { data, offline } = await this.pos.bnQurbaniSlots(productId);
-        this.state.data = data;
-        this.state.offline = offline;
+        this.state.data = await this.orm.call(
+            "distribution.schedule",
+            "get_distribution_details",
+            [productId]
+        );
 
         if (this.defaultCity && this.state.data[this.defaultCity]) {
             this.state.selectedCity = this.defaultCity;
@@ -118,7 +118,11 @@ export class QurbaniSchedule extends AbstractAwaitablePopup {
             return;
         }
 
-        const result = await this.pos.bnQurbaniCheckDay(slot.day_id);
+        const result = await this.orm.call(
+            "qurbani.day",
+            "validate_qurbani_day",
+            [slot.day_id] // adjust according to your slot structure
+        );
 
         if (!result.valid) {
             this.notification.add(result.message, {

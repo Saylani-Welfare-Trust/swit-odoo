@@ -12,19 +12,6 @@
         </field>
     </record>
 
-    <!-- The search view is shared with the customer invoices: only offered on the bills -->
-    <record id="view_account_invoice_filter_inherit_source_document" model="ir.ui.view">
-        <field name="name">account.invoice.select.inherit.source.document</field>
-        <field name="model">account.move</field>
-        <field name="inherit_id" ref="account.view_account_invoice_filter"/>
-        <field name="arch" type="xml">
-            <xpath expr="//field[@name='ref']" position="after">
-                <field name="invoice_origin" string="Source Document"
-                       invisible="context.get('default_move_type') in ('out_invoice', 'out_refund', 'out_receipt')"/>
-            </xpath>
-        </field>
-    </record>
-
     <record id="view_invoice_tree_inherit_bulk_date_ref" model="ir.ui.view">
         <field name="name">account.move.tree.inherit.bulk.date.ref</field>
         <field name="model">account.move</field>

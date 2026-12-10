@@ -38,35 +38,46 @@ patch(ProvisionalPopup.prototype, {
             return;
         }
 
-        // the loan: from the server, or offline from this POS
-        const { loan, offline } = await this.pos.bnMfFindLoan(this.state.microfinance_request_no);
-        if (!loan) {
+        const payload = {
+            microfinance_request_no: this.state.microfinance_request_no,
+            amount: this.state.amount,
+            security_desposit: true
+        }
+
+        const data = await this.orm.call('microfinance.installment', "get_microfinance_security_deposit", [payload]);
+
+        if (data.status !== 'success') {
             this.popup.add(ErrorPopup, {
                 title: _t("Error"),
-                body: offline
-                    ? _t("Microfinance request not found on this POS (offline): the deposit can be taken once the connection is back.")
-                    : _t("No request found against enter number."),
+                body: data.body || _t("Microfinance request not found."),
             });
             return;
         }
-        const deposit = loan.deposit || false;
-        if (deposit && deposit.state === 'paid') {
-            this.notification.add(_t("Security deposit already paid"), { type: "info" });
+
+        payload.security_deposit_id = data.deposit_id || null;  // Will be null if deposit doesn't exist
+        payload.microfinance_id = data.id;  // Store microfinance_id for creating record if needed
+        payload.amount = data.amount;  // Store amount from microfinance request
+
+        if (data.state === 'paid') {
+            this.notification.add(_t("Security deposit already paid"), {
+                type: "info",
+            });
             this.cancel();
             return;
         }
-        const amount = deposit ? deposit.amount : loan.security_deposit;
-        const payload = {
-            microfinance_request_no: loan.name,
-            record_number: loan.name,
-            microfinance_id: loan.id,
-            security_deposit_id: deposit ? deposit.id : null,
-            amount,
-            security_desposit: true,
-        };
 
         const productName = this.pos.company.microfinance_security_depsoit_product;
-        const product = this.pos.bnMfProduct("microfinance_security_depsoit_product");
+        const securityProduct = await this.orm.searchRead(
+            'product.product',
+            [
+                ['name', '=', productName],
+                ['detailed_type', '=', 'service'],
+                ['available_in_pos', '=', true]
+            ],
+            ['id'],
+            { limit: 1 }
+        );
+        const product = securityProduct.length && this.pos.db.get_product_by_id(securityProduct[0].id);
         if (!product) {
             this.popup.add(ErrorPopup, {
                 title: _t("Error"),
@@ -74,14 +85,20 @@ patch(ProvisionalPopup.prototype, {
             });
             return;
         }
-        this.notification.add(
-            deposit ? _t("Existing deposit found") : _t("Security deposit will be created upon payment"),
-            { type: "info" }
-        );
+
+        if (data.deposit_exists) {
+            this.notification.add(_t("Existing deposit found"), {
+                type: "info",
+            });
+        } else {
+            this.notification.add(_t("Security deposit will be created upon payment"), {
+                type: "info",
+            });
+        }
 
         // Set customer from donee_id
-        if (loan.donee_id) {
-            const partner = await this.getOrLoadPartner(loan.donee_id);
+        if (data.donee_id) {
+            const partner = await this.getOrLoadPartner(data.donee_id);
             if (partner) {
                 this.assignPartnerToOrder(partner, selectedOrder);
             }
@@ -94,7 +111,7 @@ patch(ProvisionalPopup.prototype, {
 
         selectedOrder.add_product(product, {
             quantity: 1,
-            price_extra: amount,
+            price_extra: data.amount,
         });
         selectedOrder.set_receive_voucher(true);
 

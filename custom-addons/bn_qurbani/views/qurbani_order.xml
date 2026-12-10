@@ -38,7 +38,7 @@
                             <field name="donor_id" string="Donor" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="1" />
                             <label for="mobile"/>
                             <div style="display: flex;">
-                                <field options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="1" style="width: 30% !important;" name="country_code_id" context="{'bn_phone_code': True}" nolabel="1" /> 
+                                <field options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="1" style="width: 30% !important;" name="country_code_id" nolabel="1" /> 
                                 <field style="width: 70% !important;" name="mobile" readonly="1" nolabel="1" />
                             </div>
                             <field name="currency_id" invisible="pos_qurbani_order != False"/>

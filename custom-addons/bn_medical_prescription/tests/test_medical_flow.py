@@ -9,8 +9,8 @@ from odoo.tests import TransactionCase, tagged
 from odoo.tools.safe_eval import safe_eval
 
 
-class MedicalCase(TransactionCase):
-    """A Medical & Health counter with its doctors, products and a patient."""
+@tagged('post_install', '-at_install')
+class TestMedicalFlow(TransactionCase):
 
     @classmethod
     def setUpClass(cls):
@@ -85,10 +85,6 @@ class MedicalCase(TransactionCase):
     def _stock(self, qty):
         self.env['stock.quant']._update_available_quantity(self.medicine, self.location, qty)
 
-
-@tagged('post_install', '-at_install')
-class TestMedicalFlow(MedicalCase):
-
     def test_doctors_follow_the_selected_products(self):
         doctors = self.session.pos_get_medical_doctors(self.consultation.ids)
         self.assertEqual([doctor['id'] for doctor in doctors], self.doctor.ids)
@@ -140,45 +136,6 @@ class TestMedicalFlow(MedicalCase):
             prescription.with_user(self.doctor_user).write({'state': 'approved'})
         with self.assertRaises(AccessError):
             prescription.with_user(self.doctor_user).write({'doctor_id': self.other_doctor.id})
-
-    def test_referral_to_another_doctor(self):
-        _order, prescription = self._till()
-        Prescription = self.env['medical.prescription']
-        as_doctor = prescription.with_user(self.doctor_user)
-        as_doctor.write({'line_ids': [(0, 0, {'product_id': self.medicine.id, 'qty': 1})]})
-        as_doctor.write({'referred_doctor_id': self.other_doctor.id})
-        # the prescription is the other doctor's, with the products they are listed on as its Category
-        self.assertEqual(prescription.doctor_id, self.other_doctor)
-        self.assertEqual(prescription.referred_by_id, self.doctor)
-        self.assertEqual(prescription.category_product_ids, self.other_service)
-        self.assertEqual(prescription.category_name, self.other_service.display_name)
-        self.assertIn(prescription, Prescription.with_user(self.other_user).search([]))
-        prescription.with_user(self.other_user).write({'note': 'Seen by Dr. B'})
-        # the referring doctor still reads it, but no longer changes it
-        self.assertIn(prescription, Prescription.with_user(self.doctor_user).search([]))
-        lines = self.env['medical.prescription.line'].with_user(self.doctor_user).search(
-            [('prescription_id', '=', prescription.id)])
-        self.assertEqual(lines.product_id, self.medicine)
-        with self.assertRaises(AccessError):
-            as_doctor.write({'note': 'Changed by Dr. A'})
-        with self.assertRaises(AccessError):
-            as_doctor.action_approve()
-        # Referred By is set by the referral only
-        with self.assertRaises(AccessError):
-            prescription.with_user(self.other_user).write({'referred_by_id': False})
-
-    def test_referral_needs_draft_and_a_doctor_category(self):
-        _order, prescription = self._till()
-        no_products = self.env['medical.doctor'].create({'name': 'Dr. C', 'user_ids': [(6, 0, self.other_user.ids)]})
-        with self.assertRaises(UserError):
-            prescription.with_user(self.doctor_user).write({'referred_doctor_id': no_products.id})
-        self.assertEqual(prescription.doctor_id, self.doctor)
-        as_doctor = prescription.with_user(self.doctor_user)
-        as_doctor.write({'line_ids': [(0, 0, {'product_id': self.medicine.id, 'qty': 1})]})
-        self._stock(1)
-        as_doctor.action_approve()
-        with self.assertRaises(UserError):
-            prescription.with_user(self.doctor_user).write({'referred_doctor_id': self.other_doctor.id})
 
     def test_doctor_with_only_doctor_and_menu_groups(self):
         _order, prescription = self._till()

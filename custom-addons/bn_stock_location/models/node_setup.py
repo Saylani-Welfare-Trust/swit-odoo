@@ -13,10 +13,6 @@ _logger = logging.getLogger(__name__)
 NATIONAL_GROUP_XMLIDS = ('base.group_system', 'account.group_account_manager', 'account.group_account_user',
                          'bn_stock_location.stock_scope_unrestricted_group')
 NATIONAL_GROUP_NAME_PARTS = ('audit', 'cfo')
-# groups whose id holds "audit" but are not the Audit role: the Audit Trail module's
-# own menu / user / manager / administrator tiers (only its Audit tier is national)
-NOT_NATIONAL_GROUP_XMLIDS = ('bn_audit_trail.group_audit_trail_root', 'bn_audit_trail.group_audit_trail_user',
-                             'bn_audit_trail.group_audit_trail_manager', 'bn_audit_trail.group_audit_trail_admin')
 # the location-based inputs of the previous versions, read from their tables when
 # they still exist (upgrade): Allowed Locations / Warehouses of the user, and the
 # dashboards' access lists (bn_dashboard)
@@ -126,7 +122,6 @@ class NodeSetup(models.AbstractModel):
     @api.model
     def _named_national_groups(self):
         data = self.env['ir.model.data'].sudo().search([('model', '=', 'res.groups'), ('module', '=like', 'bn\\_%')])
-        data = data.filtered(lambda d: '%s.%s' % (d.module, d.name) not in NOT_NATIONAL_GROUP_XMLIDS)
         return self.env['res.groups'].sudo().browse(
             data.filtered(lambda d: any(part in d.name.lower() for part in NATIONAL_GROUP_NAME_PARTS)).mapped('res_id')).exists()
 
@@ -158,7 +153,7 @@ class NodeSetup(models.AbstractModel):
     def _fill_national(self):
         candidates = self.env['res.users'].sudo().search([('share', '=', False), ('all_nodes', '=', False)])
         users = self._national_users(candidates)
-        users.write({'all_nodes': True, 'all_nodes_by_role': True})
+        users.write({'all_nodes': True})
         return len(users)
 
     # ------------------------------------------------------------------
@@ -240,9 +235,8 @@ class NodeSetup(models.AbstractModel):
         html += section(_('National users (All Branches / Sites)'),
                         _('They see every Branch / Site. Review this list: remove All Branches / Sites from anyone '
                           'who should be limited to some Branches / Sites (Users > Inventory tab).'),
-                        [_('User'), _('Why'), _('Allowed Branches / Sites when not national')],
-                        [[u.display_name, _('National role') if u.all_nodes_by_role else _('Ticked by hand'),
-                          names(u.allowed_node_ids)] for u in data['national']])
+                        [_('User'), _('Allowed Branches / Sites when not national')],
+                        [[u.display_name, names(u.allowed_node_ids)] for u in data['national']])
         html += section(_('Documents without a Branch / Site'),
                         _('Their POS, location, warehouse and creator give none, so only national users see them. '
                           'Correct the set-up above, then press "Update documents".'),

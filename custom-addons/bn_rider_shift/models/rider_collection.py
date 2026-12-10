@@ -231,39 +231,9 @@ class RiderCollection(models.Model):
         return self.env['res.users'], False
 
     @api.model
-    def _pos_box_collections(self):
-        """The collections a POS cashier may close: submitted, with an amount,
-        and within the cashier's Branch / Site rules (as in the backend). The
-        cashier has no read right on collections, so they are read as
-        superuser after these checks."""
-        self.env['key.issuance']._check_pos_box_access()
-        domain = [('amount', '!=', 0), ('state', '=', 'donation_submit')]
-        if not self.env.su:
-            rule_domain = self.env['ir.rule']._compute_domain(self._name, 'read')
-            if rule_domain:
-                domain = domain + rule_domain
-        return self.sudo().search(domain)
-
-    def _pos_box_entry(self):
-        self.ensure_one()
-        return {
-            'id': self.id,
-            'day': self.day,
-            'date': self.date,
-            'lot_id': self.lot_id.id if self.lot_id else False,
-            'box_no': self.lot_id.name if self.lot_id else '',
-            'shop_name': self.shop_name,
-            'contact_person': self.contact_person,
-            'contact_number': self.contact_number,
-            'box_location': self.box_location,
-            'amount': self.amount,
-            'rider_id': self.rider_id.id,
-            'state': self.state,
-        }
-
-    @api.model
     def get_rider_collection(self):
-        collection_ids = self._pos_box_collections()
+        self.env['key.issuance']._check_pos_box_access()
+        collection_ids = self.sudo().search([('amount', '!=', 0), ('state', '=', 'donation_submit')])
 
         if not collection_ids:
             return {
@@ -273,38 +243,22 @@ class RiderCollection(models.Model):
 
         return {
             "status": "success",
-            'collection_ids': [collection._pos_box_entry() for collection in collection_ids],
+            'collection_ids': [{
+                'id': collection.id,
+                'day': collection.day,
+                'date': collection.date,
+                'lot_id': collection.lot_id.id if collection.lot_id else False,
+                'box_no': collection.lot_id.name if collection.lot_id else '',
+                'shop_name': collection.shop_name,
+                'contact_person': collection.contact_person,
+                'contact_number': collection.contact_number,
+                'box_location': collection.box_location,
+                'amount': collection.amount,
+                'rider_id': collection.rider_id.id
+            } for collection in collection_ids],
             'rider_ids': [
                 {'id': rider.id, 'name': rider.name}
                 for rider in collection_ids.mapped('rider_id')
             ]
-        }
-
-    @api.model
-    def bn_pos_box_collections(self, session_id=False):
-        """What the POS keeps to close boxes offline: the open collections of
-        this cashier, each already checked as set_donation_amount does (its
-        donor, or why it cannot be closed), their riders and donors."""
-        collections = self._pos_box_collections()
-        KeyIssuance = self.env['key.issuance'].sudo()
-        entries = []
-        for collection in collections:
-            entry = collection._pos_box_entry()
-            result, _collection, _issuance = KeyIssuance._check_donation_box(dict(
-                entry, collection_id=collection.id))
-            entry['donor_id'] = result.get('donor_id') or False
-            entry['error'] = result.get('body') if result.get('status') != 'success' else False
-            entries.append(entry)
-        partners = self.env['res.partner'].sudo().browse(
-            {entry['donor_id'] for entry in entries if entry['donor_id']})
-        session = self.env['pos.session'].browse(session_id).exists() if session_id else False
-        if session:
-            partner_fields = session._loader_params_res_partner()['search_params']['fields']
-        else:
-            partner_fields = ['name', 'mobile', 'phone', 'email']
-        return {
-            'collections': entries,
-            'riders': [{'id': rider.id, 'name': rider.name} for rider in collections.rider_id],
-            'partners': partners.read(partner_fields) if partners else [],
         }
     

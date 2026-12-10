@@ -4,8 +4,6 @@ import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment
 import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
 import { _t } from "@web/core/l10n/translation";
 import { patch } from "@web/core/utils/patch";
-import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
-import { newQurbaniRef } from "@bn_qurbani/app/offline/qurbani_offline";
 
 patch(PaymentScreen.prototype, {
     async validateOrder(isForceValidate) {
@@ -75,27 +73,7 @@ patch(PaymentScreen.prototype, {
                 order_lines: this.prepareOrderLines(currentOrder.get_orderlines()),
             };
 
-            let data;
-            try {
-                data = await this.env.services.orm.silent.call("qurbani.order", "create_qurbani_record", [payload]);
-            } catch (error) {
-                if (!isConnectionLost(error)) {
-                    throw error;
-                }
-                // offline: the server books it when the paid order arrives, once
-                const ref = newQurbaniRef(this.pos.pos_session.id);
-                currentOrder.set_source_document(ref);
-                currentOrder.set_qurbani(true);
-                currentOrder.extra_data = {
-                    ...(currentOrder.extra_data || {}),
-                    qurbani_booking: { offline_ref: ref, order_lines: payload.order_lines },
-                };
-                this.notification.add(
-                    _t("Offline: the Qurbani is booked when the order reaches the server (%s).", ref),
-                    { type: "warning" }
-                );
-                return super.validateOrder(isForceValidate);
-            }
+            const data = await this.orm.call("qurbani.order", "create_qurbani_record", [payload]);
             if (!data || data.status !== "success") {
                 this.popup.add(ErrorPopup, {
                     title: _t("Error"),

@@ -3,8 +3,6 @@ from odoo.exceptions import AccessError, UserError
 from odoo.osv import expression
 
 PRESCRIPTION_SEARCH_LIMIT = 50
-# kept on the POS for offline work: the most recently approved first
-PRESCRIPTION_KEEP_LIMIT = 500
 
 
 class PosSession(models.Model):
@@ -38,23 +36,6 @@ class PosSession(models.Model):
         domain += [('product_ids', 'in', product.ids) for product in products]
         doctors = self.env['medical.doctor'].sudo().search(domain) if products else self.env['medical.doctor']
         return [{'id': doctor.id, 'name': doctor.name} for doctor in doctors]
-
-    def pos_medical_offline_data(self):
-        """What a Medical & Health counter keeps to work offline: the approved
-        prescriptions waiting for their bill (with their patients) and the
-        doctors with the products they are listed on."""
-        self._check_medical_counter()
-        company = self.config_id.company_id
-        prescriptions = self.env['medical.prescription'].sudo().search(
-            [('state', '=', 'approved'), ('company_id', '=', company.id)],
-            limit=PRESCRIPTION_KEEP_LIMIT, order='approved_date desc, id desc')
-        doctors = self.env['medical.doctor'].sudo().search(
-            ['|', ('company_id', '=', False), ('company_id', '=', company.id)])
-        return {
-            'prescriptions': prescriptions._pos_data(self),
-            'doctors': [{'id': doctor.id, 'name': doctor.name, 'product_ids': doctor.product_ids.ids}
-                        for doctor in doctors],
-        }
 
     def pos_get_till_prescription(self, order_id):
         """The number of the draft prescription made by a paid till, printed on it"""

@@ -14,12 +14,14 @@ export class ChequePopup extends AbstractAwaitablePopup {
     static template = "bn_pos_cheque.ChequePopup";
 
     async get_pos_cheque() {
+        const shop = this.pos.config.id;
+
         const offset = (this.state.currentPage - 1) * this.state.limit;
-        // from the server, else (offline) the cheques kept on this POS
-        const result = await this.pos.bnChequeList(offset, this.state.limit);
+            
+        const result = await this.orm.call('pos.order', 'get_cheque_pos_order', [shop, offset, this.state.limit]);
+        
         this.state.chequeorder = result.orders;
         this.state.totalRecords = result.total_count;
-        this.state.offline = result.offline;
     }
 
     setup() {
@@ -35,7 +37,6 @@ export class ChequePopup extends AbstractAwaitablePopup {
             currentPage: 1,
             totalRecords: 0,
             limit: 10,
-            offline: false,
             isFilterVisible: false
         });
 
@@ -62,33 +63,27 @@ export class ChequePopup extends AbstractAwaitablePopup {
     }
 
     async searchChequeNumber(){
+        const shop = this.pos.config.id;
+        
         const text = this.searchInput.el.value
 
         this.state.currentPage = 1;
-        const result = await this.pos.bnChequeList(0, this.state.limit, text);
+        const result = await this.orm.call('pos.order', 'get_cheque_pos_order_specific', [shop, text]);
+        
         this.state.chequeorder = result.orders;
         this.state.totalRecords = result.total_count;
-        this.state.offline = result.offline;
     }
 
     async reDeposite(orderID){
-        const result = await this.pos.bnChequeRedeposit(orderID);
-        if (result.status !== "success") {
-            this.notification.add(result.body, { type: 'warning' });
-        } else if (result.offline) {
-            this.notification.add(
-                _t("No connection: the re-deposit (%s) is saved on this POS and applied when the connection is back.", result.ref),
-                { type: 'warning', sticky: true });
-        } else {
-            this.notification.add(_t("Cheque re-deposited"), { type: 'success' });
-        }
+        await this.orm.call('pos.order', 'redeposite_cheque', [orderID, this.pos.config.id]);
+        this.notification.add(_t("Cheque re-deposited"), { type: 'success' });
         await this.get_pos_cheque(); // Refresh the data
     }
     
     async settleOrder(orderID){
         const selectedOrder = this.pos.get_order();
         // only a bounced cheque, settled once (checked again when the return is saved)
-        const refusal = await this.pos.bnChequeSettleRefusal(orderID);
+        const refusal = await this.orm.call('pos.order', 'check_cheque_settle', [orderID]);
         if (refusal) {
             this.notification.add(refusal, { type: 'danger', sticky: true });
             return;
@@ -107,18 +102,25 @@ export class ChequePopup extends AbstractAwaitablePopup {
     }
 
     /**
-     * Process pos order record (from the server, else the copy kept on this POS)
+     * Process pos order record
      */
     async processPOSOrderRecord(selectedOrder, orderID) {
         try {
-            const record = await this.pos.bnChequeOrderRecord(orderID);
-            if (record) {
+            const record = await this.orm.searchRead(
+                'pos.order',
+                [['id', '=', orderID]],
+                ['name', 'state', 'partner_id', 'lines', 'bank_name', 'cheque_number', 'cheque_date'],
+                { limit: 1 }
+            );
+
+            if (record && record.length > 0) {
                 this.returnCheque = {
-                    bank_name: record.bank_name,
-                    cheque_number: record.cheque_number,
-                    cheque_date: record.cheque_date,
+                    bank_name: record[0].bank_name || "",
+                    cheque_number: record[0].cheque_number || "",
+                    cheque_date: record[0].cheque_date || "",
                 };
-                await this.handleRecordFound(record, selectedOrder);
+
+                await this.handleRecordFound(record[0], selectedOrder);
             } else {
                 this.handleRecordNotFound();
             }
@@ -155,29 +157,81 @@ export class ChequePopup extends AbstractAwaitablePopup {
      */
     async handleRecordFound(orderRecord, selectedOrder) {
         // Process all record components
-        if (!orderRecord.lines.length) {
-            this.notification.add("No products configured for this order", { type: 'warning' });
-        } else {
-            let addedProductsCount = 0;
-            for (const line of orderRecord.lines) {
-                if (await this.addProductLine(line, selectedOrder)) {
-                    addedProductsCount++;
-                }
-            }
-            this.notifyProductAdditionResult(addedProductsCount);
-        }
+        await this.processPOSOrderLines(orderRecord, selectedOrder);
         await this.processPartner(orderRecord, selectedOrder);
+        
+        // Log current state and close popup
         super.confirm();
+        
+        return orderRecord.state;
+    }
+
+    /**
+     * Process order lines and add products to POS order
+     */
+    async processPOSOrderLines(orderRecord, selectedOrder) {
+        if (!this.hasPOSOrderLines(orderRecord)) {
+            return;
+        }
+
+        const orderLines = await this.fetchPOSOrderLines(orderRecord);
+        const addedProductsCount = await this.addProductsToOrder(orderLines, selectedOrder);
+        
+        this.notifyProductAdditionResult(addedProductsCount);
+    }
+
+    /**
+     * Check if order has lines
+     */
+    hasPOSOrderLines(orderRecord) {
+        if (!orderRecord.lines || orderRecord.lines.length === 0) {
+            this.notification.add(
+                "No products configured for this order",
+                { type: 'warning' }
+            );
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Fetch order lines from database
+     */
+    async fetchPOSOrderLines(orderRecord) {
+        const orderLines = await this.orm.searchRead(
+            'pos.order.line',
+            [['id', 'in', orderRecord.lines]],
+            ['product_id', 'qty', 'price_subtotal_incl'],
+            {}
+        );
+        
+        return orderLines;
+    }
+
+    /**
+     * Add products to POS order
+     */
+    async addProductsToOrder(orderLines, selectedOrder) {
+        let addedProductsCount = 0;
+        
+        for (let line of orderLines) {
+            if (await this.addProductLine(line, selectedOrder)) {
+                addedProductsCount++;
+            }
+        }
+        
+        return addedProductsCount;
     }
 
     /**
      * Add individual product line to order
      */
     async addProductLine(line, selectedOrder) {
-        const productId = line.product_id;
-        if (!productId) {
+        if (!line.product_id || !line.product_id[0]) {
             return false;
         }
+
+        const productId = line.product_id[0];
         const product = this.pos.db.get_product_by_id(productId);
         
         if (!product) {
@@ -191,8 +245,6 @@ export class ChequePopup extends AbstractAwaitablePopup {
             quantity: -qty,
             price: line.price_subtotal_incl / qty,
             merge: false,
-            // kept when the donor (and their pricelist) is set afterwards
-            extras: { price_type: "manual" },
         });
         
         return true;
@@ -222,10 +274,11 @@ export class ChequePopup extends AbstractAwaitablePopup {
      * Process partner assignment
      */
     async processPartner(orderRecord, selectedOrder) {
-        const partnerId = orderRecord.partner_id;
-        if (!partnerId) {
+        if (!orderRecord.partner_id || !orderRecord.partner_id[0]) {
             return;
         }
+
+        const partnerId = orderRecord.partner_id[0];
         let partner = await this.getOrLoadPartner(partnerId);
         
         if (partner) {
@@ -242,12 +295,7 @@ export class ChequePopup extends AbstractAwaitablePopup {
         let partner = this.pos.db.get_partner_by_id(partnerId);
         
         if (!partner) {
-            try {
-                partner = await this.loadPartnerFromServer(partnerId);
-            } catch {
-                // offline and not kept on this POS: the cashier chooses the donor
-                partner = null;
-            }
+            partner = await this.loadPartnerFromServer(partnerId);
         }
         
         return partner;

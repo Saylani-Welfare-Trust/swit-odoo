@@ -21,137 +21,291 @@ patch(ReceivingPopup.prototype, {
         return super.confirmProgram(...arguments);
     },
 
-    /** The loan typed in: from the server, or offline from this POS. */
-    async findMicrofinanceLoan() {
-        const { loan, offline } = await this.pos.bnMfFindLoan(this.state.record_number);
-        if (!loan) {
-            this.notification.add(
-                offline
-                    ? "Record not found on this POS (offline): it can be paid once the connection is back."
-                    : "Record not found",
-                { type: "warning" }
-            );
-        }
-        return loan;
-    },
-
-    _mfInstallmentProduct() {
-        const product = this.pos.bnMfProduct("microfinance_intallement_product");
-        if (!product) {
-            this.popup.add(ErrorPopup, {
-                title: "Error",
-                body: `${this.pos.company.microfinance_intallement_product} product not loaded in POS session.`,
-            });
-        }
-        return product;
-    },
-
-    async _mfSetDonee(loan, selectedOrder) {
-        if (loan.donee_id) {
-            const partner = await this.getOrLoadPartner(loan.donee_id);
-            if (partner) {
-                this.assignPartnerToOrder(partner, selectedOrder);
-            }
-        }
-    },
-
     /**
-     * Installment: all unpaid installments are kept on the order; one line with
-     * the amount due this month (else the oldest due), which the cashier can change.
+     * Process Microfinance record
      */
     async processMicrofinanceRecord(selectedOrder) {
         try {
-            const loan = await this.findMicrofinanceLoan();
-            if (!loan) return;
-            if (loan.has_recovery) {
+            const record = await this.orm.searchRead(
+                'microfinance',
+                ['|', ['name', '=', this.state.record_number], ['old_system_record', '=', this.state.record_number]],
+                ['name', 'state', 'donee_id', 'microfinance_line_ids', 'microfinance_recovery_line_ids'],
+                { limit: 1 }
+            );
+            if (!record.length) return this.handleRecordNotFound();
+            
+            if (record[0].microfinance_recovery_line_ids && record[0].microfinance_recovery_line_ids.length > 0) {
                 this.notification.add(
                     "Recovery lines are created for this record. You cannot process installments.",
                     { type: 'danger' }
                 );
                 return;
             }
-            if (loan.state !== 'done') {
+            if (record[0].state !== 'done') {
                 this.notification.add("Unauthorized Request State", { type: 'warning' });
                 return;
             }
-            const lines = loan.lines || [];
-            if (!lines.length) {
-                this.notification.add("No unpaid microfinance installments found", { type: 'warning' });
-                return;
+
+            const microfinanceLineIds = await this.handleMicrofinanceLines(record[0], selectedOrder);
+            if (!microfinanceLineIds) return;
+
+            // Add partner to order
+            if (record[0].donee_id && record[0].donee_id[0]) {
+                const partnerId = record[0].donee_id[0];
+                let partner = await this.getOrLoadPartner(partnerId);
+                if (partner) {
+                    this.assignPartnerToOrder(partner, selectedOrder);
+                }
             }
-            const product = this._mfInstallmentProduct();
-            if (!product) return;
 
-            const now = new Date();
-            const dueThisMonth = lines.find((l) => {
-                if (!l.due_date) return false;
-                const [year, month] = l.due_date.split("-").map(Number);
-                return month - 1 === now.getMonth() && year === now.getFullYear();
-            });
-            const suggestedAmount = (dueThisMonth || lines[0]).remaining_amount;
-
-            selectedOrder.add_product(product, { quantity: 1, price_extra: suggestedAmount });
-            this.notification.add(
-                `Loaded ${lines.length} unpaid installment(s). Suggested amount: ${suggestedAmount}. You can modify the amount.`,
-                { type: "info" }
-            );
-            await this._mfSetDonee(loan, selectedOrder);
-            this.addExtraOrderData(selectedOrder, loan, lines.map((l) => ({ ...l })));
+            this.addExtraOrderData(selectedOrder, record[0], microfinanceLineIds);
             this._closeConfirmed();
+
         } catch (error) {
             this.handleProcessingError(error);
         }
     },
 
-    /** Recovery: the recovery installments due this month or overdue, each on its own line. */
+    /**
+     * Process Microfinance Recovery record
+     */
     async processMicrofinanceRecoveryRecord(selectedOrder) {
         try {
-            const loan = await this.findMicrofinanceLoan();
-            if (!loan) return;
+            const record = await this.orm.searchRead(
+                'microfinance',
+                ['|', ['name', '=', this.state.record_number], ['old_system_record', '=', this.state.record_number]],
+                ['name', 'state', 'donee_id', 'microfinance_recovery_line_ids'],
+                { limit: 1 }
+            );
+
+            if (!record.length) return this.handleRecordNotFound();
             // Recovery lines exist once the loan is sent to recovery.
-            if (!['done', 'in_recovery'].includes(loan.state)) {
+            if (!['done', 'in_recovery'].includes(record[0].state)) {
                 this.notification.add("Unauthorized Request State", { type: 'warning' });
                 return;
             }
-            if (!loan.has_recovery) {
-                this.notification.add("No microfinance recovery lines found for this record", { type: 'warning' });
-                return;
-            }
-            const lines = loan.recovery_lines || [];
-            if (!lines.length) {
-                this.notification.add("No unpaid microfinance recovery installments found", { type: 'warning' });
-                return;
-            }
-            // due this month or before (overdue): oldest first
-            const now = new Date();
-            const thisMonth = now.getFullYear() * 12 + now.getMonth();
-            const monthOf = (l) => {
-                const [year, month] = l.due_date.split("-").map(Number);
-                return year * 12 + month - 1;
-            };
-            const due = lines
-                .filter((l) => l.due_date && monthOf(l) <= thisMonth)
-                .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
-            if (!due.length) {
-                this.notification.add("No microfinance recovery installments due this month or overdue", { type: 'warning' });
-                return;
-            }
-            const overdue = due.filter((l) => monthOf(l) < thisMonth).length;
-            const product = this._mfInstallmentProduct();
-            if (!product) return;
 
-            for (const line of due) {
-                selectedOrder.add_product(product, { quantity: 1, price_extra: line.amount });
+            const microfinanceRecoveryLineIds = await this.handleMicrofinanceRecoveryLines(record[0], selectedOrder);
+            if (!microfinanceRecoveryLineIds) return;
+
+            // Add partner to order
+            if (record[0].donee_id && record[0].donee_id[0]) {
+                const partnerId = record[0].donee_id[0];
+                let partner = await this.getOrLoadPartner(partnerId);
+                if (partner) {
+                    this.assignPartnerToOrder(partner, selectedOrder);
+                }
             }
-            this.notification.add(
-                `Added ${due.length} recovery installment(s)` + (overdue ? `, ${overdue} of them overdue` : ""),
-                { type: "success" });
-            await this._mfSetDonee(loan, selectedOrder);
-            this.addExtraOrderData(selectedOrder, loan, due.map((l) => ({ id: l.id, amount: l.amount })));
+
+            this.addExtraOrderData(selectedOrder, record[0], microfinanceRecoveryLineIds);
             this._closeConfirmed();
+
         } catch (error) {
             this.handleProcessingError(error);
         }
+    },
+
+    /**
+     * Handle found microfinance record
+     * - Loads ALL unpaid installment lines (sorted by due_date)
+     * - Adds product with suggested amount (first due installment or current month if exists)
+     * - POS user can modify the amount, payment will adjust installments accordingly
+     */
+    async handleMicrofinanceLines(record, selectedOrder) {
+        if (!record.microfinance_line_ids || !record.microfinance_line_ids.length) {
+            this.notification.add(
+                "No microfinance lines found for this record",
+                { type: 'warning' }
+            );
+            return;
+        }
+
+        // Fetch ALL unpaid lines (paid_amount = 0 or partial), sorted by due_date
+        const lines = await this.orm.searchRead(
+            'microfinance.line',
+            [['id', 'in', record.microfinance_line_ids], ['state', '!=', 'paid']],
+            ['id', 'amount', 'paid_amount', 'due_date', 'remaining_amount'],
+            { order: 'due_date asc' }
+        );
+
+        if (!lines.length) {
+            this.notification.add(
+                "No unpaid microfinance installments found",
+                { type: 'warning' }
+            );
+            return;
+        }
+
+        // Load installment product
+        const mfProduct = await this.orm.searchRead(
+            'product.product',
+            [
+                ['name', '=', this.pos.company.microfinance_intallement_product],
+                ['detailed_type', '=', 'service'],
+                ['available_in_pos', '=', true]
+            ],
+            ['id'],
+            { limit: 1 }
+        );
+
+        if (!mfProduct.length) {
+            await this.popup.add(ErrorPopup, {
+                title: "Error",
+                body: `${this.pos.company.microfinance_intallement_product} product not found or not available in POS.`
+            });
+            return;
+        }
+
+        const product = this.pos.db.get_product_by_id(mfProduct[0].id);
+        if (!product) {
+            await this.popup.add(ErrorPopup, {
+                title: "Error",
+                body: "Microfinance Installment product not loaded in POS session."
+            });
+            return;
+        }
+
+        // Current date values
+        const now = new Date();
+        const currentMonth = now.getMonth();
+        const currentYear = now.getFullYear();
+
+        // Find installment due this month (if any) to use as default amount
+        let suggestedAmount = 0;
+        const dueThisMonth = lines.find(l => {
+            if (!l.due_date) return false;
+            const [year, month, day] = l.due_date.split("-").map(Number);
+            return month - 1 === currentMonth && year === currentYear;
+        });
+
+        if (dueThisMonth) {
+            // Use remaining amount of current month installment as suggestion
+            suggestedAmount = dueThisMonth.remaining_amount || (dueThisMonth.amount - (dueThisMonth.paid_amount || 0));
+        } else {
+            // No due this month, use first unpaid line's remaining amount as suggestion
+            const firstUnpaid = lines[0];
+            suggestedAmount = firstUnpaid.remaining_amount || (firstUnpaid.amount - (firstUnpaid.paid_amount || 0));
+        }
+
+        // Prepare all unpaid lines data for payment processing
+        let allUnpaidLines = lines.map(line => ({
+            id: line.id,
+            amount: line.amount,
+            paid_amount: line.paid_amount || 0,
+            remaining_amount: line.remaining_amount || (line.amount - (line.paid_amount || 0)),
+            due_date: line.due_date
+        }));
+
+        // Add single product line with suggested amount (POS user can modify)
+        selectedOrder.add_product(product, {
+            quantity: 1,
+            price_extra: suggestedAmount
+        });
+
+        this.notification.add(
+            `Loaded ${lines.length} unpaid installment(s). Suggested amount: ${suggestedAmount}. You can modify the amount.`,
+            { type: "info" }
+        );
+
+        // Return all unpaid lines for payment processing
+        return allUnpaidLines;
+    },
+    
+    async handleMicrofinanceRecoveryLines(record, selectedOrder) {
+        if (!record.microfinance_recovery_line_ids || !record.microfinance_recovery_line_ids.length) {
+            this.notification.add(
+                "No microfinance recovery lines found for this record",
+                { type: 'warning' }
+            );
+            return;
+        }
+
+        const lines = await this.orm.searchRead(
+            'microfinance.recovery.line',
+            [['id', 'in', record.microfinance_recovery_line_ids], ['paid_amount', '=', 0]],
+            ['id', 'amount', 'due_date'],
+            {}
+        );
+
+        if (!lines.length) {
+            this.notification.add(
+                "No unpaid microfinance recovery installments found",
+                { type: 'warning' }
+            );
+            return;
+        }
+
+        // Current date values
+        const now = new Date();
+        const currentMonth = now.getMonth();
+        const currentYear = now.getFullYear();
+
+        // Filter only lines due THIS month
+        const dueThisMonth = lines.filter(l => {
+            if (!l.due_date) return false;
+
+            // parse in a safe way to prevent timezone shift
+            const [year, month, day] = l.due_date.split("-").map(Number);
+            const due = new Date(year, month - 1, day);
+
+            return due.getMonth() === currentMonth && due.getFullYear() === currentYear;
+        });
+
+        if (!dueThisMonth.length) {
+            this.notification.add(
+                "No microfinance recovery installments due this month",
+                { type: 'warning' }
+            );
+            return;
+        }
+
+        // Load installment product
+        const mfProduct = await this.orm.searchRead(
+            'product.product',
+            [
+                ['name', '=', this.pos.company.microfinance_intallement_product],
+                ['detailed_type', '=', 'service'],
+                ['available_in_pos', '=', true]
+            ],
+            ['id'],
+            { limit: 1 }
+        );
+
+        if (!mfProduct.length) {
+            await this.popup.add(ErrorPopup, {
+                title: "Error",
+                body: `${this.pos.company.microfinance_intallement_product} product not found or not available in POS.`
+            });
+            return;
+        }
+
+        const product = this.pos.db.get_product_by_id(mfProduct[0].id);
+        if (!product) {
+            await this.popup.add(ErrorPopup, {
+                title: "Error",
+                body: "Microfinance Installment product not loaded in POS session."
+            });
+            return;
+        }
+
+        let microfinanceRecoveryLineIds = [];
+
+        // Add all installments due this month
+        for (const line of dueThisMonth) {
+            const orderline = selectedOrder.add_product(product, {
+                quantity: 1,
+                price_extra: line.amount
+            });
+
+            microfinanceRecoveryLineIds.push({ id: line.id, amount: line.amount });
+        }
+
+        this.notification.add(
+            `Added ${dueThisMonth.length} installment(s) due this month`,
+            { type: "success" }
+        );
+
+        return microfinanceRecoveryLineIds;
     },
 
     addExtraOrderData(selectedOrder, record, lineIds=null) {

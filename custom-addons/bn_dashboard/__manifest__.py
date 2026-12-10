@@ -25,7 +25,6 @@
         'views/profit_loss_views.xml',
         'views/livestock_dashboard_views.xml',
         'views/shariah_dashboard_views.xml',
-        'views/server_status_views.xml',
         'views/res_users_views.xml',
     ],
     'assets': {

@@ -25,8 +25,8 @@ def _with_stock_scope(user):
         })
     return user
 
-class ImportCase(TransactionCase):
-    """Shared set-up: accounts, journal, products, a gateway, a user and a manager."""
+@tagged('post_install', '-at_install')
+class TestImportDonation(TransactionCase):
 
     @classmethod
     def setUpClass(cls):
@@ -85,10 +85,6 @@ class ImportCase(TransactionCase):
         (70007, 'Existing Ali', '3005550000', None, None, '2026-10-01', 80, 'Zakat', ''),
         (70008, 'No Income', '3004440000', None, None, '2026-10-01', 90, 'Sadqa', ''),
     ]
-
-
-@tagged('post_install', '-at_install')
-class TestImportDonation(ImportCase):
 
     def test_validate_classifies_every_row(self):
         batch = self._batch(self.ROWS)
@@ -272,71 +268,3 @@ class TestImportDonation(ImportCase):
         self.assertFalse(gateway._get_journal(self.env.company))
         gateway.journal_id = self.journal
         self.assertEqual(gateway._get_journal(self.env.company), self.journal)
-
-
-@tagged('post_install', '-at_install')
-class TestImportFees(ImportCase):
-    """Student fees: the gateway's Fee Product, never the mapping lines; no stock."""
-
-    FEE_HEADERS = ['Transaction ID', 'Name', 'Cell Number', 'CNIC No.', 'Email', 'Date', 'Amount', 'Course', 'Reference']
-    FEE_ROWS = [
-        (80001, 'Student One', '03001230001', None, None, '2026-10-01', 3000, 'Python', ''),
-        (80002, 'Student Two', '03001230002', None, None, '2026-10-01', 2000, '', ''),
-    ]
-
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        env = cls.env
-        # storable on purpose: a fee must still move no stock
-        cls.fee_product = env['product.product'].create({
-            'name': 'Course Fee T', 'type': 'product', 'property_account_income_id': cls.income.id})
-        HeaderType = env['header.type']
-        types = {n: HeaderType.search([('name', '=', n)], limit=1) or HeaderType.create({'name': n})
-                 for n in cls.FEE_HEADERS}
-        cls.fee_gateway = env['gateway.config'].create({
-            'name': 'Test Fees', 'type': 'gateway', 'is_fee': True, 'product_id': cls.fee_product.id,
-            'account_id': cls.bank.id, 'journal_id': cls.journal.id,
-            'gateway_config_header_ids': [(0, 0, {'name': n, 'header_type_id': types[n].id, 'position': -1})
-                                          for n in cls.FEE_HEADERS],
-            # a mapping line that must NOT be used for fees
-            'gateway_config_line_ids': [(0, 0, {'name': 'Python', 'product_id': cls.zakat.id})]})
-
-    def _fee_batch(self):
-        workbook = openpyxl.Workbook()
-        workbook.active.append(self.FEE_HEADERS)
-        for row in self.FEE_ROWS:
-            workbook.active.append(list(row))
-        buffer = io.BytesIO()
-        workbook.save(buffer)
-        return self.env['import.donation'].with_user(self.user).create({
-            'name': 'Fees', 'gateway_config_id': self.fee_gateway.id,
-            'import_file': base64.b64encode(buffer.getvalue())})
-
-    def test_fee_uses_the_gateway_fee_product_and_moves_no_stock(self):
-        batch = self._fee_batch()
-        batch.action_validate_excel_file()
-        self.assertEqual(len(batch.valid_import_donation_ids), 2, batch.invalid_import_donation_ids.mapped('reason'))
-        batch.action_upload()
-        fees = batch.donation_ids
-        self.assertEqual(fees.product_id, self.fee_product, 'Fee Product of the gateway, not the Python line')
-        self.assertEqual(set(fees.mapped('is_fee')), {True})
-        self.assertEqual(fees.filtered(lambda d: d.transaction_id == '80001').course, 'Python')
-        batch.with_user(self.manager).action_confirm()
-        self.assertFalse(batch.picking_id, 'fees move no stock')
-        self.assertAlmostEqual(sum(batch.journal_entry_id.sudo().line_ids.mapped('credit')), 5000)
-
-    def test_fee_gateway_without_fee_product_refuses_the_lines(self):
-        self.fee_gateway.product_id = False
-        batch = self._fee_batch()
-        batch.action_validate_excel_file()
-        self.assertFalse(batch.valid_import_donation_ids)
-        self.assertTrue(all('Fee Product' in r for r in batch.invalid_import_donation_ids.mapped('reason')))
-
-    def test_fee_gateway_clears_the_warehouse(self):
-        from odoo.tests import Form
-        with Form(self.env['import.donation']) as form:
-            form.name = 'Fees form'
-            form.gateway_config_id = self.fee_gateway
-            self.assertFalse(form.warehouse_id)
-            self.assertFalse(form.picking_type_id)

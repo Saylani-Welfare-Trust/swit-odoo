@@ -47,13 +47,9 @@ class StockWarehouse(models.Model):
         product = product.sudo()
         if not product or product.type != 'product':
             return 0.0
-        try:
-            warehouse = self.sudo()._warehouse_for_branch(branch) if branch else self.browse()
-        except UserError:
-            # several warehouses and no Default Warehouse: all of them
-            warehouse = self.sudo()._branch_warehouses(branch)
+        warehouse = self.sudo()._warehouse_for_branch(branch) if branch else self.browse()
         if warehouse:
-            product = product.with_context(warehouse=warehouse.ids)
+            product = product.with_context(warehouse=warehouse.id)
         return product.qty_available
 
 

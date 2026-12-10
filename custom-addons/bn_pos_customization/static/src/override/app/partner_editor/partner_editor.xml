@@ -56,7 +56,7 @@
                                 <t t-foreach="countries.list" t-as="country" t-key="country.id">
                                     <option t-att-value="country.phone_code"
                                             t-att-selected="(changes.country_code_id ? country.phone_code == changes.country_code_id : country.phone_code == '92')">
-                                        <t t-esc="country.name"/><t t-if="country.phone_code"> (+<t t-esc="country.phone_code"/>)</t>
+                                        <t t-esc="country.name"/>
                                     </option>
                                 </t>
                             </select>

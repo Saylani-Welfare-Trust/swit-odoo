@@ -42,14 +42,15 @@ class SadqaJariyaRecurringLine(models.Model):
     quantity = fields.Float('Quantity', default=1.0)
     on_hand_qty = fields.Float(
         string='On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
-        help="On hand at the line's Source Location (else in its Branch / Site's warehouses).")
+        help="On hand in the warehouse of the line's Branch / Site.")
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 
-    @api.depends('product_id', 'node_id', 'source_location_id')
+    @api.depends('product_id', 'node_id')
     def _compute_on_hand_qty(self):
-        # at the line's Source Location, else in its Branch / Site's warehouses
+        # in the warehouse of the line's Branch / Site
+        Warehouse = self.env['stock.warehouse']
         for rec in self:
-            rec.on_hand_qty = rec._bn_on_hand(rec.product_id)
+            rec.on_hand_qty = Warehouse._on_hand_for_branch(rec.product_id, rec.node_id)
 
     amount = fields.Monetary('Amount', currency_field='currency_id')
     state = fields.Selection(state_selection, string='State', default='draft')
@@ -158,9 +159,11 @@ class SadqaJariyaRecurringLine(models.Model):
         for line in self.filtered(lambda l: l.disbursement_category_id.name == 'In Kind'):
             if line.state != 'draft':
                 raise ValidationError(_('A delivery is only created for a Draft line (%s).') % line.display_name)
-            # the line's Source / Destination Location (default: the branch warehouse
-            # holding the product); its warehouse gives the operation type
-            picking_type, location_src, location_dest = line._bn_route()
+            # the Sadqa e Jariya Delivery operation type of the line's branch warehouse (else the user's)
+            picking_type = self.env['stock.warehouse']._get_program_type(
+                'sadqa_jariya', branch=line.pos_analytic_account_id or line.analytic_account_id)
+            location_src = picking_type.default_location_src_id or picking_type.warehouse_id.lot_stock_id
+            location_dest = picking_type.default_location_dest_id or self.env.ref('stock.stock_location_customers')
             picking = self.env['stock.picking'].create({
                 'partner_id': line.donee_id.id,
                 'picking_type_id': picking_type.id,

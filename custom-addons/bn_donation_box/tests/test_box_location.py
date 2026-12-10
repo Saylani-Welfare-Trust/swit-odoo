@@ -70,8 +70,6 @@ class TestBoxCity(TransactionCase):
         cls.karachi = new('Karachi B', new('Sindh B', country))
         cls.gulberg = new('Gulberg B', cls.lahore)
         cls.gulshan = new('Gulshan B', cls.karachi)
-        cls.model_town = new('Model Town B', cls.lahore)
-        cls.head_office = new('Head Office B', country)
         cls.warehouse = env['stock.warehouse'].create({'name': 'Box City WH', 'code': 'BXC', 'node_id': cls.gulberg.id})
         cls.user = env['res.users'].create({
             'name': 'Box City User', 'login': 'box_city_user',
@@ -89,35 +87,19 @@ class TestBoxCity(TransactionCase):
 
     def _registration(self, request, **vals):
         return self.env['donation.box.registration.installation'].sudo().create(dict({
-            'donation_box_request_id': request.id, 'city_id': self.lahore.id}, **vals))
+            'donation_box_request_id': request.id, 'city_id': self.karachi.id}, **vals))
 
     def test_registration_node_is_the_requests(self):
-        """The Branch / Site of a registration is its request's when that lies in
-        the box's City / Zone, and follows a correction of the request."""
+        """The Branch / Site of a registration is its request's, not the City /
+        Zone it is in nor its creator's, and follows a correction of the request."""
         request = self.env['donation.box.request'].sudo().create({'warehouse_id': self.warehouse.id, 'picking_type_id': False})
-        registration = self._registration(request)
+        registration = self._registration(request, zone_id=self.gulshan.id)
         self.assertEqual(registration.node_id, self.gulberg)
         other = self.env['stock.warehouse'].create({'name': 'Box City WH 2', 'code': 'BXD',
-                                                     'node_id': self.model_town.id})
+                                                     'node_id': self.gulshan.id})
         request.warehouse_id = other
-        self.assertEqual(request.node_id, self.model_town)
-        self.assertEqual(registration.node_id, self.model_town, 'follows its request')
-
-    def test_request_from_another_place(self):
-        """A box in Karachi whose (old) request was issued at Head Office, or in
-        Lahore, is not moved there: it takes its Zone, else its City."""
-        head_office = self.env['stock.warehouse'].create({'name': 'Box HO WH', 'code': 'BXH',
-                                                          'node_id': self.head_office.id})
-        request = self.env['donation.box.request'].sudo().create({'warehouse_id': head_office.id, 'picking_type_id': False})
-        self.assertEqual(request.node_id, self.head_office)
-        box = self._registration(request, city_id=self.karachi.id)
-        self.assertEqual(box.node_id, self.karachi, 'its City, not Head Office')
-        box.zone_id = self.gulshan
-        self.assertEqual(box.node_id, self.gulshan, 'its Zone when set')
-        lahore_box = self._registration(
-            self.env['donation.box.request'].sudo().create({'warehouse_id': self.warehouse.id, 'picking_type_id': False}),
-            city_id=self.karachi.id)
-        self.assertEqual(lahore_box.node_id, self.karachi, 'a Lahore request does not move a Karachi box')
+        self.assertEqual(request.node_id, self.gulshan)
+        self.assertEqual(registration.node_id, self.gulshan, 'follows its request')
 
     def test_registration_without_request(self):
         registration = self.env['donation.box.registration.installation'].sudo().create(
@@ -143,31 +125,6 @@ class TestBoxCity(TransactionCase):
         self.assertEqual(counts['donation.box.registration.installation'], 1)
         registration.invalidate_recordset(['node_id'])
         self.assertEqual(registration.node_id, self.gulberg)
-
-    def test_upgrade_moves_boxes_out_of_head_office(self):
-        """The upgrade gives boxes stuck on their request's Head Office their
-        own City, notes it on the box, and their complaints follow."""
-        import importlib.util, os
-        head_office = self.env['stock.warehouse'].create({'name': 'Box HO WH 2', 'code': 'BXI',
-                                                          'node_id': self.head_office.id})
-        request = self.env['donation.box.request'].sudo().create({'warehouse_id': head_office.id, 'picking_type_id': False})
-        box = self._registration(request, city_id=self.karachi.id)
-        complaint = self.env['donation.box.complain.center'].sudo().create({
-            'donation_box_registration_installation_id': box.id, 'city_id': self.karachi.id})
-        self.env.cr.execute('UPDATE donation_box_registration_installation SET node_id = %s WHERE id = %s',
-                            (self.head_office.id, box.id))
-        self.env.cr.execute('UPDATE donation_box_complain_center SET node_id = %s WHERE id = %s',
-                            (self.head_office.id, complaint.id))
-        self.env.invalidate_all()
-        path = os.path.join(os.path.dirname(__file__), '..', 'migrations', '17.0.1.8.6', 'post-migrate.py')
-        spec = importlib.util.spec_from_file_location('box_mig_1886', path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        module.migrate(self.env.cr, '17.0.1.8.5')
-        self.env.invalidate_all()
-        self.assertEqual(box.node_id, self.karachi)
-        self.assertEqual(complaint.node_id, self.karachi)
-        self.assertIn('Branch / Site corrected', box.message_ids[:1].body)
 
     def _employee(self, name, branch):
         return self.env['hr.employee'].create({

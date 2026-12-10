@@ -7,11 +7,6 @@
         <field name="model">shariah.law.config</field>
         <field name="arch" type="xml">
             <form string="Shariah Law Configuration">
-                <header>
-                    <button name="action_sync_now" string="Sync Now" type="object" class="btn-primary"
-                            groups="bn_shariah_law.shariah_law_admin_group"
-                            help="Run every enabled sync now, without waiting for the scheduled actions."/>
-                </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_view_logs" string="View Logs" type="object" class="oe_stat_button" icon="fa-history"/>

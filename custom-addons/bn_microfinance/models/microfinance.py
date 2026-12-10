@@ -83,7 +83,7 @@ class Microfinance(models.Model):
     _inherit = ['step.activity.mixin', 'mail.thread', 'mail.activity.mixin']
 
 
-    name = fields.Char('Name', default="NEW", copy=False)
+    name = fields.Char('Name', default="NEW")
     old_system_record = fields.Char('Old System Record')
     microfinance_pdc_line_ids = fields.One2many('microfinance.pdc.line', 'microfinance_id', string="PDC Lines")
     donee_id = fields.Many2one('res.partner', string="Donee", domain=tag_domain('donee', 'individual', 'microfinance', registered=True))
@@ -100,20 +100,7 @@ class Microfinance(models.Model):
     picking_ids = fields.Many2many('stock.picking', string="Picking")
     sd_slip_id = fields.Many2one('microfinance.installment', 'SD Slip')
     recovered_location_id = fields.Many2one('stock.location', string="Recovery Location")
-    warehouse_location_id = fields.Many2one(
-        'stock.location', string="Warehouse Location", domain="[('id', 'in', allowed_warehouse_location_ids)]",
-        help="Where the asset is delivered from: any stock location of your Branches / Sites' warehouses.")
-    allowed_warehouse_location_ids = fields.Many2many(
-        'stock.location', compute='_compute_allowed_warehouse_location_ids', string='Warehouse Location Choices')
-
-    # a field dependency: a new form gets its choices (a compute without one is left out of the form)
-    @api.depends('warehouse_location_id')
-    @api.depends_context('uid')
-    def _compute_allowed_warehouse_location_ids(self):
-        # the stock locations of the user's Branches / Sites (sub-locations included)
-        locations = self.env['stock.warehouse']._stock_locations()
-        for rec in self:
-            rec.allowed_warehouse_location_ids = locations | rec.warehouse_location_id
+    warehouse_location_id = fields.Many2one('stock.location', string="Warehouse Location")
     
     product_domain = fields.Many2many('product.product', string="Product Domain", compute="_compute_product_domain", store=True)
     microfinance_scheme_line_ids = fields.Many2many(
@@ -783,8 +770,6 @@ class Microfinance(models.Model):
         if not self.in_recovery:
             if not self.warehouse_location_id:
                 raise ValidationError(_('Please select the Warehouse Location the asset is delivered from.'))
-            if self.warehouse_location_id.usage != 'internal':
-                raise ValidationError(_('%s is not a stock location.') % self.warehouse_location_id.display_name)
         # the stock check is Stop Negative Stock's: without it the delivery may go below zero
         if not self.in_recovery and (self.warehouse_location_id.company_id or self.env.company).stop_negative_stock:
             Quant = self.env['stock.quant'].sudo()

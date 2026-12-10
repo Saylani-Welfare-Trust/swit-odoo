@@ -62,10 +62,8 @@ class PosOrder(models.Model):
         if exclude_orders:
             domain.append(('order_id', 'not in', exclude_orders.ids))
         pending = defaultdict(float)
-        lines = self.env['pos.order.line'].sudo().search(domain)
-        # goods their program moves itself (not the POS) take nothing here
-        for line in lines - lines.order_id._bn_stock_elsewhere_lines():
-            pending[line.product_id.id] += line.qty
+        for group in self.env['pos.order.line'].sudo()._read_group(domain, ['product_id'], ['qty:sum']):
+            pending[group[0].id] += group[1]
         return pending
 
     def _bn_check_stock(self):
@@ -76,8 +74,7 @@ class PosOrder(models.Model):
             if not order.company_id.stop_negative_stock or order.picking_ids:
                 continue
             wanted = defaultdict(float)
-            lines = order.lines - order._bn_stock_elsewhere_lines()
-            for line in lines.filtered(lambda l: l.product_id.type == 'product'):
+            for line in order.lines.filtered(lambda l: l.product_id.type == 'product'):
                 wanted[line.product_id] += line.qty
             products = self.env['product.product'].concat(*[p for p, q in wanted.items() if q > 0])
             if not products:

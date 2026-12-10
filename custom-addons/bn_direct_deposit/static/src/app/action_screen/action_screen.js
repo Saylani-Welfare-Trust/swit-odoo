@@ -26,8 +26,7 @@ patch(ActionScreen.prototype, {
             });
         }
 
-        // kept on this POS: the bank can be chosen offline too
-        const bankList = await this.pos.bnDdRefreshBanks();
+        const bankList = await this.orm.call("direct.deposit", "get_bank_list", [[]]);
 
         if (!orderLines || orderLines.length === 0) {
             return this.popup.add(ErrorPopup, {

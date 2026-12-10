@@ -157,7 +157,6 @@ class TestMaterialRequestShortage(TransactionCase):
         self.assertEqual(len(form.line_ids), 2)
         requisition = form.save()
         self.assertEqual(requisition.material_request_ids, second)
-        self.assertEqual(len(requisition.line_ids), 2, 'each product once')
         self.assertEqual(requisition.line_ids.material_request_line_id, second.line_ids)
         self.assertEqual(requisition.material_request_id, second)
 
@@ -170,90 +169,19 @@ class TestMaterialRequestShortage(TransactionCase):
         with self.assertRaises(ValidationError):
             self.env['purchase.requisition'].create({'material_request_ids': [(6, 0, draft.ids)]})
 
-    def test_shortage_split_over_purchase_requests(self):
-        """A Purchase Request takes what is left of the shortage: a quantity
-        lowered stays on the Material Request for a later Purchase Request."""
-        request = self._approved(oil=12)      # short: rice 6, oil 2
+    def test_one_open_purchase_request_per_material_request(self):
+        request = self._approved()
         MaterialRequest = self.env['material.request']
-        Requisition = self.env['purchase.requisition']
-        rice, oil = self._line(request, self.rice), self._line(request, self.oil)
         self.assertIn(request, MaterialRequest.search([('is_requisition_free', '=', True)]))
-        first = Requisition.create({'material_request_ids': [(6, 0, request.ids)]})
-        self.assertEqual(rice.requisitioned_qty, 6)
-        self.assertEqual(rice.to_requisition_qty, 0)
+        first = self.env['purchase.requisition'].create({'material_request_ids': [(6, 0, request.ids)]})
         self.assertNotIn(request, MaterialRequest.search([('is_requisition_free', '=', True)]))
         self.assertIn(request, MaterialRequest.search([('is_requisition_free', '=', False)]))
-        with self.assertRaises(ValidationError, msg='nothing left to purchase'):
-            Requisition.create({'material_request_ids': [(6, 0, request.ids)]})
-
-        first.line_ids.filtered(lambda l: l.product_id == self.rice).product_qty = 4
-        self.assertEqual(rice.to_requisition_qty, 2)
-        self.assertTrue(request.is_requisition_free)
-        self.assertIn(request, MaterialRequest.search([('is_requisition_free', '=', True)]))
-        second = Requisition.create({'material_request_ids': [(6, 0, request.ids)]})
-        self.assertEqual(second.line_ids.material_request_line_id, rice, 'only what is left')
-        self.assertEqual(second.line_ids.product_qty, 2)
-        self.assertEqual(request.purchase_requisition_ids, first | second)
-        self.assertFalse(request.is_requisition_free)
-        self.assertEqual(oil.requisitioned_qty, 2)
-
+        with self.assertRaises(ValidationError):
+            self.env['purchase.requisition'].create({'material_request_ids': [(6, 0, request.ids)]})
         first.action_cancel()
-        self.assertEqual(rice.to_requisition_qty, 4, 'a cancelled Purchase Request gives its quantity back')
-        self.assertEqual(oil.to_requisition_qty, 2)
-
-    def test_line_removed_goes_back_to_the_material_request(self):
-        request = self._approved(oil=12)
-        requisition = self.env['purchase.requisition'].create({'material_request_ids': [(6, 0, request.ids)]})
-        self.assertEqual(len(requisition.line_ids), 2)
-        requisition.line_ids.filtered(lambda l: l.product_id == self.oil).unlink()
-        oil = self._line(request, self.oil)
-        self.assertEqual(oil.to_requisition_qty, 2)
-        self.assertTrue(request.is_requisition_free)
-        # saving the request again does not put the line back
-        other = self._approved(request_type='purchase_request', rice=2, oil=1)
-        requisition.material_request_ids = [(4, other.id)]
-        self.assertNotIn(oil, requisition.line_ids.material_request_line_id)
-        # the next Purchase Request takes it
-        later = self.env['purchase.requisition'].create({'material_request_ids': [(6, 0, request.ids)]})
-        self.assertEqual(later.line_ids.material_request_line_id, oil)
-        self.assertEqual(later.line_ids.product_qty, 2)
-
-    def test_onchange_does_not_add_back_a_removed_line(self):
-        first, second = self._approved(oil=12), self._approved(request_type='purchase_request', rice=2, oil=5)
-        requisition = self.env['purchase.requisition'].new({'material_request_ids': [(6, 0, first.ids)]})
-        requisition._onchange_material_request_ids()
-        self.assertEqual(len(requisition.line_ids), 2)
-        requisition.line_ids = requisition.line_ids.filtered(lambda l: l.product_id == self.rice)
-        requisition.material_request_ids = first | second
-        requisition._onchange_material_request_ids()
-        self.assertEqual(requisition.line_ids.material_request_line_id.approval_id, first | second)
-        self.assertNotIn(self._line(first, self.oil), requisition.line_ids.material_request_line_id)
-
-    def test_form_save_has_each_product_once(self):
-        """Saved and confirmed from the form, each Material Request product is
-        on the Purchase Request once (it was twice)."""
-        request = self._approved(oil=12)
-        form = Form(self.env['purchase.requisition'])
-        form.material_request_ids.add(request)
-        requisition = form.save()
-        self.assertEqual(len(requisition.line_ids), 2)
-        self.assertEqual(requisition.line_ids.product_id, self.rice | self.oil)
-        self.assertEqual(requisition.line_ids.material_request_line_id, request.line_ids)
-        requisition.action_confirm()
-        self.assertEqual(len(requisition.line_ids), 2)
-
-    def test_client_without_the_line_link_gets_no_duplicate(self):
-        """A client that does not send the line's link (the field was not
-        saved before) gets its plain line linked, not a second line."""
-        request = self._approved(oil=12)
-        requisition = self.env['purchase.requisition'].create({
-            'material_request_ids': [(6, 0, request.ids)],
-            'line_ids': [(0, 0, {'product_id': self.rice.id, 'product_qty': 5}),
-                         (0, 0, {'product_id': self.oil.id, 'product_qty': 2})],
-        })
-        self.assertEqual(len(requisition.line_ids), 2)
-        self.assertEqual(requisition.line_ids.material_request_line_id, request.line_ids)
-        self.assertEqual(self._line(request, self.rice).to_requisition_qty, 1)
+        self.assertIn(request, MaterialRequest.search([('is_requisition_free', '=', True)]))
+        second = self.env['purchase.requisition'].create({'material_request_ids': [(6, 0, request.ids)]})
+        self.assertEqual(request.purchase_requisition_ids, first | second)
 
     def test_requests_chosen_while_draft(self):
         request, other = self._approved(), self._approved(request_type='purchase_request')

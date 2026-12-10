@@ -1,6 +1,6 @@
 import logging
 
-from odoo import _, api, fields, models
+from odoo import api, fields, models
 
 _logger = logging.getLogger(__name__)
 
@@ -23,19 +23,8 @@ class POSOrder(models.Model):
         order_id = super()._process_order(order, draft, existing_order)
         me_data = ((order.get('data') or {}).get('extra_data') or {}).get('medical_equipment')
         pos_order = self.browse(order_id)
-        if me_data and not draft and pos_order.state in ('paid', 'done', 'invoiced'):
-            try:
-                with self.env.cr.savepoint():
-                    pos_order.sudo()._apply_medical_equipment_payment(me_data)
-            except Exception:
-                # the money is taken (also offline): the order is kept, the request is told
-                _logger.exception("POS order %s: medical equipment payment not applied", pos_order.name)
-                equipment = self.env['medical.equipment'].sudo().browse(
-                    me_data.get('equipment_id') or me_data.get('medical_equipment_id') or []).exists()
-                if equipment:
-                    equipment.message_post(body=_(
-                        'POS order %(order)s (%(amount)s) was paid for this request but could not be '
-                        'applied to it. Apply it by hand.', order=pos_order.name, amount=pos_order.amount_total))
+        if me_data and pos_order.state in ('paid', 'done', 'invoiced'):
+            pos_order.sudo()._apply_medical_equipment_payment(me_data)
         return order_id
 
     def _apply_medical_equipment_payment(self, me_data):
@@ -45,46 +34,26 @@ class POSOrder(models.Model):
         # receiving popup: payment / refund of an equipment request
         if me_data.get('equipment_id'):
             equipment = Equipment.browse(me_data['equipment_id']).exists()
-            if not equipment:
-                raise ValueError('medical equipment request %s not found' % me_data.get('record_number'))
-            if equipment.state == 'donate' and equipment.remaining_amount:
+            if equipment.state == 'donate':
                 equipment.remaining_amount = 0
             elif equipment.state == 'sd_received':
                 equipment.state = 'payment_received'
             elif equipment.state == 'refund':
                 equipment.state = 'payment_return'
-            else:
-                # settled already (e.g. twice while offline): the money is on this order
-                equipment.message_post(body=_(
-                    'POS order %(order)s (%(amount)s) settled this request again: it was already settled '
-                    '(status %(state)s). Refund or adjust one of them.', order=self.name,
-                    amount=self.amount_total, state=equipment.state))
             return
 
         # provisional popup: security deposit of an approved request
         equipment = Equipment.browse(me_data.get('medical_equipment_id') or []).exists()
-        if not equipment and me_data.get('medical_equipment_request_no'):
-            equipment = Equipment.search([('name', '=', me_data['medical_equipment_request_no'])], limit=1)
         if not equipment:
-            raise ValueError('medical equipment request %s not found' % me_data.get('medical_equipment_request_no'))
+            return
         cheque = self.pos_cheque_id
         deposit = equipment._get_security_deposit()
-        if cheque and deposit and cheque.medical_security_deposit_id == deposit and deposit.state == 'pending':
-            return  # this order's cheque, already recorded
-        if deposit.state in ('paid', 'pending'):
-            # taken twice (e.g. while offline): the money is on this order
-            equipment.message_post(body=_(
-                'Security Deposit received again with POS order %(order)s (%(amount)s): it was already '
-                'received with %(slip)s. Refund or adjust one of them.', order=self.name,
-                amount=self.amount_total, slip=deposit.name))
-            return
+        if deposit.state == 'paid' or (cheque and deposit and cheque.medical_security_deposit_id == deposit
+                                       and deposit.state == 'pending'):
+            return  # order synced twice
         if equipment.state not in ('cfo_approval', 'approved'):
             _logger.warning("POS order %s: security deposit of %s not recorded, request in status %s",
                             self.name, equipment.name, equipment.state)
-            equipment.message_post(body=_(
-                'POS order %(order)s (%(amount)s) took the Security Deposit, but the request was in status '
-                '%(state)s: it was not recorded. Record it by hand or refund it.', order=self.name,
-                amount=self.amount_total, state=equipment.state))
             return
         deposit = equipment._receive_security_deposit('pending' if cheque else 'paid', {
             'amount': self.amount_total,
@@ -96,23 +65,6 @@ class POSOrder(models.Model):
         })
         if cheque and not cheque.medical_security_deposit_id:
             cheque.medical_security_deposit_id = deposit
-
-    def _bn_stock_elsewhere_lines(self):
-        """The equipment settled at the POS is delivered from the Medical
-        Equipment location when its request is validated (action_validate),
-        with its serial numbers: the POS order moves no stock for it. The
-        order carries the request number as its source document."""
-        lines = super()._bn_stock_elsewhere_lines()
-        names = {name for name in self.mapped('source_document') if name}
-        if not names:
-            return lines
-        requests = self.env['medical.equipment'].sudo().search([('name', 'in', list(names))])
-        for order in self:
-            request = requests.filtered(lambda r: r.name == order.source_document)[:1]
-            if request:
-                products = request.medical_equipment_line_ids.product_id
-                lines |= order.lines.filtered(lambda l: l.product_id in products and l.qty > 0)
-        return lines
 
     def _pos_documents(self, extra_data):
         res = super()._pos_documents(extra_data)

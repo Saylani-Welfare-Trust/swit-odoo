@@ -1,6 +1,6 @@
 {
     'name': 'Donation Box',
-    'version': '17.0.1.8.8',
+    'version': '17.0.1.8.5',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -34,7 +34,6 @@
         'views/donation_product_onhand.xml',
         'views/installation_category.xml',
         'views/res_company.xml',
-        'views/res_users.xml',
         'views/stock_warehouse.xml',
         'data/upgrade_hooks.xml',
         'data/program_types.xml',

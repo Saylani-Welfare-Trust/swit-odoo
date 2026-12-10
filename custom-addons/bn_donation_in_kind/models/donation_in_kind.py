@@ -60,51 +60,12 @@ class DonationInKind(models.Model):
     donor_id = fields.Many2one('res.partner', string="Donor", domain=tag_domain('donor'), tracking=True)
     # the name the donation is registered in at the POS (Donor button): printed on the receipt instead of the donor's
     favor = fields.Char('Register Name', tracking=True)
-    # until Validate the header follows the lines: their first product and their
-    # total quantity (kept for the list, the filters and the Shariah sync); from
-    # Validate it is what came in and is kept
-    product_id = fields.Many2one('product.product', string="Product", tracking=True, domain=[('is_donation_in_kind', '=', True)],
-                                 compute='_compute_header_from_lines', store=True, readonly=False, precompute=True)
+    product_id = fields.Many2one('product.product', string="Product", tracking=True, domain=[('is_donation_in_kind', '=', True)])
     # always the product's own unit: it is not chosen on the screen
     product_uom_id = fields.Many2one('uom.uom', string='Unit of Measure', related='product_id.uom_id', store=True)
     picking_type_id = fields.Many2one('stock.picking.type', string='Operations Types', default=lambda self: self.default_set_value('picking_type_id'),
                                       domain=[('program_type', '=', 'donation_in_kind')])
-    location_id = fields.Many2one(
-        'stock.location', string='Location', default=lambda self: self.default_set_value('location_id'),
-        domain="[('id', 'in', allowed_location_ids)]",
-        help="Where the goods are received: a location marked Is Donation In Kind Location (else the "
-             "stock) of your Branches / Sites' warehouses.")
-    allowed_location_ids = fields.Many2many('stock.location', compute='_compute_allowed_location_ids',
-                                            string='Location Choices')
-
-    # a field dependency: a new form gets its choices (a compute without one is left out of the form)
-    @api.depends('location_id')
-    @api.depends_context('uid')
-    def _compute_allowed_location_ids(self):
-        # per warehouse of the user's Branches / Sites: its Donation In Kind
-        # locations, else its stock
-        # (read as the user: the Branch / Site location rule keeps their own)
-        Location = self.env['stock.location']
-        flagged = Location._role_locations('is_donation_in_kind_location')
-        stocks = self.env['stock.warehouse'].search([]).lot_stock_id
-        locations = flagged | stocks.filtered(lambda stock: stock.warehouse_id not in flagged.warehouse_id)
-        for record in self:
-            record.allowed_location_ids = locations | record.location_id
-
-    def write(self, vals):
-        res = super().write(vals)
-        if vals.get('location_id'):
-            # lines not yet received follow the donation's location
-            self.donation_in_kind_line_ids.filtered(
-                lambda line: line.location_id.id != vals['location_id']
-                and line.donation_in_kind_id.state == 'draft').write({'location_id': vals['location_id']})
-        return res
-
-    @api.onchange('location_id')
-    def _onchange_location_id_lines(self):
-        # the lines are received where the donation is
-        for line in self.donation_in_kind_line_ids:
-            line.location_id = self.location_id
+    location_id = fields.Many2one('stock.location', string='Location', default=lambda self: self.default_set_value('location_id'))
     previous_location_id = fields.Many2one('stock.location', string='Previous Location', readonly=True, copy=False)
     journal_id = fields.Many2one('account.journal', string='Journal', default=lambda self: self.default_set_value('journal_id'))
     account_move_id = fields.Many2one('account.move', string='Account Move')
@@ -119,10 +80,7 @@ class DonationInKind(models.Model):
     state = fields.Selection(selection=status_selection, string='Status', default='draft', tracking=True)
     check_bool = fields.Selection(selection=type_selection, string='Check Bool', default='default')
 
-    quantity = fields.Float('Quantity', compute='_compute_header_from_lines', store=True, readonly=False, precompute=True)
-    products_summary = fields.Char('Products', compute='_compute_products_summary')
-    # the reference a POS gave the form saved while offline: sent again, it finds this record
-    pos_offline_ref = fields.Char('POS Offline Reference', index=True, copy=False, readonly=True)
+    quantity = fields.Float('Quantity')
     truk_number = fields.Char('Truck Number')
     warehouse_name = fields.Char(string='Warehouse', compute='_compute_warehouse_name')
     is_sync = fields.Boolean('Is Sync', default=False)
@@ -184,26 +142,6 @@ class DonationInKind(models.Model):
     valuation_committee_line_ids = fields.One2many('valuation.committee.line', 'donation_in_kind_id', string="Product Valuation Committee Lines")
 
 
-    @api.depends('donation_in_kind_line_ids.product_id', 'donation_in_kind_line_ids.quantity')
-    def _compute_header_from_lines(self):
-        for record in self:
-            lines = record.donation_in_kind_line_ids.filtered('product_id')
-            if record.state not in (False, 'draft', 'delivered') or not lines:
-                # validated: the goods came in as they were; without lines: as entered
-                record.product_id = record.product_id
-                record.quantity = record.quantity
-                continue
-            record.product_id = lines[0].product_id
-            record.quantity = sum(lines.mapped('quantity'))
-
-    @api.depends('donation_in_kind_line_ids.product_id', 'donation_in_kind_line_ids.quantity')
-    def _compute_products_summary(self):
-        for record in self:
-            lines = record.donation_in_kind_line_ids.filtered('product_id')
-            record.products_summary = ', '.join(
-                '%s x %s' % (line.product_id.display_name, ('%g' % line.quantity)) for line in lines
-            ) or record.product_id.display_name or False
-
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
@@ -230,22 +168,6 @@ class DonationInKind(models.Model):
     def _din_picking_type(self, location):
         return self.env['stock.warehouse']._get_program_type('donation_in_kind', location or None)
 
-    def _incoming_products(self):
-        """[(product, unit, quantity)] that come in at Validate: the lines, one
-        per product (a record without lines: its header product)."""
-        self.ensure_one()
-        lines = self.donation_in_kind_line_ids.filtered('product_id')
-        if not lines:
-            if not self.product_id or not self.quantity:
-                raise ValidationError(_('Add the products given on %s first.') % self.name)
-            return [(self.product_id, self.product_uom_id or self.product_id.uom_id, self.quantity)]
-        totals = {}
-        for line in lines:
-            if line.quantity <= 0:
-                raise ValidationError(_('The quantity of %s must be more than zero.') % line.product_id.display_name)
-            totals[line.product_id] = totals.get(line.product_id, 0.0) + line.quantity
-        return [(product, product.uom_id, qty) for product, qty in totals.items()]
-
     def action_validate(self):
         self._check_din_state(('delivered',), _('Validate'))
         for record in self:
@@ -267,16 +189,15 @@ class DonationInKind(models.Model):
             stock_picking = self.env['stock.picking'].sudo().search([('id', '=', record.picking_id.id), ('picking_type_id', '=', record.picking_type_id.id)])
             
             if not stock_picking:
-                for product, uom, qty in record._incoming_products():
-                    move_ids.append((0, 0, {
-                        'product_id': product.id,
-                        'description_picking': product.name,
-                        'name': product.name,
-                        'product_uom_qty': qty,
-                        'product_uom': uom.id,
-                        'location_dest_id': record.location_id.id,
-                        'location_id': vendor_location_id,
-                    }))
+                move_ids.append((0, 0, {
+                    'product_id': record.product_id.id,
+                    'description_picking': record.product_id.name,
+                    'name': record.product_id.name,
+                    'product_uom_qty': record.quantity,
+                    'product_uom': record.product_uom_id.id or record.product_id.uom_id.id,
+                    'location_dest_id': record.location_id.id,
+                    'location_id': vendor_location_id,
+                }))
                 move_vals = {
                     'partner_id': record.donor_id.id,
                     'picking_type_id': record.picking_type_id.id,
@@ -553,7 +474,6 @@ class DonationInKind(models.Model):
             # of the item's own category (not the box product's)
             amount = 0.0
             stock_debits = {}
-            income_credits = {}
             for line in record.donation_in_kind_line_ids:
                 qty = line.product_uom_id._compute_quantity(line.quantity, line.product_id.uom_id) if line.product_uom_id else line.quantity
                 value = self.env.company.currency_id.round(qty * line.avg_price)
@@ -570,17 +490,13 @@ class DonationInKind(models.Model):
                 if not stock_account:
                     raise ValidationError(_('Set a Stock Valuation Account on the category of %s.') % line.product_id.display_name)
                 stock_debits[stock_account] = stock_debits.get(stock_account, 0.0) + value
-                # the income of each item: its own (else its category's, else the box product's)
-                income_account = (line.product_id.property_account_income_id
-                                  or line.product_id.categ_id.property_account_income_categ_id
-                                  or record.product_id.property_account_income_id
-                                  or record.product_id.categ_id.property_account_income_categ_id)
-                if not income_account:
-                    raise ValidationError(_('Set an Income Account on %s or its category.') % line.product_id.display_name)
-                income_credits[income_account] = income_credits.get(income_account, 0.0) + value
                 amount += value
             if not amount:
                 raise ValidationError(_('The items of %s have no value.') % record.name)
+            income_account = (record.product_id.property_account_income_id
+                              or record.product_id.categ_id.property_account_income_categ_id)
+            if not income_account:
+                raise ValidationError(_('Set an Income Account on %s or its category.') % record.product_id.display_name)
             box_lines = [
                 {
                     'account_id': stock_account.id,
@@ -596,9 +512,8 @@ class DonationInKind(models.Model):
                     'partner_id': record.donor_id.id,
                     'name': f'Donation In Kind {record.name}',
                     'debit': 0.0,
-                    'credit': value,
+                    'credit': amount,
                 }
-                for income_account, value in income_credits.items()
             ]
             box_lines_tuples = [(0, 0, line) for line in box_lines]
             vals = {
@@ -683,13 +598,6 @@ class DonationInKind(models.Model):
         records = self.filtered(lambda rec: rec.state != 'delivered')
         if not records:
             raise ValidationError(_('Please select at least one record that is not already delivered.'))
-        default_location = self.env['stock.location'].search([
-            ('usage', '=', 'internal'),
-            ('name', '=', 'Donation in Kind'),
-            ('location_id.name', '=', 'Highway Hub Logistics'),
-            ('location_id.location_id.name', '=', 'Karachi'),
-            ('location_id.location_id.location_id.name', '=', 'SDC'),
-        ], limit=1)
         return {
             'name': _('Donation In Kind Transfer'),
             'type': 'ir.actions.act_window',
@@ -698,7 +606,7 @@ class DonationInKind(models.Model):
             'target': 'new',
             'context': {
                 'active_ids': records.ids,
-                'default_location_id': default_location.id or records[0].location_id.id,
+                'default_location_id': records[0].location_id.id if records else False,
                 'default_truk_number': records[0].truk_number or False,
             },
         }
@@ -720,53 +628,18 @@ class DonationInKind(models.Model):
 
     @api.model
     def create_din_record(self, data):
-        """POS Action Donation In Kind: the form filled at the counter (donor,
-        Register Name and its product lines) is saved as one Draft record
-        received at this counter's location. ``data``: {donor_id, favor,
-        lines: [{product_id, quantity, remarks}]} (``order_lines`` is read too).
-        Saved while offline, the POS sends it later with ``offline_ref`` (sent
-        again, it returns the same record), its ``pos_session_id`` and, for a
-        donor also created offline, ``offline_partner`` ({ref, vals})."""
         self._check_din_pos_access()
-        data = data or {}
-        offline_ref = data.get('offline_ref') or False
-        if offline_ref:
-            done = self.sudo().search([('pos_offline_ref', '=', offline_ref)], limit=1)
-            if done:
-                return {"status": "success", "origin": done.name, "id": done.id, "ids": done.ids,
-                        "notification": {'status': 'success'}, "already": True}
         # records made here carry the POS session / POS they come from
         self = self.with_context(pos_link_create=True)
-        if data.get('pos_session_id'):
-            self = self.with_context(pos_session_id=data['pos_session_id'])
-        if data.get('offline_partner'):
-            # a donor created on the POS while offline: the contact its orders made, else created now
-            data['donor_id'] = self.env['pos.order']._bn_offline_partner(data['offline_partner'])
-            if not data['donor_id']:
-                return {"status": "error", "body": _("The donor %s could not be created: check the donor's details.")
-                        % ((data['offline_partner'].get('vals') or {}).get('name') or '')}
-        lines = [line for line in (data.get('lines') or data.get('order_lines') or [])
-                 if isinstance(line, dict) and line.get('product_id')]
-        if not data.get('donor_id'):
-            return {"status": "error", "body": _("Select the donor first.")}
-        if not lines:
-            return {"status": "error", "body": _("Add at least one product.")}
-        product_ids = list({line['product_id'] for line in lines})
-        products = self.env['product.product'].browse(product_ids).exists()
-        wrong = products.filtered(lambda p: not p.is_donation_in_kind)
-        if len(products) != len(product_ids) or wrong:
-            return {"status": "error", "body": _("%s is not a Donation In Kind product.")
-                    % (', '.join(wrong.mapped('display_name')) or _('A product'))}
-        for line in lines:
-            try:
-                quantity = float(line.get('quantity') or 0)
-            except (TypeError, ValueError):
-                quantity = 0
-            if quantity <= 0:
-                return {"status": "error", "body": _("The quantity of %s must be more than zero.")
-                        % products.browse(line['product_id']).display_name}
-            line['quantity'] = quantity
-
+        din = None
+        dins = self.browse()
+        
+        if not data or not data.get('order_lines'):
+            return {
+                "status": "error",
+                "body": "No data receive."
+            }
+        
         # the goods are received at this counter: its warehouse's Donation In Kind location (else stock)
         session = self._current_pos_session()
         warehouse = session.config_id.warehouse_id
@@ -778,35 +651,40 @@ class DonationInKind(models.Model):
         location = self._din_location(warehouse)
 
         favor = (data.get('favor') or '').strip() or False
-        din = self.create({
-            'donor_id': data['donor_id'],
-            'favor': favor,
-            'pos_offline_ref': offline_ref,
-            'location_id': location.id,
-            'picking_type_id': self._din_picking_type(location).id,
-            'donation_in_kind_line_ids': [(0, 0, {
+
+        for line in data['order_lines']:
+            din = self.create({
+                'donor_id': data['donor_id'],
+                'favor': favor,
+                'location_id': location.id,
+                'picking_type_id': self._din_picking_type(location).id,
                 'product_id': line['product_id'],
                 'quantity': line['quantity'],
-                'avg_price': products.browse(line['product_id']).standard_price,
-                'location_id': location.id,
-                'remarks': (line.get('remarks') or '').strip(),
-            }) for line in lines],
-        })
-        din.set_remarks()
+                'donation_in_kind_line_ids': [(0, 0, {
+                    'product_id': line['product_id'],
+                    'quantity': line['quantity'],
+                    'avg_price': self.env['product.product'].browse(line['product_id']).standard_price,
+                    'location_id': location.id,
+                    'remarks': line.get('remarks') or '',
+                })]
+            })
+            din.set_remarks()
+            dins |= din
 
         try:
-            notification = din._send_din_notification()
-        except Exception as e:  # noqa: BLE001 - the record is created; the message can be resent
-            _logger.exception('DIN %s: notification step failed', din.name)
+            notification = dins._send_din_notification()
+        except Exception as e:  # noqa: BLE001 - the records are created; the message can be resent
+            _logger.exception('DIN %s: notification step failed', ', '.join(dins.mapped('name')))
             notification = {'status': 'error', 'message': str(e)}
 
         return {
             "status": "success",
-            "origin": din.name,
+            "origin": ', '.join(dins.mapped('name')),
             "id": din.id,
-            "ids": din.ids,
+            "ids": dins.ids,
             "notification": notification,
         }
+    
 
 
 class DonationInKindTransferWizard(models.TransientModel):
@@ -852,7 +730,6 @@ class DonationInKindTransferWizard(models.TransientModel):
                 'location_id': self.location_id.id,
                 'state': 'delivered',
             })
-            record.donation_in_kind_line_ids.write({'location_id': self.location_id.id})
 
         report_action = self.env.ref(
             'bn_donation_in_kind.action_report_donation_in_kind_transfer'

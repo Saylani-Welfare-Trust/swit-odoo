@@ -52,8 +52,6 @@ class QurbaniOrder(models.Model):
     qurbani_order_line_ids = fields.One2many('qurbani.order.line', 'qurbani_order_id', string="Qurbani Order Lines")
 
     is_sync = fields.Boolean('Is Sync')
-    # booked from a POS order sold offline: applied once on this reference
-    pos_offline_ref = fields.Char('POS Offline Reference', copy=False, readonly=True, index=True)
 
 
     @api.model_create_multi

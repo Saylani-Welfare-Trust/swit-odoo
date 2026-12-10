@@ -40,7 +40,7 @@
                         </setting>
                     </block>
                     <block title="SMS Gateway" name="bn_sms_gateway" invisible="not send_sms">
-                        <setting string="Connection" help="Empty URL: the built-in Telecard URL is used. A message with an @ (e-mail, portal login) is sent as Unicode with the Unicode parameters, the flag your gateway gives for Unicode / Urdu messages (e.g. type=unicode). Empty: the @ is written as (at), since plain SMS drops it.">
+                        <setting string="Connection" help="Empty URL: the built-in Telecard URL is used. Unicode parameters (e.g. type=unicode) are added to messages with an @.">
                             <div class="content-group">
                                 <div class="row mt8"><label for="bn_sms_url" class="col-lg-4 o_light_label"/><field name="bn_sms_url" placeholder="https://bsms.telecard.com.pk/SMSportal/Customer/apikey.aspx"/></div>
                                 <div class="row"><label for="bn_sms_api_key" class="col-lg-4 o_light_label"/><field name="bn_sms_api_key" password="True"/></div>

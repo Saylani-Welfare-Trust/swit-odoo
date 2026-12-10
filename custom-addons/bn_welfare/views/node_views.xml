@@ -25,6 +25,16 @@
         </field>
     </record>
 
+    <record id="welfare_view_form_form_node" model="ir.ui.view">
+        <field name="name">welfare.view.form.node</field>
+        <field name="model">welfare</field>
+        <field name="inherit_id" ref="bn_welfare.welfare_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='welfare_col_1']" position="inside">
+                <field name="node_id"/>
+            </xpath>
+        </field>
+    </record>
 
     <record id="view_welfare_consolidated_search_search_node" model="ir.ui.view">
         <field name="name">welfare.line.search.node</field>

@@ -2,5 +2,4 @@
 <odoo>
     <function model="purchase.order" name="_backfill_selected_quote"/>
     <function model="purchase.requisition" name="_backfill_cancelled_selected_rfq"/>
-    <function model="purchase.order" name="_backfill_rfq_number"/>
 </odoo>

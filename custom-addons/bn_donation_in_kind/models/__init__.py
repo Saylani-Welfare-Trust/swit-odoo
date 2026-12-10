@@ -8,4 +8,3 @@ from . import product_product
 from . import pos_session
 from . import program_types
 from . import node
-from . import pos_order

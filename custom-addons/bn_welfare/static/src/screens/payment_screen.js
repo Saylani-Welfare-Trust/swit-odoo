@@ -4,13 +4,11 @@ import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment
 import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
 import { _t } from "@web/core/l10n/translation";
 import { patch } from "@web/core/utils/patch";
-import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
 
 // Welfare disbursements (money out) and returns (money back) at the POS.
-// Online, the lines are checked on the server before the payment is validated
-// (offline, the copy kept on this POS was checked when they were loaded). The
-// server applies the payment / return to the request when it receives the
-// order (pos.order._process_order), also for an order saved offline.
+// The lines are checked on the server before the payment is validated, and
+// updated once the order is saved: a failed or cancelled validation leaves
+// them untouched.
 patch(PaymentScreen.prototype, {
     /**
      * HOD welfare lines the cashier deleted from the order are not disbursed:
@@ -81,27 +79,17 @@ patch(PaymentScreen.prototype, {
             try {
                 await this.env.services.orm.call(payment.model, 'pos_check_payable', [payment.ids]);
             } catch (error) {
-                if (!isConnectionLost(error)) {
-                    await this.popup.add(ErrorPopup, {
-                        title: _t("Welfare Payment Blocked"),
-                        body: (error.data && error.data.message) || error.message || _t("This welfare payment cannot be processed."),
-                    });
-                    return;
-                }
+                await this.popup.add(ErrorPopup, {
+                    title: _t("Welfare Payment Blocked"),
+                    body: (error.data && error.data.message) || error.message || _t("This welfare payment cannot be processed."),
+                });
+                return;
             }
             order.set_source_document(payment.data.record_number);
         }
 
         for (const ret of returns) {
-            let line;
-            try {
-                [line] = await this.env.services.orm.read(ret.model, [ret.id], ['state', 'payment_type']);
-            } catch (error) {
-                if (!isConnectionLost(error)) {
-                    throw error;
-                }
-                break; // offline: checked on the copy kept on this POS
-            }
+            const [line] = await this.env.services.orm.read(ret.model, [ret.id], ['state', 'payment_type']);
             if (!line || line.state !== 'pending' || line.payment_type !== 'assigned_officer') {
                 await this.popup.add(ErrorPopup, {
                     title: _t("Welfare Return Blocked"),
@@ -115,10 +103,35 @@ patch(PaymentScreen.prototype, {
         if (!order.finalized || (!(payment && payment.ids.length) && !returns.length)) {
             return result;
         }
-        // applied by the server with the order; the copy kept here is updated now
-        this.pos.bnWfPaidHere(order.extra_data || {});
+        const notify = (message, type) => this.env.services.notification.add(message, { type, sticky: type === 'danger' });
         if (payment && payment.ids.length) {
-            payment.data.disbursement_status = 'completed';
+            try {
+                await this.env.services.orm.call(payment.model, 'action_disbursed', [payment.ids]);
+                payment.data.disbursement_status = 'completed';
+                notify(`Welfare ${payment.data.record_number} disbursement completed.`, 'success');
+            } catch (error) {
+                console.error("Welfare disbursement:", error);
+                notify(`Order ${order.name} is saved, but welfare ${payment.data.record_number} was not marked disbursed. Please inform the Welfare team.`, 'danger');
+            }
+            // Cancel the deleted HOD lines on the welfare request once the rest is disbursed
+            if (payment.data.disbursement_status === 'completed' && payment.data.removed_hod_line_ids?.length) {
+                try {
+                    await this.env.services.orm.call('welfare.line', 'action_cancel_from_pos', [payment.data.removed_hod_line_ids]);
+                    payment.data.removed_hod_line_ids = [];
+                } catch (error) {
+                    console.error("Welfare HOD Line Cancel Error:", error);
+                    notify("Welfare disbursed, but the deleted HOD lines could not be cancelled on the welfare request.", 'warning');
+                }
+            }
+        }
+        for (const ret of returns) {
+            try {
+                await this.env.services.orm.call(ret.model, 'action_return_to_pos', [[ret.id]]);
+                notify(`${ret.type === 'recurring' ? 'Recurring' : 'One Time'} Welfare return processed: ${ret.number}`, 'success');
+            } catch (error) {
+                console.error("Welfare return:", error);
+                notify(`Order ${order.name} is saved, but the return of welfare ${ret.number} was not recorded. Please inform the Welfare team.`, 'danger');
+            }
         }
         const returnData = order.extra_data && order.extra_data.welfare_return;
         if (returnData && returns.length) {

@@ -6,9 +6,6 @@ import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
 import { patch } from "@web/core/utils/patch";
 import { _t } from "@web/core/l10n/translation";
 
-// as SD_STATES in models/medical_equipment_pos.py
-const SD_STATES = ["cfo_approval", "approved"];
-
 
 // Medical Equipment security deposit (action_type 'me'): the request no.,
 // then its security deposit is added to the order.
@@ -46,79 +43,68 @@ patch(ProvisionalPopup.prototype, {
         return true;
     },
 
-    /**
-     * The request's security deposit into the order. The request comes from
-     * the server, or offline from the copy kept on this POS; the deposit is
-     * recorded by the server when it receives the order.
-     */
     async confirmSecurityDeposit(selectedOrder) {
-        const number = (this.state.medical_equipment_request_no || "").trim();
-        if (!number) {
+        if (!this.state.medical_equipment_request_no) {
             this.notification.add("Please enter a Medical Equipment Request No.", { type: "warning" });
             return;
         }
-        let found;
-        try {
-            found = await this.pos.bnMeFindRequest(number);
-        } catch (error) {
-            console.error("Medical Equipment request lookup:", error);
-            this.notification.add(_t("Error processing record"), { type: "danger" });
+        const payload = {
+            medical_equipment_request_no: this.state.medical_equipment_request_no,
+            amount: this.state.amount,
+            security_desposit: true,
+        };
+        if (!selectedOrder.extra_data) {
+            selectedOrder.extra_data = {};
+        }
+        selectedOrder.extra_data.medical_equipment = payload;
+
+        const data = await this.orm.call("medical.security.deposit", "get_medical_equipment_security_deposit", [payload]);
+        if (data.status === "error") {
+            this.popup.add(ErrorPopup, { title: _t("Error"), body: data.body });
             return;
         }
-        const request = found.request;
-        if (!request) {
+        if (data.status !== "success") {
+            return;
+        }
+        payload.security_deposit_id = data.deposit_id || null;
+        payload.medical_equipment_id = data.id;
+        payload.amount = data.amount;
+
+        const requests = await this.orm.searchRead("medical.equipment", [["id", "=", data.id]], ["state"], { limit: 1 });
+        if (!requests.length) {
+            this.popup.add(ErrorPopup, { title: _t("Error"), body: _t("Medical Equipment Request not found.") });
+            return;
+        }
+        if (requests[0].state !== "cfo_approval") {
             this.popup.add(ErrorPopup, {
                 title: _t("Error"),
-                body: found.offline
-                    ? _t("No request %s on this POS (offline): it can be paid once the connection is back.", number)
-                    : _t("No request found against entered number."),
+                body: _t("Medical Equipment Request is not in CFO Approval state (current: %s).", requests[0].state),
             });
             return;
         }
-        const deposit = request.deposit;
-        if (deposit && deposit.state === "paid") {
+        if (data.state === "paid") {
             this.notification.add(_t("Security deposit already paid"), { type: "info" });
             this.cancel();
             return;
         }
-        if (deposit && deposit.state === "pending") {
-            this.popup.add(ErrorPopup, {
-                title: _t("Error"),
-                body: _t("The security deposit of %s waits for its cheque to clear.", request.name),
-            });
+        if (data.deposit_exists) {
+            this.notification.add(_t("Existing deposit found"), { type: "info" });
+            this.cancel();
             return;
         }
-        if (!SD_STATES.includes(request.state)) {
-            this.popup.add(ErrorPopup, {
-                title: _t("Error"),
-                body: _t("The security deposit of %s is taken once it is approved (CFO Approval); it is now %s.",
-                    request.name, request.state_label || request.state),
-            });
-            return;
+        this.notification.add(_t("Security deposit will be created upon payment"), { type: "info" });
+
+        if (data.donee_id) {
+            const partner = await this.getOrLoadPartner(data.donee_id);
+            if (partner) {
+                this.assignPartnerToOrder(partner, selectedOrder);
+            }
         }
         const product = await getConfiguredProduct(this, this.pos.company.medical_equipment_security_depsoit_product);
         if (!product) {
             return;
         }
-        this.notification.add(_t("Security deposit will be created upon payment"), { type: "info" });
-        if (request.donee_id) {
-            const partner = await this.getOrLoadPartner(request.donee_id);
-            if (partner) {
-                this.assignPartnerToOrder(partner, selectedOrder);
-            }
-        }
-        if (!selectedOrder.extra_data) {
-            selectedOrder.extra_data = {};
-        }
-        selectedOrder.extra_data.medical_equipment = {
-            medical_equipment_request_no: request.name,
-            medical_equipment_id: request.id,
-            security_deposit_id: (deposit && deposit.id) || null,
-            amount: request.total_amount,
-            security_desposit: true,
-        };
-        // one line for the whole deposit of the request
-        selectedOrder.add_product(product, { quantity: 1, price_extra: request.total_amount });
+        selectedOrder.add_product(product, { quantity: data.quantity, price_extra: data.amount });
         selectedOrder.set_receive_voucher(true);
         this.cancel();
     },

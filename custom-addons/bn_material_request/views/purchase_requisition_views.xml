@@ -60,43 +60,14 @@
                        options="{'no_create': True}" readonly="state != 'draft'"
                        invisible="is_blanket_order"
                        placeholder="Approved requests with a shortage"/>
-                <field name="department_ids" widget="many2many_tags" invisible="not department_ids"/>
             </xpath>
             <xpath expr="//field[@name='line_ids']/tree/field[@name='product_id']" position="after">
-                <field name="material_request_line_id" column_invisible="1" force_save="1"/>
+                <field name="material_request_line_id" column_invisible="1"/>
                 <field name="material_request_ref_id" optional="show" readonly="1" column_invisible="parent.is_blanket_order"/>
             </xpath>
             <!-- the unit shows even when Units of Measure is off in the settings -->
             <xpath expr="//field[@name='line_ids']/tree/field[@name='product_uom_id']" position="attributes">
                 <attribute name="groups">base.group_user</attribute>
-            </xpath>
-        </field>
-    </record>
-
-    <!-- Where each Purchase Request comes from: its Material Requests and their departments -->
-    <record id="view_purchase_requisition_tree_material_requests" model="ir.ui.view">
-        <field name="name">purchase.requisition.tree.material.requests</field>
-        <field name="model">purchase.requisition</field>
-        <field name="inherit_id" ref="purchase_requisition.view_purchase_requisition_tree"/>
-        <field name="arch" type="xml">
-            <xpath expr="//field[@name='user_id']" position="before">
-                <field name="department_ids" widget="many2many_tags" optional="show"/>
-                <field name="material_request_ids" widget="many2many_tags" optional="hide"/>
-            </xpath>
-        </field>
-    </record>
-
-    <record id="view_purchase_requisition_filter_material_requests" model="ir.ui.view">
-        <field name="name">purchase.requisition.search.material.requests</field>
-        <field name="model">purchase.requisition</field>
-        <field name="inherit_id" ref="purchase_requisition.view_purchase_requisition_filter"/>
-        <field name="arch" type="xml">
-            <xpath expr="//field[@name='user_id']" position="after">
-                <field name="department_ids"/>
-                <field name="material_request_ids"/>
-            </xpath>
-            <xpath expr="//filter[@name='representative']" position="after">
-                <filter string="Department" name="group_department" context="{'group_by': 'department_ids'}"/>
             </xpath>
         </field>
     </record>

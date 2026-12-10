@@ -54,13 +54,12 @@
                                     padding: 3px 4px !important;
                                 }
 
-                                /* in the middle of the area the receipt prints on (A5, below the pre-printed header); -webkit-: the PDF engine needs it to centre */
+                                /* ✅ FIXED WATERMARK */
                                 .watermark {
-                                    position: absolute;
-                                    top: 71mm;
+                                    position: absolute; /* was fixed */
+                                    top: 170px;         /* adjust if needed */
                                     left: 50%;
-                                    -webkit-transform: translate(-50%, -50%) rotate(-30deg);
-                                    transform: translate(-50%, -50%) rotate(-30deg);
+                                    transform: translateX(-50%) rotate(-30deg);
                                     font-size: 80px;
                                     color: rgba(200, 200, 200, 0.15);
                                     font-weight: bold;

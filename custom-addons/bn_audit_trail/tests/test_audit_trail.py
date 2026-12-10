@@ -191,39 +191,3 @@ class TestAuditTrailAccess(TransactionCase):
         call_kw(Log, 'web_read', [[self.other.id]], {'specification': {
             'summary': {}, 'child_ids': {'fields': {'summary': {}}}, 'line_ids': {'fields': {'field_name': {}}}}})
         self.assertFalse(self.Log.sudo().search([('id', '>', start)]))
-
-    def test_database_error_in_logging_never_aborts_the_transaction(self):
-        """A database error inside the logging (here: a display name that runs
-        a failing query) is rolled back with the log: the user's next query
-        works ("current transaction is aborted" when creating RFQs)."""
-        from unittest.mock import patch
-        Log = type(self.env['audit.trail.log'])
-        cr = self.env.cr
-
-        def failing_display_name(log_self, rec):
-            # a failing query, caught by a helper that swallows errors
-            try:
-                cr.execute('SELECT 1/0')
-            except Exception:
-                pass
-            return 'x'
-
-        with patch.object(Log, '_safe_display_name', failing_display_name), \
-                mute_logger('odoo.sql_db', 'odoo.addons.bn_audit_trail.models.base_override'):
-            partner = self.env['res.partner'].create({'name': 'Audit Abort Partner'})
-        # the transaction is usable: the user's own work goes on
-        cr.execute('SELECT 1')
-        self.assertEqual(self.env['res.partner'].search([('id', '=', partner.id)]), partner)
-        self.assertEqual(self.env['ir.sequence'].search_count([('id', '=', 0)]), 0)
-
-    def test_database_error_in_display_name_is_not_swallowed(self):
-        """The helpers never swallow a database error (they would leave the
-        transaction aborted): it reaches the savepoint, which rolls it back."""
-        import psycopg2
-        from unittest.mock import patch, PropertyMock
-        Log = self.env['audit.trail.log']
-        partner = self.env['res.partner'].create({'name': 'Audit Name Partner'})
-        with patch.object(type(partner), 'display_name', new_callable=PropertyMock,
-                          side_effect=psycopg2.errors.DivisionByZero('boom')):
-            with self.assertRaises(psycopg2.Error):
-                Log._safe_display_name(partner)

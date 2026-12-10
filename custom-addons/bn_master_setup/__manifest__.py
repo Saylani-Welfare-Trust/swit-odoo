@@ -1,6 +1,6 @@
 {
     'name': 'Master Setup',
-    'version': '17.0.1.4.8',
+    'version': '17.0.1.4.6',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -26,7 +26,6 @@
         'views/search_views.xml',
         'views/search_filters.xml',
         'views/chatter_forms.xml',
-        'views/admin_kept.xml',
     ],
     'auto_install': False,
     'application': True,

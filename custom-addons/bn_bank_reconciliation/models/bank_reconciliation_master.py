@@ -274,8 +274,7 @@ class BankReconciliationMaster(models.Model):
             record.total_debit = total_debit
             record.total_credit = total_credit
             record.total_amount = total_amount
-            # On the statement Credit is money in, Debit money out
-            record.closing_balance = record.opening_balance - total_debit + total_credit
+            record.closing_balance = record.opening_balance + total_debit - total_credit
 
     def _get_candidate_move_line_domain(self, transaction=None):
         """Journal items a statement line can be compared with: the items of the

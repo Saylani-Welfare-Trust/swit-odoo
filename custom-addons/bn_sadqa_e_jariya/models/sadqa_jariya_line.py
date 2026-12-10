@@ -42,7 +42,7 @@ class SadqaJariyaLine(models.Model):
     # computed live (not saved): a saved filter kept the old rule on older lines
     product_domain = fields.Char('Product Domain', compute='_compute_product_domain')
     on_hand_qty = fields.Float(string='On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
-                               help="On hand at the line's Source Location (else in its Branch / Site's warehouses).")
+                               help="On hand in the warehouse of the line's Branch / Site.")
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
     is_hod = fields.Boolean('Is HOD', readonly=True, help="Line added automatically at HOD Approval.")
 
@@ -76,11 +76,12 @@ class SadqaJariyaLine(models.Model):
     )
     media_count = fields.Integer(compute='_compute_media_count', string='Media Count')
 
-    @api.depends('product_id', 'node_id', 'source_location_id')
+    @api.depends('product_id', 'node_id')
     def _compute_on_hand_qty(self):
-        # at the line's Source Location, else in its Branch / Site's warehouses
+        # in the warehouse of the line's Branch / Site
+        Warehouse = self.env['stock.warehouse']
         for rec in self:
-            rec.on_hand_qty = rec._bn_on_hand(rec.product_id)
+            rec.on_hand_qty = Warehouse._on_hand_for_branch(rec.product_id, rec.node_id)
 
     @api.depends('media_ids')
     def _compute_media_count(self):
@@ -265,9 +266,11 @@ class SadqaJariyaLine(models.Model):
         for line in self.filtered(lambda l: l.disbursement_category_id.name == 'In Kind'):
             if line.state != 'draft':
                 raise ValidationError(_('A delivery is only created for a Draft line (%s).') % line.display_name)
-            # the line's Source / Destination Location (default: the branch warehouse
-            # holding the product); its warehouse gives the operation type
-            picking_type, location_src, location_dest = line._bn_route()
+            # the Sadqa e Jariya Delivery operation type of the line's branch warehouse (else the user's)
+            picking_type = self.env['stock.warehouse']._get_program_type(
+                'sadqa_jariya', branch=line.pos_analytic_account_id or line.analytic_account_id)
+            location_src = picking_type.default_location_src_id or picking_type.warehouse_id.lot_stock_id
+            location_dest = picking_type.default_location_dest_id or self.env.ref('stock.stock_location_customers')
             picking = self.env['stock.picking'].create({
                 'partner_id': line.application_id.donee_id.id,
                 'picking_type_id': picking_type.id,
@@ -308,6 +311,17 @@ class SadqaJariyaLine(models.Model):
                 ) % line.state)
             line.state = 'disbursed'
         self.application_id._auto_disburse_if_all_lines_delivered()
+        return True
+
+    def action_cancel_from_pos(self):
+        """Cancel the HOD lines the cashier removed from the POS order (lines are never deleted)."""
+        lines = self.exists().filtered(lambda l: l.is_hod and l.state == 'draft')
+        for application in lines.application_id:
+            products = lines.filtered(lambda l: l.application_id == application).product_id
+            application.message_post(body=_("HOD line(s) removed at POS by %s: %s") % (
+                self.env.user.name, ", ".join(products.mapped('display_name'))
+            ))
+        lines.write({'state': 'cancel'})
         return True
 
     def action_return_to_draft(self):

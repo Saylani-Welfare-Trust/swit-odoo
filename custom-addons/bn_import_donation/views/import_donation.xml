@@ -45,8 +45,8 @@
                     <button name="action_draft" type="object" string="Draft" invisible="state not in ['validated', 'uploaded', 'sync_donor']" confirm="Reset to Draft deletes the valid and invalid lines and the donations of this import (they are not posted yet). Continue?" />
                     <button name="action_validate_excel_file" type="object" string="Validate Excel File" class="oe_highlight" invisible="state != 'draft'" />
                     <button name="action_upload" type="object" string="Upload Excel File" class="oe_highlight" invisible="state != 'validated'" />
-                    <button name="action_sync_partner" type="object" string="Sync Donor" invisible="state not in ['uploaded', 'sync_donor']" />
-                    <button name="action_confirm" type="object" string="Confirm" class="oe_highlight" invisible="state not in ['uploaded', 'sync_donor']" groups="bn_import_donation.import_donation_manager_group" />
+                    <button name="action_sync_partner" type="object" string="Sync Donor" invisible="state != 'confirmed'" />
+                    <button name="action_confirm" type="object" string="Confirm" class="oe_highlight" invisible="state != 'uploaded'" groups="bn_import_donation.import_donation_manager_group" />
 
                     <field name="state" widget="statusbar" statusbar_visible="draft,validated,uploaded,confirmed,sync_donor"/>
                 </header>
@@ -72,11 +72,10 @@
                         <group name="import_donation_col_1">
                             <field name="gateway_config_id" string="Gateway Category" options="{'no_create': True, 'no_open': True, 'no_edit': True}" required="1" readonly="state != 'draft'" />
                             <field name="company_id" invisible="1" />
-                            <field name="is_fee" invisible="1" />
-                            <field name="warehouse_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="state != 'draft'" invisible="is_fee" />
-                            <field name="picking_type_id" string="Operation Type" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="state not in ['draft', 'validated', 'uploaded']" invisible="is_fee" />
-                            <field name="source_location_id" readonly="1" invisible="is_fee or not source_location_id" />
-                            <field name="destination_location_id" readonly="1" invisible="is_fee or not destination_location_id" />
+                            <field name="warehouse_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="state != 'draft'" />
+                            <field name="picking_type_id" string="Operation Type" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="state not in ['draft', 'validated', 'uploaded']" />
+                            <field name="source_location_id" readonly="1" invisible="not source_location_id" />
+                            <field name="destination_location_id" readonly="1" invisible="not destination_location_id" />
                         </group>
                         <group name="import_donation_col_2">
                             <field name="file_name" invisible="1" />

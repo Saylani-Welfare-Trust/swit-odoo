@@ -17,12 +17,12 @@ MEDICAL_MANAGER = 'bn_medical_pos.group_medical_manager'
 # changed by the workflow buttons and the POS only
 WORKFLOW_FIELDS = {
     'state', 'approved_by_id', 'approved_date', 'desk_config_id', 'intake_order_id', 'pos_order_id', 'billed_date',
-    'pos_session_id', 'pos_config_id', 'pos_reference', 'pos_cashier_id', 'referred_by_id',
+    'pos_session_id', 'pos_config_id', 'pos_reference', 'pos_cashier_id',
 }
-# fixed by the paid till: only an administrator corrects them (or a referral, see Refer To)
+# fixed by the paid till: only an administrator corrects them
 TILL_FIELDS = {'partner_id', 'doctor_id', 'category_product_ids', 'company_id'}
 # what is worked on while the prescription is a draft
-DRAFT_FIELDS = {'line_ids', 'note', 'doctor_name', 'location_id', 'referred_doctor_id'}
+DRAFT_FIELDS = {'line_ids', 'note', 'doctor_name', 'location_id'}
 
 
 class MedicalPrescription(models.Model):
@@ -43,15 +43,6 @@ class MedicalPrescription(models.Model):
     mobile = fields.Char(related='partner_id.mobile', string='Mobile No.')
     doctor_id = fields.Many2one('medical.doctor', 'Doctor', index=True, tracking=True, ondelete='restrict')
     doctor_name = fields.Char('Doctor (old)', tracking=True, help="Doctor typed on prescriptions made before the doctors list")
-    # referral: the prescription goes to this doctor, with the products they are listed on as its Category
-    referred_doctor_id = fields.Many2one(
-        'medical.doctor', 'Refer To', index='btree_not_null', copy=False, ondelete='restrict',
-        domain="[('id', '!=', doctor_id)]",
-        help="Refers the prescription to this doctor: it becomes their prescription, and the products they are "
-             "listed on in Master Setup > Doctors become its Category.")
-    referred_by_id = fields.Many2one(
-        'medical.doctor', 'Referred By', readonly=True, copy=False, index='btree_not_null', ondelete='restrict',
-        help="The doctor of the prescription before it was referred: their users still see it, read only.")
     category_product_ids = fields.Many2many(
         'product.product', 'medical_prescription_category_product_rel', 'prescription_id', 'product_id', 'Category',
         help="The product(s) selected and paid at the counter")
@@ -108,10 +99,6 @@ class MedicalPrescription(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
-        referred_doctor = 'referred_doctor_id' in vals and self.env['medical.doctor'].browse(vals['referred_doctor_id'])
-        if referred_doctor:
-            # the referral sets the doctor and the category (the form previews them)
-            vals = {key: value for key, value in vals.items() if key not in ('doctor_id', 'category_product_ids')}
         if not self.env.su:
             if WORKFLOW_FIELDS & set(vals):
                 raise AccessError(_("The status of a prescription only changes with its buttons."))
@@ -119,10 +106,7 @@ class MedicalPrescription(models.Model):
                 raise AccessError(_("The patient, doctor and category come from the paid till."))
             if DRAFT_FIELDS & set(vals) and any(prescription.state != 'draft' for prescription in self):
                 raise UserError(_("Only a draft prescription can be changed."))
-        result = super().write(vals)
-        if referred_doctor:
-            self._refer_to(referred_doctor)
-        return result
+        return super().write(vals)
 
     def unlink(self):
         if any(prescription.state != 'draft' for prescription in self):
@@ -150,45 +134,6 @@ class MedicalPrescription(models.Model):
             # no pos_reference: pos.link.mixin would take the till for the bill of the prescription
             'pos_cashier_id': pos_order.user_id.id,
         })
-
-    @api.onchange('referred_doctor_id')
-    def _onchange_referred_doctor_id(self):
-        """Shows the doctor and the category of the referral before it is saved"""
-        # as superuser: a doctor may not read the products of another doctor
-        doctor, saved = self.referred_doctor_id.sudo(), self._origin.sudo()
-        if doctor and doctor != saved.doctor_id:
-            self.referred_by_id = saved.doctor_id
-            self.doctor_id = doctor
-            self.category_product_ids = doctor.product_ids
-        else:
-            self.referred_by_id = saved.referred_by_id
-            self.doctor_id = saved.doctor_id
-            self.category_product_ids = saved.category_product_ids
-
-    def _refer_to(self, doctor):
-        """The prescriptions become the doctor's, with the products the doctor is listed on as their Category.
-        The doctor they had stays as Referred By: their users still see them, read only."""
-        doctor = doctor.sudo()
-        products = doctor.product_ids
-        for prescription in self.sudo():
-            previous = prescription.doctor_id
-            if previous == doctor:
-                continue
-            if not products:
-                raise UserError(_(
-                    "No products are listed on %s in Master Setup > Doctors: a prescription can't be referred "
-                    "to them without a category.", doctor.name))
-            if doctor.company_id and doctor.company_id != prescription.company_id:
-                raise UserError(_("%(doctor)s belongs to %(company)s: %(name)s can't be referred to them.",
-                                  doctor=doctor.name, company=doctor.company_id.name, name=prescription.name))
-            prescription.write({
-                'doctor_id': doctor.id,
-                'category_product_ids': [(6, 0, products.ids)],
-                'referred_by_id': previous.id,
-            })
-            prescription.message_post(body=_(
-                "Referred from %(previous)s to %(doctor)s. Category: %(category)s",
-                previous=previous.name or _('no doctor'), doctor=doctor.name, category=prescription.category_name))
 
     def _stock_products(self, products):
         """The products with their on hand quantity at the prescription's location, else the counter's
@@ -265,21 +210,11 @@ class MedicalPrescription(models.Model):
                 })
                 prescription._note_bill_differences(pos_order)
             else:
-                # the POS checks this before the payment (offline, on its own copy),
-                # but a paid order must still be recorded: kept, with a note
-                if prescription.pos_order_id == pos_order:
-                    continue
-                if prescription.pos_order_id:
-                    body = _("Billed again on %(order)s (%(reference)s) while the prescription was %(state)s "
-                             "(first bill: %(first)s): refund one of them.",
-                             order=pos_order.name, reference=pos_order.pos_reference or '',
-                             state=states[prescription.state], first=prescription.pos_order_id.name)
-                else:
-                    body = _("Billed again on %(order)s (%(reference)s) while the prescription was %(state)s: "
-                             "refund it or check the prescription.",
-                             order=pos_order.name, reference=pos_order.pos_reference or '',
-                             state=states[prescription.state])
-                prescription.message_post(body=body)
+                # the POS checks this before the payment, but a paid order must still be recorded
+                prescription.message_post(body=_(
+                    "Billed again on %(order)s while the prescription was %(state)s.",
+                    order=pos_order.name, state=states[prescription.state],
+                ))
 
     def action_open_patient(self):
         self.ensure_one()

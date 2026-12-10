@@ -21,8 +21,11 @@ access_sadqa_jariya_committee_line,sadqa.jariya.committee.line user,model_sadqa_
 access_sadqa_jariya_committee_line_audit,sadqa.jariya.committee.line audit,model_sadqa_jariya_committee_line,sadqa_e_jariya_audit_group,1,0,0,0
 access_sadqa_jariya_committee_line_admin,sadqa.jariya.committee.line admin,model_sadqa_jariya_committee_line,sadqa_e_jariya_admin_group,1,1,1,1
 access_sadqa_jariya_all_lines,sadqa.jariya all_lines,model_sadqa_jariya,group_sadqa_jariya_all_lines,1,0,0,0
+access_sadqa_jariya_pos,sadqa.jariya pos,model_sadqa_jariya,group_sadqa_jariya_pos_action,1,1,0,0
 access_sadqa_jariya_line_all_lines,sadqa.jariya.line all_lines,model_sadqa_jariya_line,group_sadqa_jariya_all_lines,1,0,0,0
+access_sadqa_jariya_line_pos,sadqa.jariya.line pos,model_sadqa_jariya_line,group_sadqa_jariya_pos_action,1,1,0,0
 access_sadqa_jariya_recurring_line_all_lines,sadqa.jariya.recurring.line all_lines,model_sadqa_jariya_recurring_line,group_sadqa_jariya_all_lines,1,0,0,0
+access_sadqa_jariya_recurring_line_pos,sadqa.jariya.recurring.line pos,model_sadqa_jariya_recurring_line,group_sadqa_jariya_pos_action,1,1,0,0
 access_sadqa_jariya_fetch_log,sadqa.jariya.fetch.log user,model_sadqa_jariya_fetch_log,group_fetch_institution,1,1,1,0
 access_sadqa_jariya_fetch_log_audit,sadqa.jariya.fetch.log audit,model_sadqa_jariya_fetch_log,sadqa_e_jariya_audit_group,1,0,0,0
 access_sadqa_jariya_fetch_log_admin,sadqa.jariya.fetch.log admin,model_sadqa_jariya_fetch_log,sadqa_e_jariya_admin_group,1,1,1,1

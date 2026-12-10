@@ -11,8 +11,6 @@
                     Cashier
                 </h4>
                 <t t-esc="this.pos.get_cashier().name"/>
-                <span t-if="state.offline" class="badge text-bg-warning ms-2"
-                      title="Slots kept on this POS: the Qurbani is booked when the order reaches the server">offline</span>
             </div>
 
             <!-- BODY -->

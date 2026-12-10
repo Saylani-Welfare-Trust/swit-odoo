@@ -3,4 +3,3 @@ from . import test_roles
 from . import test_pos_box_access
 from . import test_box_stock
 from . import test_box_nodes
-from . import test_pos_offline

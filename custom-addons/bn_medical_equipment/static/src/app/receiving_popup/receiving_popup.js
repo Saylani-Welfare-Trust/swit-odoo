@@ -18,28 +18,24 @@ patch(ReceivingPopup.prototype, {
         }
         selectedOrder.set_receive_voucher(true);
         try {
-            // from the server, or offline from the copy kept on this POS
-            const { request: record, offline } = await this.pos.bnMeFindRequest(this.state.record_number);
-            if (!record) {
-                if (offline) {
-                    this.notification.add(
-                        "Record not found on this POS (offline): it can be settled once the connection is back.",
-                        { type: "warning" });
-                } else {
-                    this.handleRecordNotFound();
-                }
+            const records = await this.orm.searchRead(
+                "medical.equipment",
+                [["name", "=", this.state.record_number]],
+                ["name", "state", "donee_id", "medical_equipment_line_ids", "remaining_amount"],
+                { limit: 1 }
+            );
+            if (!records.length) {
+                this.handleRecordNotFound();
                 return true;
             }
+            const record = records[0];
             if (!SETTLE_STATES.includes(record.state)) {
                 this.notification.add("Unauthorized Provisional Order State", { type: "warning" });
                 return true;
             }
             const lineIds = await this.addEquipmentLines(record, selectedOrder);
-            if (!lineIds) {
-                return true;
-            }
             this.addExtraOrderData(selectedOrder, record, lineIds);
-            await this.setRecordPartner(record.donee_id && [record.donee_id], selectedOrder);
+            await this.setRecordPartner(record.donee_id, selectedOrder);
             this._closeConfirmed();
         } catch (error) {
             this.handleProcessingError(error);
@@ -49,28 +45,31 @@ patch(ReceivingPopup.prototype, {
 
     /**
      * The request's lines into the order; returns the ids of the lines added
-     * (none for a donated deposit: one amount for the whole request), or
-     * null when nothing can be settled.
+     * (none for a donated deposit: one amount for the whole request).
      */
     async addEquipmentLines(record, selectedOrder) {
-        const lines = record.lines || [];
-        if (!lines.length) {
+        if (!record.medical_equipment_line_ids?.length) {
             this.notification.add("No products configured for this equipment", { type: "warning" });
-            return null;
+            return [];
         }
+        const lines = await this.orm.searchRead(
+            "medical.equipment.line",
+            [["id", "in", record.medical_equipment_line_ids]],
+            ["product_id", "quantity", "security_deposit"]
+        );
         const productName = this.pos.company.medical_equipment_security_depsoit_product;
         if (record.state === "donate") {
             if (!record.remaining_amount || record.remaining_amount <= 0) {
                 this.popup.add(ErrorPopup, { title: _t("Error"), body: _t("Amount is already paid.") });
                 this.notifyProductAdditionResult(0);
-                return null;
+                return [];
             }
             const product = await getConfiguredProduct(this, productName);
             if (product) {
                 selectedOrder.add_product(product, { quantity: -1, price_extra: record.remaining_amount });
             }
             this.notifyProductAdditionResult(product ? 1 : 0);
-            return product ? [] : null;
+            return [];
         }
         const addedLineIds = [];
         for (const line of lines) {
@@ -86,20 +85,14 @@ patch(ReceivingPopup.prototype, {
                 }
                 added = Boolean(product);
             } else {
-                added = this.addRecordProduct(line.product_id, line.quantity, line.security_deposit, selectedOrder);
-                const orderline = added && selectedOrder.get_selected_orderline();
-                if (orderline) {
-                    // delivered from the Medical Equipment location when the request is
-                    // validated: not from this POS's stock (bn_stock_location stock guard)
-                    orderline.bn_stock_elsewhere = true;
-                }
+                added = this.addRecordProduct(line.product_id[0], line.quantity, line.security_deposit, selectedOrder);
             }
             if (added) {
                 addedLineIds.push({ id: line.id });
             }
         }
         this.notifyProductAdditionResult(addedLineIds.length);
-        return addedLineIds.length ? addedLineIds : null;
+        return addedLineIds;
     },
 
     addExtraOrderData(selectedOrder, record, lineIds = null) {

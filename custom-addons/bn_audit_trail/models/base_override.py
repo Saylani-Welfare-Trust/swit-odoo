@@ -88,14 +88,7 @@ class Base(models.AbstractModel):
         without ever letting it affect the caller's transaction."""
         try:
             with self.env.cr.savepoint(flush=False):
-                result = func(*args, **kwargs)
-                # A database error caught somewhere inside func leaves the
-                # transaction aborted, and the savepoint would then only be
-                # released: whatever the user does next fails with "current
-                # transaction is aborted". Check it here, inside the
-                # savepoint, so that it is rolled back instead.
-                self.env.cr.execute('SELECT 1')
-                return result
+                return func(*args, **kwargs)
         except Exception:
             _logger.exception('Audit Trail: logging step failed for %s', self._name)
             return None

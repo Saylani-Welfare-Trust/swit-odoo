@@ -5,6 +5,14 @@
         <field name="model">account.payment.register</field>
         <field name="inherit_id" ref="account.view_account_payment_register_form"/>
         <field name="arch" type="xml">
+            <!-- The bill of a Purchase Order is paid for what is still due on it, advance already deducted -->
+            <xpath expr="//div[@name='amount_div']/field[@name='amount']" position="attributes">
+                <attribute name="readonly">amount_locked</attribute>
+            </xpath>
+            <xpath expr="//div[@name='amount_div']" position="inside">
+                <field name="amount_locked" invisible="1"/>
+            </xpath>
+
             <!-- With a tax, the amount is the tax-included one and the payment is made for the net amount -->
             <xpath expr="//label[@for='amount']" position="attributes">
                 <attribute name="invisible">not can_edit_wizard or can_group_payments and not group_payment or payment_tax_id</attribute>

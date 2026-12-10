@@ -1,7 +1,6 @@
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError, ValidationError
 import logging
-from .welfare_line import create_return_receipt
 _logger = logging.getLogger(__name__)
 
 
@@ -48,7 +47,6 @@ class WelfareRecurringLine(models.Model):
     currency_id = fields.Many2one('res.currency', 'Currency', default=lambda self: self.env.company.currency_id)
     disbursement_application_type_id = fields.Many2one('disbursement.application.type', string="Disbursement Application Type")
     bill_id = fields.Many2one('account.move', string="Bill", readonly=True)
-    return_bill_id = fields.Many2one('account.move', string="Return Receipt", readonly=True, copy=False)
 
     collection_point = fields.Selection(selection=collection_point_selection, string="Collection Point")
     payment_type = fields.Selection(selection=payment_type_selection, string="Payment Type", default='self', store=True)
@@ -60,14 +58,15 @@ class WelfareRecurringLine(models.Model):
     quantity = fields.Float('Quantity', default=1.0)
     on_hand_qty = fields.Float(
         string='On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
-        help="On hand at the line's Source Location (else in its Branch / Site's warehouses).")
+        help="On hand in the warehouse of the line's Branch / Site.")
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 
-    @api.depends('product_id', 'node_id', 'source_location_id')
+    @api.depends('product_id', 'node_id')
     def _compute_on_hand_qty(self):
-        # at the line's Source Location, else in its Branch / Site's warehouses
+        # in the warehouse of the line's Branch / Site
+        Warehouse = self.env['stock.warehouse']
         for rec in self:
-            rec.on_hand_qty = rec._bn_on_hand(rec.product_id)
+            rec.on_hand_qty = Warehouse._on_hand_for_branch(rec.product_id, rec.node_id)
 
     state = fields.Selection(selection=state_selection, string="State", default='draft')
     
@@ -283,7 +282,8 @@ class WelfareRecurringLine(models.Model):
                 StockMove = self.env['stock.move']
                 StockMoveLine = self.env['stock.move.line']
                 
-                picking_type, location_src, location_dest = self._bn_route()
+                picking_type, location_src, location_dest = self.env['welfare.line']._get_delivery_locations(
+                    self.analytic_account_id)
                 
                 picking_vals = {
                     'partner_id': self.donee_id.id,
@@ -350,9 +350,7 @@ class WelfareRecurringLine(models.Model):
         if not self.welfare_id.donee_id:
             raise ValidationError(_("No donee associated with this recurring welfare line."))
 
-        # the money comes back in cash, as for a one-time return
-        receipt = create_return_receipt(self, self.amount)
-        self.write({'state': 'return', 'return_bill_id': receipt.id})
+        self.write({'state': 'return'})
         self.welfare_id.write({'state': 'return'})
         self.welfare_id._message_log(body=_(
             "Recurring welfare line returned from POS. Product: %s, Amount: %s. "

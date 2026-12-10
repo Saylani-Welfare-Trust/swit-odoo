@@ -177,9 +177,6 @@
                                            decoration-danger="live_shortage_qty &gt; 0"/>
                                     <field name="shortage_qty" string="Forecast" optional="show" column_invisible="parent.state in ('draft', 'hod_approval', 'committee_approval', 'shariah_hold')"
                                            decoration-warning="shortage_qty &gt; 0"/>
-                                    <field name="requisitioned_qty" optional="show" column_invisible="parent.state not in ('pending', 'purchase_request', 'done')"/>
-                                    <field name="to_requisition_qty" optional="show" column_invisible="parent.state not in ('pending', 'purchase_request', 'done')"
-                                           decoration-warning="to_requisition_qty &gt; 0"/>
                                     <field name="transferred_qty" optional="hide" column_invisible="parent.state not in ('pending', 'done')"/>
                                     <field name="remaining_qty" optional="hide" column_invisible="parent.state not in ('pending', 'done')"
                                            decoration-warning="remaining_qty &gt; 0"/>

@@ -3,41 +3,35 @@
 import { ReceivingPopup } from "@bn_pos_custom_action/app/receiving_popup/receiving_popup";
 import { getConfiguredProduct } from "@bn_pos_custom_action/app/utils/configured_product";
 import { patch } from "@web/core/utils/patch";
-import { _t } from "@web/core/l10n/translation";
 
 
 // Settling a Donation Home Service (action_type 'dhs'): its lines and service
-// charges come into the order, its donor becomes the customer. Works offline
-// (see ../offline/dhs_offline.js); the server marks it Paid with the order.
+// charges come into the order, its donor becomes the customer.
 patch(ReceivingPopup.prototype, {
     async confirmProgram(selectedOrder) {
         if (this.action_type !== "dhs") {
             return super.confirmProgram(...arguments);
         }
+        selectedOrder.set_receive_voucher(true);
         try {
-            // from the server, else (offline) from the copy kept on this POS
-            const { request: record, offline } = await this.pos.bnDhsFindRequest(this.state.record_number);
-            if (!record) {
-                if (offline) {
-                    this.notification.add(
-                        _t("No Donation Home Service %s on this POS (offline): it can be settled once the connection is back.",
-                            this.state.record_number),
-                        { type: "warning" });
-                    return true;
-                }
+            const records = await this.orm.searchRead(
+                "donation.home.service",
+                [["name", "=", this.state.record_number]],
+                ["name", "state", "donor_id", "service_charges", "donation_home_service_line_ids"],
+                { limit: 1 }
+            );
+            if (!records.length) {
                 this.handleRecordNotFound();
                 return true;
             }
+            const record = records[0];
             if (record.state !== "gate_in") {
-                this.notification.add(
-                    record.state === "paid" ? _t("This Donation Home Service is already paid.") : _t("Unauthorized Provisional Order State"),
-                    { type: "warning" });
+                this.notification.add("Unauthorized Provisional Order State", { type: "warning" });
                 return true;
             }
-            selectedOrder.set_receive_voucher(true);
             await this.addDHSLines(record, selectedOrder);
             this.addExtraOrderData(selectedOrder, record);
-            await this.setRecordPartner([record.donor_id], selectedOrder);
+            await this.setRecordPartner(record.donor_id, selectedOrder);
             this._closeConfirmed();
         } catch (error) {
             this.handleProcessingError(error);
@@ -46,13 +40,18 @@ patch(ReceivingPopup.prototype, {
     },
 
     async addDHSLines(record, selectedOrder) {
-        if (!record.lines?.length) {
+        if (!record.donation_home_service_line_ids?.length) {
             this.notification.add("No products configured for this donation home service", { type: "warning" });
             return;
         }
+        const lines = await this.orm.searchRead(
+            "donation.home.service.line",
+            [["id", "in", record.donation_home_service_line_ids]],
+            ["product_id", "quantity", "amount"]
+        );
         let added = 0;
-        for (const line of record.lines) {
-            if (line.product_id && this.addRecordProduct(line.product_id, line.quantity, line.amount, selectedOrder)) {
+        for (const line of lines) {
+            if (line.product_id && this.addRecordProduct(line.product_id[0], line.quantity, line.amount, selectedOrder)) {
                 added++;
             }
         }

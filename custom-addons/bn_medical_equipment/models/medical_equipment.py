@@ -6,7 +6,6 @@ import logging
 import requests
 import json
 from dateutil.relativedelta import relativedelta
-from odoo.addons.bn_master_setup import portal_http
 
 _logger = logging.getLogger(__name__)
 
@@ -24,8 +23,8 @@ status_selection = [
     ('completed', 'Completed'),
     ('send_for_inquiry', 'Send for Inquiry'),
     ('inquiry', 'Inquiry Officer'),
-    ('ceo_approval', 'Approval 1'),
-    ('cfo_approval', 'Approval 2'),
+    ('ceo_approval', 'CEO Approval'),
+    ('cfo_approval', 'CFO Approval'),
     ('approved', 'Approved'),
     ('sd_received', 'Security Received'),
     ('payment_received', 'Payment Received'),
@@ -70,9 +69,9 @@ class MedicalEquipment(models.Model):
     picking_id = fields.Many2one('stock.picking', string="Picking")
     return_picking_id = fields.Many2one('stock.picking', string="Return Picking")
     recovery_picking_id = fields.Many2one('stock.picking', string="Recovery Picking")
-    sd_slip_id = fields.Many2one('medical.security.deposit', string="SD Slip", copy=False)
+    sd_slip_id = fields.Many2one('medical.security.deposit', string="SD Slip")
     last_sync_date = fields.Datetime('Last Sync Date')
-    name = fields.Char('Name', default="New", copy=False)
+    name = fields.Char('Name', default="New")
     country_code_id = fields.Many2one(
         related='donee_id.country_code_id', string="Country Code", 
         store=True, readonly=False,
@@ -433,23 +432,7 @@ class MedicalEquipment(models.Model):
                             "You cannot change value below 50 because initial value was 50 or above."
                         )
 
-        result = super(MedicalEquipment, self).write(vals)
-        if vals.get('donee_id'):
-            self._add_donee_medical_tag()
-        return result
-
-    def _add_donee_medical_tag(self):
-        """Tag an existing donee for Medical Equipment without replacing tags."""
-        medical_tag = self.env.ref(
-            'bn_profile_management.medical_partner_category',
-            raise_if_not_found=False,
-        )
-        if medical_tag:
-            # sudo, as Profile Management adds tags: a Medical Equipment user may have
-            # no right to edit contacts, and adding a tag is allowed on a Registered profile
-            for partner in self.mapped('donee_id').sudo():
-                if partner.exists() and medical_tag not in partner.category_id:
-                    partner._profile_write({'category_id': [(4, medical_tag.id)]})
+        return super(MedicalEquipment, self).write(vals)
 
 
             
@@ -548,8 +531,6 @@ class MedicalEquipment(models.Model):
                 vals['initial_deposit_percentage'] = vals['actual_deposit_percentage']
         records = super().create(vals_list)
         for record, vals in zip(records, vals_list):
-            if vals.get('donee_id'):
-                record._add_donee_medical_tag()
             # If donee is selected and registered, check portal status
             if vals.get('donee_id'):
                 donee = self.env['res.partner'].browse(vals.get('donee_id'))
@@ -639,15 +620,9 @@ class MedicalEquipment(models.Model):
         if self.picking_id:
             raise UserError(_('%s is already validated.') % self.name)
 
-        # the request's Ship From warehouse (a Branch / Site may run several)
-        operation_type = self._me_picking_type()
-        # the request's Source / Destination Location, else its operation type's
-        source = self.source_location_id or operation_type.default_location_src_id
-        destination = self.destination_location_id or operation_type.default_location_dest_id
-        allowed = self._bn_allowed_sources()
-        if self.source_location_id and allowed and self.source_location_id not in allowed:
-            raise UserError(_('%(location)s is not a location of the warehouses %(name)s can ship from.',
-                              location=self.source_location_id.display_name, name=self.name))
+        operation_type = self.env['stock.warehouse']._get_program_type(
+            'medical_equipment', branch=self.pos_analytic_account_id)
+        source = operation_type.default_location_src_id
         # the serials (reserved for this application when it was completed) must be in that location
         for line in self.medical_equipment_line_ids.filtered('lot_ids'):
             missing = line.lot_ids.filtered(lambda lot: not self.env['stock.quant'].sudo().search_count([
@@ -660,8 +635,8 @@ class MedicalEquipment(models.Model):
         # Prepare stock picking values
         picking_vals = {
             'picking_type_id': operation_type.id,
-            'location_id': source.id,
-            'location_dest_id': destination.id,
+            'location_id': operation_type.default_location_src_id.id,
+            'location_dest_id': operation_type.default_location_dest_id.id,
             'origin': self.name,  # Reference to your medical equipment record
             'source_record_ref': '%s,%s' % (self._name, self.id),
             'scheduled_date': fields.Datetime.now(),
@@ -669,8 +644,8 @@ class MedicalEquipment(models.Model):
                 'product_id': product_line.product_id.id,
                 'product_uom_qty': product_line.quantity,
                 'product_uom': product_line.product_id.uom_id.id,
-                'location_id': source.id,
-                'location_dest_id': destination.id,
+                'location_id': operation_type.default_location_src_id.id,
+                'location_dest_id': operation_type.default_location_dest_id.id,
                 'lot_ids': [(6, 0, product_line.lot_ids.ids)],        
                 'name': product_line.product_id.name,
             }) for product_line in self.medical_equipment_line_ids],
@@ -688,7 +663,6 @@ class MedicalEquipment(models.Model):
         # Link the stock picking to your medical equipment record
         self.write({
             'picking_id': stock_picking.id,
-            'warehouse_id': operation_type.warehouse_id.id,
             'state': 'validate'  # Or whatever your next state should be
         })
         
@@ -697,23 +671,22 @@ class MedicalEquipment(models.Model):
     def action_approval(self):
         """
         Handle approval based on case type.
-        - 0%: Approval 1 → Approval 2 with remarks required, then → Security Received
-        - 100%: Approval 1 → Approval 2, then → Approved
-        - 50%: Approval 1 → Approval 2 with remarks required for both
+        - 0%: Two approvals (CEO → CFO) with remarks required, then → Security Received
+        - 100%: Single CEO approval → Approved (no remarks)
+        - 50%: Two approvals (CEO → CFO) with remarks required for both
         - Below 50%: Same as 50% but also requires welfare portal & acknowledgment
-        - Reference: Approval 1 → Approval 2 with no remarks
-        - All case types require two approvals.
+        - Reference: Two approvals (CEO → CFO) with no remarks
         """
         self.ensure_one()
 
-        # The step is the approval role: Approval 1 from Completed / Inquiry,
-        # Approval 2 after that - also refused over RPC.
+        # The step is the role's (the buttons are only hidden): CEO from
+        # Completed / Inquiry, CFO after that - also refused over RPC.
         if self.state in ('completed', 'inquiry'):
-            group, role = 'bn_medical_equipment.medical_equipment_ceo_approval_group', _('Approval 1')
+            group, role = 'bn_medical_equipment.medical_equipment_ceo_approval_group', _('CEO')
             if not self.approval_button_check:
                 raise ValidationError(_('%s is not ready for approval yet.') % self.name)
         elif self.state in ('ceo_approval', 'cfo_approval'):
-            group, role = 'bn_medical_equipment.medical_equipment_cfo_approval_group', _('Approval 2')
+            group, role = 'bn_medical_equipment.medical_equipment_cfo_approval_group', _('CFO')
         else:
             raise ValidationError(_('This record has already been approved or is in an invalid state.'))
         if not self.env.su and not self.env.user.has_group(group):
@@ -726,8 +699,8 @@ class MedicalEquipment(models.Model):
         # Check if this is a 0% deposit case (medical equipment reference)
         is_zero_percent = self.medical_equipment_reference_id and self.actual_deposit_percentage == 0.0
         
-        # Every medical equipment case requires Approval 1 and Approval 2.
-        requires_two_approvals = True
+        # Helper to check if case requires two approvals
+        requires_two_approvals = case_type in ['50_percent', 'below_50_percent', 'reference'] or is_zero_percent
         requires_remarks_ceo = case_type in ['50_percent', 'below_50_percent']
         requires_remarks_cfo = case_type in ['50_percent', 'below_50_percent']
         
@@ -746,22 +719,27 @@ class MedicalEquipment(models.Model):
                 raise ValidationError('Approval(1) remarks are required for this case type.')
             if is_zero_percent and not self.remarks_approval1:
                 raise ValidationError('Approval(1) remarks are required for 0% deposit cases.')
-            self.write({'state': 'ceo_approval'})
+            # 100%: the CEO's is the only approval, the request now waits for its
+            # security deposit (taken at the POS from CFO Approval / Approved)
+            self.write({'state': 'ceo_approval' if requires_two_approvals else 'cfo_approval'})
             
         elif current_state == 'ceo_approval':
             # Second approval: from ceo_approval to cfo_approval or approved or sd_received
             if requires_two_approvals:
-                # Need Approval 2
+                # Need CFO approval
                 if requires_remarks_cfo and not self.remarks_approval2:
                     raise ValidationError('Approval(2) remarks are required for this case type.')
                 if is_zero_percent and not self.remarks_approval2:
                     raise ValidationError('Approval(2) remarks are required for 0% deposit cases.')
                 
-                # For 0% cases, after Approval 2 go to security received
+                # For 0% cases, after CFO approval go to security received
                 if is_zero_percent:
                     self.write({'state': 'sd_received'})
                 else:
                     self.write({'state': 'cfo_approval'})
+            else:
+                # a 100% case approved by the CEO before single approval existed
+                self.write({'state': 'cfo_approval'})
                 
         elif current_state == 'cfo_approval':
             # Final approval to approved (for non-zero cases)
@@ -816,17 +794,16 @@ class MedicalEquipment(models.Model):
                 _logger.error("Failed to prepare JSON payload: %s", e)
                 raise UserError(_("Failed to prepare request payload: %s") % e)
         
-        _logger.info("Welfare API call %s %s", method, url)
-        _logger.debug("Welfare API call data: %s", data)
+        _logger.info(f"Making Welfare API call to {url} with method {method} and data: {data}")
         try:
             if method == 'POST':
-                response = portal_http.session().post(url, headers=headers, json=data, timeout=30)
+                response = requests.post(url, headers=headers, json=data, timeout=30)
             else:
-                response = portal_http.session().get(url, headers=headers, timeout=30)
+                response = requests.get(url, headers=headers, timeout=30)
             
             response.raise_for_status()
             result = response.json()
-            _logger.debug("Welfare API %s answer: %s", url, result)
+            _logger.info(f"URL: {url} Data: {data} api response: {result}")
             
             if not result.get('json', {}):
                 error_msg = result.get('error', 'Unknown error occurred')
@@ -1343,18 +1320,17 @@ class MedicalEquipment(models.Model):
                 _logger.error("Failed to prepare JSON payload: %s", e)
                 raise UserError(_("Failed to prepare request payload: %s") % e)
 
-        _logger.info("Sadqa Jaria API call %s %s", method, url)
-        _logger.debug("Sadqa Jaria API call data: %s", data)
+        _logger.info(f"Making Sadqa Jaria API call to {url} with method {method} and data: {data}")
         try:
             if data is None :
-                response = portal_http.session().post(url, headers=headers, timeout=30)
+                response = requests.post(url, headers=headers, timeout=30)
             else :
-                response = portal_http.session().post(url, headers=headers, json=data, timeout=30)
+                response = requests.post(url, headers=headers, json=data, timeout=30)
 
             
             response.raise_for_status()
             result = response.json()
-            _logger.debug("Sadqa Jaria API %s answer: %s", url, result)
+            _logger.info(f" URL: {url} Data: {data}  api response : {result}")
 
             
             if not result.get('json', {}):

@@ -64,6 +64,10 @@
         <value eval="[ref('group_sadqa_jariya_all_lines')]"/>
         <value eval="{'name': 'All Lines', 'category_id': ref('module_sadqa_e_jariya'), 'implied_ids': [(5, 0, 0)], 'comment': 'Role: the list of every disbursement line (one-time and recurring).'}"/>
     </function>
+    <function model="res.groups" name="write">
+        <value eval="[ref('group_sadqa_jariya_pos_action')]"/>
+        <value eval="{'name': 'POS Action', 'category_id': ref('module_sadqa_e_jariya'), 'implied_ids': [(5, 0, 0)], 'comment': 'Cashiers: disburse Sadqa e Jariya lines at the Point of Sale.'}"/>
+    </function>
 
     <!-- These groups also opened the app: on the first install / upgrade with
          the tiers their users get the Menu group -->

@@ -41,9 +41,6 @@ class DirectDeposit(models.Model):
     address = fields.Char('Address')
     name = fields.Char('Name', default="New")
     transaction_ref = fields.Char('Transaction Reference')
-    pos_offline_ref = fields.Char('POS Offline Reference', index=True, copy=False, readonly=True,
-                                  help="Given by the POS to a deposit recorded while offline: "
-                                       "sent again, the same deposit is returned.")
     payment_type = fields.Selection([
         ('cash', 'Cash'),
         ('cheque', 'Cheque'),
@@ -224,19 +221,6 @@ class DirectDeposit(models.Model):
         # records made here carry the POS session / POS they come from
         self = self.with_context(pos_link_create=True)
         self._check_dd_pos_access()
-        # recorded while offline and sent when the connection is back: sent
-        # again (sync retry), the deposit the first one made is returned
-        offline_ref = data.get('offline_ref') or False
-        if offline_ref:
-            done = self.sudo().search([('pos_offline_ref', '=', offline_ref)], limit=1)
-            if done:
-                return {'status': 'success', 'id': done.id, 'name': done.name, 'already': True}
-        if data.get('offline_partner'):
-            # a donor created on the POS while offline: the contact its orders made, else created now
-            data = dict(data, donor_id=self.env['pos.order']._bn_offline_partner(data['offline_partner']))
-            if not data['donor_id']:
-                return {'status': 'error', 'body': _("The donor %s could not be created: check the donor's details.")
-                        % ((data['offline_partner'].get('vals') or {}).get('name') or '')}
 
         transaction_ref = (data.get('transaction_ref') or '').strip()
         if not transaction_ref:
@@ -289,10 +273,6 @@ class DirectDeposit(models.Model):
             'direct_deposit_line_ids': product_lines,
         }
         dd_vals.update(source_vals)
-        if offline_ref:
-            dd_vals['pos_offline_ref'] = offline_ref
-        if data.get('pos_session_id'):
-            dd_vals['pos_session_id'] = data['pos_session_id']
 
         # created for the cashier: POS users only read deposits
         dd = self.sudo().create(dd_vals)
@@ -301,7 +281,7 @@ class DirectDeposit(models.Model):
 
         dd.calculate_amount()
         dd.set_remarks()
-        return {"status": "success", "id": dd.id, "name": dd.name}
+        return {"status": "success", "id": dd.id}
 
     @api.onchange('microfinance_id')
     def _onchange_microfinance_id(self):
@@ -382,6 +362,11 @@ class DirectDeposit(models.Model):
         StockPicking = self.env['stock.picking']
         StockMove = self.env['stock.move']
 
+        # the Direct Deposit Delivery operation type of the creator's warehouse
+        picking_type = self.env['stock.warehouse']._get_program_type(
+            'direct_deposit', user=self.user_id, branch=self.analytic_account_id)
+        destination_location = self.env.ref('stock.stock_location_customers')
+
         product_lines = self._get_non_donor_lines().filtered(
             lambda l: l.product_id and l.product_id.detailed_type == 'product'
         )
@@ -397,13 +382,9 @@ class DirectDeposit(models.Model):
         if not product_lines:
             return False
 
-        # the deposit's Source / Destination Location: by default the Direct Deposit
-        # Delivery type of its branch warehouse holding the goods (else the creator's)
-        picking_type, source_location, destination_location = self._bn_route(
-            [(line.product_id, line.quantity) for line in product_lines])
         picking = StockPicking.create({
             'picking_type_id': picking_type.id,
-            'location_id': source_location.id,
+            'location_id': picking_type.default_location_src_id.id,
             'location_dest_id': destination_location.id,
             'origin': self.name,
             'source_record_ref': '%s,%s' % (self._name, self.id),

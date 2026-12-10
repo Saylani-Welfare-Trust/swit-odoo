@@ -4,8 +4,6 @@ import { ProvisionalPopup } from "@bn_pos_custom_action/app/provisional_popup/pr
 import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
 import { patch } from "@web/core/utils/patch";
 import { _t } from "@web/core/l10n/translation";
-import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
-import { ddPayload } from "../offline/dd_offline";
 
 
 // Direct Deposit (action_type 'dd'): transaction reference, deposit bank, and
@@ -83,8 +81,8 @@ patch(ProvisionalPopup.prototype, {
             this.notification.add(_t("Transaction Reference is mandatory for Direct Deposit."), { type: "warning" });
             return true;
         }
-        const donor = this.pos.get_order()?.get_partner() || { id: this.donor_id };
-        const payload = ddPayload(this.pos, donor, {
+        const data = await this.orm.call("direct.deposit", "create_dd_record", [{
+            donor_id: this.donor_id,
             favor: this.favor,
             bank_id: this.state.selected_bank_id,
             transaction_ref: this.state.transaction_ref,
@@ -97,35 +95,7 @@ patch(ProvisionalPopup.prototype, {
             source_request_type: this.state.source_request_type,
             source_request_no: this.state.source_request_no,
             ...this.getSourceRequestPayload(),
-        });
-        let data;
-        try {
-            data = await this.orm.silent.call("direct.deposit", "create_dd_record", [payload]);
-        } catch (error) {
-            if (!isConnectionLost(error)) {
-                throw error;
-            }
-            const ref = payload.transaction_ref.trim().toUpperCase();
-            if (this.pos.bnOfflineDd().some((q) => (q.payload.transaction_ref || "").trim().toUpperCase() === ref)) {
-                this.popup.add(ErrorPopup, {
-                    title: _t("Error"),
-                    body: _t("This Transaction Reference (%s) is already used by a Direct Deposit saved offline on this POS.",
-                        payload.transaction_ref),
-                });
-                return true;
-            }
-            // offline: kept on this POS, recorded when the connection is back
-            this.pos.bnQueueOfflineDd(payload, donor.name || this.props.donor_name || "");
-            this.notification.add(
-                _t("No connection: the Direct Deposit (%s) is saved on this POS and recorded when the connection is back.",
-                    payload.offline_ref),
-                { type: "warning", sticky: true }
-            );
-            this.cancel();
-            this.pos.removeOrder(selectedOrder);
-            this.pos.add_new_order();
-            return true;
-        }
+        }]);
         if (data.status === "error") {
             // the order is kept: the cashier fixes the reference and confirms again
             this.popup.add(ErrorPopup, { title: _t("Error"), body: data.body });

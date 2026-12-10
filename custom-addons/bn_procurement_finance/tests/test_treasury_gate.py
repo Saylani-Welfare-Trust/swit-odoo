@@ -75,29 +75,3 @@ class TestTreasuryGate(TransactionCase):
         bill.action_post()
         self._pay(bill, self.accountant)
         self.assertIn(bill.payment_state, ('paid', 'in_payment'))
-
-    # ── the amount of the payment ─────────────────────────────────────────
-    def _register(self, bill, **vals):
-        return self.env['account.payment.register'].with_user(self.finance).with_context(
-            active_model='account.move', active_ids=bill.ids).create(vals)
-
-    def test_po_bill_paid_in_part(self):
-        bill = self._bill()
-        bill.with_user(self.finance).action_finance_confirm_and_post()
-        self._register(bill, amount=150)._create_payments()
-        self.assertEqual(bill.amount_residual, 50)
-        # then for the rest, no more
-        with self.assertRaisesRegex(UserError, 'cannot be greater than the amount due'):
-            self._register(bill, amount=51)._create_payments()
-        self._register(bill, amount=50)._create_payments()
-        self.assertIn(bill.payment_state, ('paid', 'in_payment'))
-
-    def test_bill_not_paid_above_amount_due(self):
-        po_bill = self._bill()
-        po_bill.with_user(self.finance).action_finance_confirm_and_post()
-        other_bill = self._bill(purchase=False)
-        other_bill.action_post()
-        for bill in po_bill | other_bill:
-            with self.assertRaisesRegex(UserError, 'cannot be greater than the amount due'):
-                self._register(bill, amount=200.01)._create_payments()
-            self.assertEqual(bill.payment_state, 'not_paid')

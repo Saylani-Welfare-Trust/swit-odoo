@@ -1,5 +1,0 @@
-id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
-access_bn_pos_order_trace_manager,bn.pos.order.trace manager,model_bn_pos_order_trace,point_of_sale.group_pos_manager,1,0,0,0
-access_bn_pos_order_trace_event_manager,bn.pos.order.trace.event manager,model_bn_pos_order_trace_event,point_of_sale.group_pos_manager,1,0,0,0
-access_bn_pos_order_trace_system,bn.pos.order.trace system,model_bn_pos_order_trace,base.group_system,1,1,0,1
-access_bn_pos_order_trace_event_system,bn.pos.order.trace.event system,model_bn_pos_order_trace_event,base.group_system,1,0,0,1

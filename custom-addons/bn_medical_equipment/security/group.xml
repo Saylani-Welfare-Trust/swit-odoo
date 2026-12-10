@@ -49,14 +49,14 @@
         <field name="name">Approval 1</field>
         <field name="category_id" ref="module_medical_equipment"/>
         <field name="implied_ids" eval="[(6, 0, [ref('medical_equipment_user_group')])]"/>
-        <field name="comment">First approval of provisional orders.</field>
+        <field name="comment">First approval (CEO) of provisional orders.</field>
     </record>
 
     <record id="medical_equipment_cfo_approval_group" model="res.groups">
         <field name="name">Approval 2</field>
         <field name="category_id" ref="module_medical_equipment"/>
         <field name="implied_ids" eval="[(6, 0, [ref('medical_equipment_user_group')])]"/>
-        <field name="comment">Second approval of provisional orders.</field>
+        <field name="comment">Final approval (CFO) of provisional orders.</field>
     </record>
 
     <record id="medical_equipment_pos_action_group" model="res.groups">

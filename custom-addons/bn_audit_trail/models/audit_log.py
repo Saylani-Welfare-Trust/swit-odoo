@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 import re
 
-import psycopg2
-
 from odoo import api, fields, models, _
 
 # Values of these fields are never stored, only the fact that they changed.
@@ -97,10 +95,6 @@ class AuditTrailLog(models.Model):
     def _safe_display_name(self, rec):
         try:
             return rec.display_name
-        except psycopg2.Error:
-            # a database error leaves the transaction aborted: let the
-            # savepoint of _audit_safe roll it back (never swallow it here)
-            raise
         except Exception:
             return '%s,%s' % (rec._name, rec.id)
 
@@ -150,8 +144,6 @@ class AuditTrailLog(models.Model):
             if field.type == 'binary':
                 return _('<binary data>') if value else ''
             return str(value) if value not in (False, None) else ''
-        except psycopg2.Error:
-            raise
         except Exception:
             return str(value)
 
@@ -162,8 +154,6 @@ class AuditTrailLog(models.Model):
         if field.type in ('many2many', 'one2many') and not self._is_secret_field(rec._name, fname):
             try:
                 return rec.with_context(_audit_trail_skip_read=True)[fname]
-            except psycopg2.Error:
-                raise
             except Exception:
                 return raw_value
         return raw_value
