@@ -328,3 +328,38 @@ class TestSadqaEJariya(TransactionCase):
         self.env.company.send_whatsapp = False
         with self.assertRaisesRegex(UserError, 'switched off'):
             donee._send_sadqa_profile_whatsapp(self.env['ir.attachment'])
+
+    # --- Portal Password group ----------------------------------------------------
+    def test_portal_password_only_for_its_group(self):
+        """Reset Portal Password keeps the donee's new portal password, even when its SMS
+        fails. Only the Portal Password group reads it or sees it on the profile form;
+        not even the Sadqa e Jariya Administrator."""
+        from unittest.mock import patch
+        from odoo.exceptions import AccessError
+        self.env.company.write({'send_sms': True, 'send_whatsapp': False})
+        donee = self._institution('Password Masjid')
+        donee.write({'mobile': '3007654321', 'sadqa_portal_login': 'pw@portal.test'})
+        application = self.env['sadqa.jariya'].create({'donee_id': donee.id})
+        self.user.email = 'sq_user@test.example'   # the chatter needs the author's email
+        with patch.object(type(application), '_portal_call', return_value={}) as portal, \
+                patch.object(type(self.env['sms.service']), 'send_sms', side_effect=Exception('gateway down')):
+            action = application.with_user(self.user).action_reset_portal_password()
+        password = portal.call_args[0][1]['password']
+        self.assertEqual(action['params']['type'], 'warning', 'a failed SMS warns, the reset stands')
+        self.assertNotIn(password, ' '.join(application.message_ids.mapped('body')), 'not on the chatter')
+
+        reader = self.env['res.users'].create({
+            'all_nodes': True, 'name': 'sq_password', 'login': 'sq_password',
+            'groups_id': [(6, 0, [self.env.ref('base.group_user').id,
+                                  self.env.ref('bn_sadqa_e_jariya.group_institutional_disbursement').id,
+                                  self.env.ref('bn_sadqa_e_jariya.group_sadqa_jariya_portal_password').id])]})
+        self.assertEqual(donee.with_user(reader).sadqa_portal_password, password)
+        for user in (self.user, self.admin):
+            with self.assertRaises(AccessError):
+                donee.with_user(user).read(['sadqa_portal_password'])
+
+        view = self.env.ref('bn_profile_management.profile_management_view_form')
+        for user, shown in ((reader, True), (self.admin, False)):
+            arch = self.env['res.partner'].with_user(user).get_views([(view.id, 'form')])['views']['form']['arch']
+            self.assertEqual('name="sadqa_portal_password"' in arch, shown)
+            self.assertIn('name="sadqa_portal_login"', arch)
