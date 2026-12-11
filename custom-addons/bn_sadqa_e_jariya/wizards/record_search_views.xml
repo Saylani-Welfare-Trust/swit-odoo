@@ -18,6 +18,10 @@
             <xpath expr="//notebook//group[@name='general_info_col_1']" position="inside">
                 <field name="sadqa_contact_person" invisible="not is_sadqa_jariya_donee" required="is_sadqa_jariya_donee and state != 'register'" readonly="state == 'register'"/>
                 <field name="sadqa_area_id" invisible="not is_sadqa_jariya_donee" required="is_sadqa_jariya_donee and state != 'register'" readonly="state == 'register'" options="{'no_create': True, 'no_edit': True}"/>
+                <!-- the portal login; its password only for the Portal Password group (left out of the view for others) -->
+                <field name="sadqa_portal_login" string="Portal Login" invisible="not sadqa_portal_login" widget="CopyClipboardChar"/>
+                <field name="sadqa_portal_password" string="Portal Password" invisible="not sadqa_portal_login" widget="CopyClipboardChar"
+                       groups="bn_sadqa_e_jariya.group_sadqa_jariya_portal_password"/>
             </xpath>
             <xpath expr="//notebook//field[@name='surname']" position="attributes">
                 <attribute name="invisible" add="is_sadqa_jariya_donee" separator=" or "/>

@@ -15,6 +15,13 @@ class ResPartner(models.Model):
 
     # A donee keeps one institutional portal login for all their applications
     sadqa_portal_login = fields.Char('Sadqa e Jariya Portal Login', readonly=True, copy=False)
+    # Its current password, kept by Send Form (new login) and Reset Portal Password; only the Portal Password
+    # group can read it (field groups: hidden in views, exports and the API for everyone else). Never tracked.
+    sadqa_portal_password = fields.Char(
+        'Sadqa e Jariya Portal Password', readonly=True, copy=False,
+        groups='bn_sadqa_e_jariya.group_sadqa_jariya_portal_password',
+        help="The donee's current portal password. Passwords from before it was kept are not known: "
+             "use Reset Portal Password on one of the donee's applications to set a new one.")
     is_sadqa_jariya_donee = fields.Boolean('Sadqa e Jariya Donee', compute='_compute_is_sadqa_jariya_donee')
     # Institution donees only; the picture (image_1920) comes from the portal, of the contact person
     sadqa_contact_person = fields.Char('Contact Person / Manager', tracking=True)

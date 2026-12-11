@@ -165,7 +165,7 @@ class SadqaJariya(models.Model):
                 'title': title,
                 'message': _("WhatsApp and SMS are switched off in Settings: give donee %s this portal login "
                              "in person and ask them to change the password after the first login. "
-                             "Email: %s  Password: %s (shown only now, not kept)") % (
+                             "Email: %s  Password: %s (also on the donee's profile, for the Portal Password group)") % (
                                  self.donee_id.name, login, password_text),
                 'type': 'warning',
                 'sticky': True,
@@ -243,6 +243,8 @@ class SadqaJariya(models.Model):
 
         if new_login:
             donee.sadqa_portal_login = login
+            # the portal keeps the password of a new login only; sudo: the field is the Portal Password group's
+            donee.sudo().sadqa_portal_password = password
         self.write({
             'state': 'form_sent',
             'portal_application_id': result.get('id') or self.portal_application_id,
@@ -271,6 +273,7 @@ class SadqaJariya(models.Model):
             raise UserError(_("Donee %s has no portal login yet, use Send Form.") % donee.name)
         password = self._generate_portal_password()
         self._portal_call('resetDoneePassword', {'doneeOdooId': donee.id, 'password': password})
+        donee.sudo().sadqa_portal_password = password
         channel = self._portal_login_channel()
         if not channel:
             self.message_post(body=_("🔑 Portal password reset, login %s given to the donee by hand "
@@ -278,7 +281,13 @@ class SadqaJariya(models.Model):
             return self._portal_login_by_hand(_('Reset Portal Password'), donee.sadqa_portal_login, password)
         error = self._send_portal_login(donee.sadqa_portal_login, password)
         if error:
-            raise UserError(_("The password was changed on the portal but the %s failed (%s). Reset it again.") % (channel, error))
+            # not an error: that would undo the kept password while the portal already has it
+            self.message_post(body=_("⚠️ Portal password reset (login %s) but the %s failed: %s. The new password is on "
+                                     "the donee's profile for the Portal Password group, or reset it again.") % (
+                                         donee.sadqa_portal_login, channel, error))
+            return self._show_notification(_('Reset Portal Password'), _(
+                "Password changed on the portal, but the %s failed (%s). It is on the donee's profile "
+                "for the Portal Password group, or reset it again.") % (channel, error), 'warning')
         self.message_post(body=_("🔑 Portal password reset, login %s sent by %s to %s.") % (donee.sadqa_portal_login, channel, donee.mobile))
         return self._show_notification(_('Reset Portal Password'), _('New password sent to the donee by %s.') % channel, 'success')
 
