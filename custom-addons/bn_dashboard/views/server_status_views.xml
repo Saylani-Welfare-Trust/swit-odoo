@@ -4,7 +4,7 @@
     <!-- Opens the server status page in a new browser tab -->
     <record id="action_server_status" model="ir.actions.act_url">
         <field name="name">Server Status</field>
-        <field name="url">https://google.com/</field>
+        <field name="url">https://zabbix.saylanisys.com</field>
         <field name="target">new</field>
     </record>
 
