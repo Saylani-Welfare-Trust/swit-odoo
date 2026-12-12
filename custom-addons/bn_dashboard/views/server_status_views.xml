@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Opens the server status page in a new browser tab -->
+    <record id="action_server_status" model="ir.actions.act_url">
+        <field name="name">Server Status</field>
+        <field name="url">https://zabbix.saylanisys.com</field>
+        <field name="target">new</field>
+    </record>
+
+    <menuitem id="menu_server_status"
+              name="Server Status"
+              parent="bn_dashboard.menu_dashboard_root"
+              action="action_server_status"
+              sequence="30"
+              groups="bn_dashboard.group_server_status_user"/>
+
+</odoo>
