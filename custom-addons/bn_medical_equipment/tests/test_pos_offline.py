@@ -48,13 +48,14 @@ class TestMedicalEquipmentPosOffline(TransactionCase):
         rec.write({'state': state})
         return rec
 
-    def _send(self, amount, me_data, extra_lines=(), source=False):
+    def _send(self, amount, me_data, extra_lines=(), source=False, product=None, program='medical_equipment'):
         """A paid order as the POS sends it, online or later from offline."""
         type(self).n += 1
         uid = '90002-001-%04d' % self.n
         date = fields.Datetime.to_string(fields.Datetime.now())
-        line = {'product_id': self.pay_product.id, 'qty': 1, 'price_unit': amount, 'price_subtotal': amount,
-                'price_subtotal_incl': amount, 'discount': 0, 'tax_ids': [[6, 0, []]]}
+        # the line the POS Action adds, tagged with its program
+        line = {'product_id': (product or self.pay_product).id, 'qty': 1, 'price_unit': amount, 'price_subtotal': amount,
+                'price_subtotal_incl': amount, 'discount': 0, 'tax_ids': [[6, 0, []]], 'bn_program': program}
         ui = {'id': uid, 'to_invoice': False, 'data': {
             'name': 'Order %s' % uid, 'uid': uid, 'sequence_number': 1,
             'amount_paid': amount, 'amount_total': amount, 'amount_tax': 0, 'amount_return': 0,
@@ -143,8 +144,9 @@ class TestMedicalEquipmentPosOffline(TransactionCase):
     def test_settle(self):
         received, refund, donate = self._request('sd_received'), self._request('refund'), self._request('donate')
         donate.remaining_amount = 300
-        for request in (received, refund, donate):
-            self._send(request.total_amount, self._settle(request))
+        # the equipment paid; the deposit given back; the remaining amount donated (money out)
+        for request, amount in ((received, received.total_amount), (refund, -refund.total_amount), (donate, -300)):
+            self._send(amount, self._settle(request))
         self.assertEqual(received.state, 'payment_received')
         self.assertEqual(refund.state, 'payment_return')
         self.assertEqual(donate.remaining_amount, 0)
@@ -241,10 +243,80 @@ class TestMedicalEquipmentPosOffline(TransactionCase):
         request = self._request('sd_received')
         chair = {'product_id': self.product.id, 'qty': 1, 'price_unit': 0, 'price_subtotal': 0,
                  'price_subtotal_incl': 0, 'discount': 0, 'tax_ids': [[6, 0, []]]}
-        order, _ui = self._send(0, self._settle(request), [chair], source=request.name)
+        order, _ui = self._send(request.total_amount, self._settle(request), [chair], source=request.name)
         self.assertEqual(order.state, 'paid')
         self.assertIn(self.product, order.lines.product_id)
         # another storable product with no stock is still refused
         other = self.env['product.product'].create({'name': 'MEP No Stock', 'detailed_type': 'product'})
         with self.assertRaises(Exception), mute_logger('odoo.addons.point_of_sale.models.pos_order', 'odoo.http'):
             self._send(0, {}, [dict(chair, product_id=other.id)])
+
+    # -- the order must carry the request's lines -----------------------------
+
+    @mute_logger('odoo.addons.bn_pos_custom_action.models.pos_order')
+    def test_set_aside_request_not_paid_by_the_next_person(self):
+        """The reported case: the cashier loads a request's deposit, sets the
+        person aside (deletes the line) and serves someone else on the same
+        order. The request stays unpaid, so it can be received later."""
+        request = self._request('cfo_approval')
+        # the request's line deleted on the POS: only the next person's donation is sent
+        other = self.env['product.product'].create({'name': 'MEP Other Donation', 'detailed_type': 'service'})
+        order, _ui = self._send(request.total_amount, self._sd(request), product=other, program=False)
+        self.assertEqual(request.state, 'cfo_approval')
+        self.assertFalse(request.sd_slip_id)
+        self.assertEqual(order.state, 'paid')
+        self.assertIn(request.name, order.bn_program_issue)
+        self.assertTrue(any('was not applied' in note for note in self._notes(request)))
+
+    @mute_logger('odoo.addons.bn_pos_custom_action.models.pos_order')
+    def test_security_deposit_exact_amount(self):
+        for amount in (999, 1001, 0):
+            with self.subTest(amount=amount):
+                request = self._request('cfo_approval')
+                order, _ui = self._send(amount, self._sd(request))
+                self.assertEqual(order.state, 'paid')
+                self.assertEqual(request.state, 'cfo_approval')
+                self.assertFalse(request.sd_slip_id)
+                self.assertTrue(order.bn_program_issue)
+
+    @mute_logger('odoo.addons.bn_pos_custom_action.models.pos_order')
+    def test_settle_exact_amount(self):
+        """Equipment, deposit refund and donate: the request's amounts only."""
+        received, refund, donate = self._request('sd_received'), self._request('refund'), self._request('donate')
+        donate.remaining_amount = 300
+        for request, amount in ((received, received.total_amount - 1), (refund, -refund.total_amount + 1),
+                                (donate, -299)):
+            self._send(amount, self._settle(request))
+        self.assertEqual(received.state, 'sd_received')
+        self.assertEqual(refund.state, 'refund')
+        self.assertEqual(donate.remaining_amount, 300)
+
+    def test_zero_percent_request_settled_for_zero(self):
+        """A 0% deposit request skips the deposit; its equipment is settled for 0."""
+        request = self._request('sd_received')
+        request.medical_equipment_line_ids.write({'security_deposit': 0})
+        self.assertEqual(request.total_amount, 0)
+        order, _ui = self._send(0, self._settle(request))
+        self.assertFalse(order.bn_program_issue)
+        self.assertEqual(request.state, 'payment_received')
+
+    def test_audit_finds_requests_settled_without_their_line(self):
+        """Orders paid before the lines were checked: the audit lists the
+        request settled by an order that does not carry its line."""
+        good, wrong = self._request('cfo_approval'), self._request('cfo_approval')
+        Order = self.env['pos.order']
+        right_order, _ui = self._send(good.total_amount, self._sd(good), source=good.name)
+        self.env.company.medical_equipment_security_depsoit_product = self.pay_product.name
+        other = self.env['product.product'].create({'name': 'MEP Other Donation', 'detailed_type': 'service'})
+        wrong_order = Order.create({
+            'name': 'MEP Audit Order', 'session_id': self.session.id, 'amount_total': 1000, 'amount_tax': 0, 'amount_paid': 1000,
+            'amount_return': 0, 'state': 'paid', 'source_document': wrong.name,
+            'lines': [(0, 0, {'product_id': other.id, 'qty': 1, 'price_unit': 1000,
+                              'price_subtotal': 1000, 'price_subtotal_incl': 1000})]})
+        listed = Order._bn_program_audit()
+        self.assertIn(wrong_order, listed)
+        self.assertIn(wrong.name, wrong_order.bn_program_issue)
+        self.assertNotIn(right_order, listed)
+        # run again: noted once
+        Order._bn_program_audit()
+        self.assertEqual(wrong_order.bn_program_issue.count(wrong.name), 1)

@@ -47,13 +47,15 @@ class TestWelfarePosOffline(TransactionCase):
         welfare.write({'state': state})
         return welfare, line
 
-    def _send(self, amount, extra_data):
-        """A paid order as the POS sends it, online or later from offline."""
+    def _send(self, amount, extra_data, program=None):
+        """A paid order as the POS sends it, online or later from offline
+        (its line tagged with the request's program, unless ``program`` is given)."""
         type(self).n += 1
         uid = '90003-001-%04d' % self.n
         date = fields.Datetime.to_string(fields.Datetime.now())
         line = {'product_id': self.pay_product.id, 'qty': 1, 'price_unit': amount, 'price_subtotal': amount,
-                'price_subtotal_incl': amount, 'discount': 0, 'tax_ids': [[6, 0, []]]}
+                'price_subtotal_incl': amount, 'discount': 0, 'tax_ids': [[6, 0, []]],
+                'bn_program': next(iter(extra_data or {}), False) if program is None else program}
         ui = {'id': uid, 'to_invoice': False, 'data': {
             'name': 'Order %s' % uid, 'uid': uid, 'sequence_number': 1,
             'amount_paid': amount, 'amount_total': amount, 'amount_tax': 0, 'amount_return': 0,
@@ -110,7 +112,7 @@ class TestWelfarePosOffline(TransactionCase):
 
     def test_pay_one_time_and_recurring(self):
         welfare, line = self._request('approve')
-        order, ui = self._send(-300, self._pay(welfare, line))
+        order, ui = self._send(-line.total_amount, self._pay(welfare, line))
         self.assertEqual(order.state, 'paid')
         self.assertEqual(line.state, 'disbursed')
         # the same order sent again (sync retried) is skipped
@@ -121,15 +123,15 @@ class TestWelfarePosOffline(TransactionCase):
 
     def test_pay_twice_keeps_the_order(self):
         welfare, line = self._request('approve')
-        self._send(-300, self._pay(welfare, line))
-        second, _ui = self._send(-300, self._pay(welfare, line))
+        self._send(-line.total_amount, self._pay(welfare, line))
+        second, _ui = self._send(-line.total_amount, self._pay(welfare, line))
         self.assertEqual(second.state, 'paid', 'the money paid out is kept')
         self.assertTrue(any('already paid' in note and second.name in note for note in self._notes(welfare)))
 
     @mute_logger('odoo.addons.bn_welfare.models.pos_order')
     def test_pay_not_approved_keeps_the_order(self):
         welfare, line = self._request('hod_approve')
-        order, _ui = self._send(-300, self._pay(welfare, line))
+        order, _ui = self._send(-line.total_amount, self._pay(welfare, line))
         self.assertEqual(order.state, 'paid')
         self.assertEqual(line.state, 'draft')
         self.assertTrue(any('could not be applied' in note for note in self._notes(welfare)))
@@ -137,9 +139,25 @@ class TestWelfarePosOffline(TransactionCase):
     def test_deleted_hod_line_cancelled(self):
         welfare, line = self._request('approve')
         hod = line.copy({'is_hod': True})
-        self._send(-300, self._pay(welfare, line, removed_hod_line_ids=hod.ids))
+        self._send(-line.total_amount, self._pay(welfare, line, removed_hod_line_ids=hod.ids))
         self.assertEqual(line.state, 'disbursed')
         self.assertEqual(hod.state, 'cancel')
+
+    @mute_logger('odoo.addons.bn_pos_custom_action.models.pos_order')
+    def test_pay_wrong_amount_or_no_line_not_applied(self):
+        """Paid out more or less than the request's lines, or the welfare
+        lines deleted on the POS: the request is not touched."""
+        for case in ('more', 'less', 'no_line'):
+            with self.subTest(case=case):
+                welfare, line = self._request('approve')
+                amount = {'more': -line.total_amount - 1, 'less': -line.total_amount + 1,
+                          'no_line': -line.total_amount}[case]
+                # no_line: the order's line is another donation, not the welfare one
+                order, _ui = self._send(amount, self._pay(welfare, line), program=False if case == 'no_line' else None)
+                self.assertEqual(order.state, 'paid')
+                self.assertEqual(line.state, 'draft')
+                self.assertTrue(order.bn_program_issue)
+                self.assertTrue(any('was not applied' in note for note in self._notes(welfare)))
 
     # -- return -------------------------------------------------------------
 

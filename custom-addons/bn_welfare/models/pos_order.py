@@ -9,6 +9,12 @@ def _line_ids(lines):
     return [line.get('id') for line in lines or [] if isinstance(line, dict) and line.get('id')]
 
 
+def _amount(lines):
+    """What the POS puts on the order for welfare ``lines``: a one-time line
+    its total (less its advance donation), a recurring line its amount."""
+    return sum(lines.mapped('total_amount' if lines._name == 'welfare.line' else 'amount'))
+
+
 class PosOrder(models.Model):
     _inherit = 'pos.order'
 
@@ -18,6 +24,13 @@ class PosOrder(models.Model):
         res = super()._pos_process_products()
         res['welfare_product'] = ('welfare', 'welfare_return')
         return res
+
+    @api.model
+    def _bn_program_audit_sources(self):
+        product = self._bn_wf_product()
+        return super()._bn_program_audit_sources() + [(
+            _('Welfare'), 'welfare',
+            lambda request: product | request.welfare_line_ids.product_id | request.welfare_recurring_line_ids.product_id)]
 
     def _pos_documents(self, extra_data):
         res = super()._pos_documents(extra_data)
@@ -66,6 +79,9 @@ class PosOrder(models.Model):
             request = Welfare.search(['|', ('name', '=', number), ('old_system_id', '=', number)], limit=1)
         return request
 
+    def _bn_wf_product(self):
+        return self._bn_setting_products('welfare_product')
+
     def _bn_wf_apply_payment(self, wf):
         """Disbursement: the lines are paid (collected for Marfat), the HOD
         lines the cashier deleted are cancelled."""
@@ -75,6 +91,10 @@ class PosOrder(models.Model):
         lines = Model.browse(_line_ids(wf.get('recurring_line_ids') if wf.get('is_recurring') else wf.get('welfare_line_ids'))).exists()
         if not lines:
             raise ValueError('welfare %s: no lines to pay' % wf.get('record_number'))
+        # paid out on the order: the lines' amounts, as money out
+        if not self._bn_program_check(lines.welfare_id[:1], 'welfare', -_amount(lines),
+                                      self._bn_wf_product(), _('Welfare')):
+            return
         paid = lines.filtered(lambda l: l.state not in ('draft', 'delivered'))
         lines -= paid
         if lines:
@@ -96,6 +116,10 @@ class PosOrder(models.Model):
         lines = Model.browse(_line_ids(ret.get('line_ids'))).exists()
         if not lines:
             raise ValueError('welfare %s: no lines to take back' % ret.get('record_number'))
+        # taken back on the order: the lines' amounts (each line its own product)
+        if not self._bn_program_check(lines.welfare_id[:1], 'welfare_return', _amount(lines),
+                                      lines.product_id | self._bn_wf_product(), _('Welfare Return')):
+            return
         done = self.env[Model._name]
         for line in lines:
             if line.state == 'pending' and line.payment_type == 'assigned_officer':

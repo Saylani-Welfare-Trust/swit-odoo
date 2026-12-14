@@ -107,8 +107,18 @@ patch(PosStore.prototype, {
             }
             loan.lines = loan.lines.filter((l) => l.remaining_amount > 0);
         } else {
-            const paid = new Set((mfData.microfinance_recovery_line_ids || []).map((l) => l.id));
-            loan.recovery_lines = loan.recovery_lines.filter((l) => !paid.has(l.id));
+            // the amount paid settles the recovery installments oldest first
+            let left = amount;
+            for (const line of loan.recovery_lines) {
+                if (left <= 0) {
+                    break;
+                }
+                const due = line.remaining_amount ?? line.amount;
+                const part = Math.min(due, left);
+                left -= part;
+                line.remaining_amount = due - part;
+            }
+            loan.recovery_lines = loan.recovery_lines.filter((l) => (l.remaining_amount ?? l.amount) > 0);
         }
         this.db.save(STORE_KEY, kept);
     },

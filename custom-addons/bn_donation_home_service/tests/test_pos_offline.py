@@ -27,6 +27,9 @@ class TestDonationHomeServicePosOffline(TransactionCase):
         cls.session = env['pos.session'].create({'config_id': cls.config.id, 'user_id': env.uid})
         cls.pay_product = env['product.product'].create({
             'name': 'DHS Payment', 'detailed_type': 'service', 'available_in_pos': True, 'taxes_id': [(5,)]})
+        cls.charges = env['product.product'].create({
+            'name': 'DHS Service Charges', 'detailed_type': 'service', 'available_in_pos': True, 'taxes_id': [(5,)]})
+        env.company.donation_home_service_product = cls.charges.name
 
         def user(login, *groups):
             return env['res.users'].create({
@@ -46,19 +49,23 @@ class TestDonationHomeServicePosOffline(TransactionCase):
         rec.write({'state': state})
         return rec
 
-    def _send(self, dhs_data, amount=1100):
-        """A paid order as the POS sends it, online or later from offline."""
+    def _send(self, dhs_data, amount=1100, charges=100):
+        """A paid order as the POS sends it, online or later from offline:
+        the donation lines and the service charges, tagged with their program."""
         type(self).n += 1
         uid = '90003-001-%04d' % self.n
         date = fields.Datetime.to_string(fields.Datetime.now())
-        line = {'product_id': self.pay_product.id, 'qty': 1, 'price_unit': amount, 'price_subtotal': amount,
-                'price_subtotal_incl': amount, 'discount': 0, 'tax_ids': [[6, 0, []]]}
+
+        def line(product, price):
+            return [0, 0, {'product_id': product.id, 'qty': 1, 'price_unit': price, 'price_subtotal': price,
+                           'price_subtotal_incl': price, 'discount': 0, 'tax_ids': [[6, 0, []]], 'bn_program': 'dhs'}]
+        lines = [line(self.pay_product, amount - charges)] + ([line(self.charges, charges)] if charges else [])
         ui = {'id': uid, 'to_invoice': False, 'data': {
             'name': 'Order %s' % uid, 'uid': uid, 'sequence_number': 1,
             'amount_paid': amount, 'amount_total': amount, 'amount_tax': 0, 'amount_return': 0,
             'pos_session_id': self.session.id, 'pricelist_id': self.config.pricelist_id.id,
             'partner_id': self.donor.id, 'user_id': self.env.uid, 'creation_date': date, 'date_order': date,
-            'fiscal_position_id': False, 'lines': [[0, 0, line]],
+            'fiscal_position_id': False, 'lines': lines,
             'extra_data': {'dhs': dhs_data},
             'statement_ids': [[0, 0, {'name': date, 'payment_method_id': self.cash_method.id, 'amount': amount}]]}}
         Order = self.env['pos.order']

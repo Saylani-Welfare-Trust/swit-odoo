@@ -2,6 +2,7 @@
 
 import { ProvisionalPopup } from "@bn_pos_custom_action/app/provisional_popup/provisional_popup";
 import { getConfiguredProduct } from "@bn_pos_custom_action/app/utils/configured_product";
+import { programLine, programLoaded } from "@bn_pos_custom_action/models/order";
 import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
 import { patch } from "@web/core/utils/patch";
 import { _t } from "@web/core/l10n/translation";
@@ -55,6 +56,9 @@ patch(ProvisionalPopup.prototype, {
         const number = (this.state.medical_equipment_request_no || "").trim();
         if (!number) {
             this.notification.add("Please enter a Medical Equipment Request No.", { type: "warning" });
+            return;
+        }
+        if (programLoaded(this, selectedOrder, "medical_equipment")) {
             return;
         }
         let found;
@@ -118,7 +122,7 @@ patch(ProvisionalPopup.prototype, {
             security_desposit: true,
         };
         // one line for the whole deposit of the request
-        selectedOrder.add_product(product, { quantity: 1, price_extra: request.total_amount });
+        selectedOrder.add_product(product, programLine("medical_equipment", { quantity: 1, price_extra: request.total_amount }));
         selectedOrder.set_receive_voucher(true);
         this.cancel();
     },

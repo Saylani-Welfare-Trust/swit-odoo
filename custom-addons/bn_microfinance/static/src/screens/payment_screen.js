@@ -20,27 +20,17 @@ patch(PaymentScreen.prototype, {
         if (installment) {
             // Outstanding balance after this payment, shown on the receipt
             const due = mfData.microfinance_line_ids.reduce((sum, l) => sum + (l.remaining_amount || 0), 0);
-            mfData.remaining_amount = Math.max(due - this._mfAmount(order, "microfinance_intallement_product"), 0);
+            mfData.remaining_amount = Math.max(due - this._mfAmount(order), 0);
         }
         const result = await super.validateOrder(...arguments);
         if (order.finalized) {
-            const setting = mfData.security_desposit
-                ? "microfinance_security_depsoit_product"
-                : "microfinance_intallement_product";
-            this.pos.bnMfPaidHere(mfData, this._mfAmount(order, setting));
+            this.pos.bnMfPaidHere(mfData, this._mfAmount(order));
         }
         return result;
     },
 
-    /** Amount of the order's lines of the product named in company ``setting``. */
-    _mfAmount(order, setting) {
-        const name = this.pos.company[setting];
-        let amount = 0;
-        for (const ol of order.get_orderlines()) {
-            if (ol.product && (ol.product.display_name === name || ol.product.name === name)) {
-                amount += ol.get_price_with_tax();
-            }
-        }
-        return amount;
+    /** What the order pays for the loan: its Microfinance lines. */
+    _mfAmount(order) {
+        return order.bnProgramLines("microfinance").reduce((sum, line) => sum + line.get_price_with_tax(), 0);
     },
 });

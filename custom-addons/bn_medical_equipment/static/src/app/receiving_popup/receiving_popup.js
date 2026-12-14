@@ -2,9 +2,12 @@
 
 import { ReceivingPopup } from "@bn_pos_custom_action/app/receiving_popup/receiving_popup";
 import { getConfiguredProduct } from "@bn_pos_custom_action/app/utils/configured_product";
+import { programLine, programLoaded, registerProgram } from "@bn_pos_custom_action/models/order";
 import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
 import { patch } from "@web/core/utils/patch";
 import { _t } from "@web/core/l10n/translation";
+
+registerProgram("medical_equipment");
 
 // requests that can be settled at the POS
 const SETTLE_STATES = ["sd_received", "refund", "donate"];
@@ -15,6 +18,9 @@ patch(ReceivingPopup.prototype, {
     async confirmProgram(selectedOrder) {
         if (this.action_type !== "me") {
             return super.confirmProgram(...arguments);
+        }
+        if (programLoaded(this, selectedOrder, "medical_equipment")) {
+            return true;
         }
         selectedOrder.set_receive_voucher(true);
         try {
@@ -67,7 +73,7 @@ patch(ReceivingPopup.prototype, {
             }
             const product = await getConfiguredProduct(this, productName);
             if (product) {
-                selectedOrder.add_product(product, { quantity: -1, price_extra: record.remaining_amount });
+                selectedOrder.add_product(product, programLine("medical_equipment", { quantity: -1, price_extra: record.remaining_amount }));
             }
             this.notifyProductAdditionResult(product ? 1 : 0);
             return product ? [] : null;
@@ -82,11 +88,11 @@ patch(ReceivingPopup.prototype, {
                 // the security deposit goes back to the donee
                 const product = await getConfiguredProduct(this, productName);
                 if (product) {
-                    selectedOrder.add_product(product, { quantity: -line.quantity, price_extra: line.security_deposit });
+                    selectedOrder.add_product(product, programLine("medical_equipment", { quantity: -line.quantity, price_extra: line.security_deposit }));
                 }
                 added = Boolean(product);
             } else {
-                added = this.addRecordProduct(line.product_id, line.quantity, line.security_deposit, selectedOrder);
+                added = this.addRecordProduct(line.product_id, line.quantity, line.security_deposit, selectedOrder, "medical_equipment");
                 const orderline = added && selectedOrder.get_selected_orderline();
                 if (orderline) {
                     // delivered from the Medical Equipment location when the request is

@@ -6,6 +6,9 @@ import { useService } from "@web/core/utils/hooks";
 import { usePos } from "@point_of_sale/app/store/pos_hook";
 import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
 import { getConfiguredProduct } from "@bn_pos_custom_action/app/utils/configured_product";
+import { programLine, programLoaded, registerProgram } from "@bn_pos_custom_action/models/order";
+
+registerProgram("donation_box");
 
 export class DonationBoxPopup extends AbstractAwaitablePopup {
     static template = "bn_rider_shift.DonationBoxPopup";
@@ -46,6 +49,9 @@ export class DonationBoxPopup extends AbstractAwaitablePopup {
     async onClick(collection) {
         // 🔹 Add product line to current order
         const current_order = this.pos.get_order();
+        if (programLoaded(this, current_order, "donation_box")) {
+            return;
+        }
 
         // the shop's Branch, as on the receipt DN #
         const cityCode = this.pos.config.branch_code || this.pos.get_cashier()?.branch_code || 'UNK';
@@ -97,10 +103,10 @@ export class DonationBoxPopup extends AbstractAwaitablePopup {
             current_order.extra_data.donation_box = payload
 
             if (current_order) {
-                current_order.add_product(product, {
+                current_order.add_product(product, programLine("donation_box", {
                     quantity: 1,
-                    price_extra: collection.amount
-                });
+                    price_extra: collection.amount,
+                }));
             }
 
             await this.processPartner(data, current_order)

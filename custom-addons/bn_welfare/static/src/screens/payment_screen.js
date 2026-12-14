@@ -62,13 +62,6 @@ patch(PaymentScreen.prototype, {
                 add(model, line.id, data.record_number, data.return_type);
             }
         }
-        for (const line of order ? order.get_orderlines() : []) {
-            const extras = line.get_extras ? line.get_extras() : {};
-            if (extras && extras.is_welfare_return === true) {
-                add(extras.return_type === 'recurring' ? 'welfare.recurring.line' : 'welfare.line',
-                    extras.welfare_line_id, extras.welfare_number, extras.return_type);
-            }
-        }
         return returns;
     },
 

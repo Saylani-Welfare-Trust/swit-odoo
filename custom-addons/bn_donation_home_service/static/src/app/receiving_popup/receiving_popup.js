@@ -4,6 +4,9 @@ import { ReceivingPopup } from "@bn_pos_custom_action/app/receiving_popup/receiv
 import { getConfiguredProduct } from "@bn_pos_custom_action/app/utils/configured_product";
 import { patch } from "@web/core/utils/patch";
 import { _t } from "@web/core/l10n/translation";
+import { programLine, programLoaded, registerProgram } from "@bn_pos_custom_action/models/order";
+
+registerProgram("dhs");
 
 
 // Settling a Donation Home Service (action_type 'dhs'): its lines and service
@@ -13,6 +16,9 @@ patch(ReceivingPopup.prototype, {
     async confirmProgram(selectedOrder) {
         if (this.action_type !== "dhs") {
             return super.confirmProgram(...arguments);
+        }
+        if (programLoaded(this, selectedOrder, "dhs")) {
+            return true;
         }
         try {
             // from the server, else (offline) from the copy kept on this POS
@@ -52,7 +58,8 @@ patch(ReceivingPopup.prototype, {
         }
         let added = 0;
         for (const line of record.lines) {
-            if (line.product_id && this.addRecordProduct(line.product_id, line.quantity, line.amount, selectedOrder)) {
+            // the donation lines: as the donor gives them (the cashier may change them)
+            if (line.product_id && this.addRecordProduct(line.product_id, line.quantity, line.amount, selectedOrder, "dhs", { edit: true })) {
                 added++;
             }
         }
@@ -61,7 +68,7 @@ patch(ReceivingPopup.prototype, {
             if (!product) {
                 return;
             }
-            selectedOrder.add_product(product, { quantity: 1, price_extra: record.service_charges });
+            selectedOrder.add_product(product, programLine("dhs", { quantity: 1, price_extra: record.service_charges }));
             added++;
         }
         this.notifyProductAdditionResult(added);
