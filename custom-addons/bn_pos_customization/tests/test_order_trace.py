@@ -147,9 +147,11 @@ class TestOrderTrace(TransactionCase):
         self.assertIn('deleted_order', json.loads(trace.payload))
 
     def test_tracking_never_breaks_a_sale(self):
-        with patch.object(type(self.Trace), '_track', side_effect=Exception('tracking down')):
+        with patch.object(type(self.Trace), '_track', side_effect=Exception('tracking down')), \
+                self.assertLogs('odoo.addons.bn_pos_customization.models.pos_order_trace', 'ERROR') as logs:
             result = self.env['pos.order'].create_from_ui([self._ui(6)])
         self.assertTrue(result)
+        self.assertIn('could not record _track', logs.output[0])
 
     def test_only_pos_users_report_and_only_managers_resend(self):
         user = self.env['res.users'].create({'name': 'TRC Clerk', 'login': 'trc_clerk',

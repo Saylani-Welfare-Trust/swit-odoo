@@ -1,6 +1,6 @@
 import re
 
-from odoo.modules.module import get_module_resource
+from odoo.tools.misc import file_path
 from odoo.tests import TransactionCase, tagged
 
 POWERED_BY = 'Powered by BytesNode'
@@ -51,9 +51,9 @@ class TestReceiptsPoweredBy(TransactionCase):
         self.assertTrue(any(names.values()), "the receipts' report ids are known")
 
     def test_pos_receipt(self):
-        path = get_module_resource('bn_pos_customization', 'static', 'src', 'override', 'screens',
-                                   'order_receipt', 'order_receipt.xml')
-        if not path:
+        try:
+            path = file_path('bn_pos_customization/static/src/override/screens/order_receipt/order_receipt.xml')
+        except FileNotFoundError:
             self.skipTest('bn_pos_customization is not here')
         with open(path) as receipt:
             self.assertIn(POWERED_BY, receipt.read())

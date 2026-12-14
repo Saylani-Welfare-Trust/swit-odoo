@@ -1,7 +1,6 @@
 from odoo import models, fields, api, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 
-import re
 from odoo.addons.bn_profile_management.models.partner_tag_domain import tag_domain
 
 
@@ -56,14 +55,6 @@ class DonationHomeService(models.Model):
         
         self.remarks = "-".join(remarks)
 
-    @api.constrains('mobile')
-    def _check_mobile_number(self):
-        for rec in self:
-            if rec.mobile:
-                if not re.fullmatch(r"\d{10}", rec.mobile):
-                    raise ValidationError(
-                        "Mobile number must contain exactly 10 digits."
-                    )
 
     @api.model_create_multi
     def create(self, vals_list):

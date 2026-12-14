@@ -138,7 +138,7 @@
                 <field name="secondary_registration_id" string="Secondary ID" column_invisible="not context.get('show_list_secondary_registration_id')" />
                 <field name="old_system_id" column_invisible="not context.get('show_list_old_system_id')" />
                 <field name="gender" column_invisible="not context.get('show_list_gender')" />
-                <field name="martial_status" column_invisible="not context.get('show_list_martial_status')" />
+                <field name="martial_status" string="Marital Status" column_invisible="not context.get('show_list_martial_status')" />
                 <field name="street" string="Address" column_invisible="not context.get('show_list_street')" />
                 <field name="country_code_id" column_invisible="not context.get('show_list_country_code_id')" />
                 <field name="mobile" widget="phone" column_invisible="not context.get('show_list_mobile')" />
@@ -240,7 +240,7 @@
                                     <field name="area" readonly="state == 'register'" options="{'no_create': True, 'no_edit': True}" required="((donee_required_fields) and ',area,' in profile_visible_form_field_names) and state != 'register'"  invisible="',area,' not in profile_visible_form_field_names"/>
                                     <field name="gender" required="((donee_required_fields) and ',gender,' in profile_visible_form_field_names) and state != 'register'" readonly="state == 'register'"  invisible="',gender,' not in profile_visible_form_field_names"/>
                                     <field name="religion" readonly="state == 'register'"  invisible="',religion,' not in profile_visible_form_field_names"/>
-                                    <field name="martial_status" readonly="state == 'register'"  invisible="',martial_status,' not in profile_visible_form_field_names"/>
+                                    <field name="martial_status" string="Marital Status" readonly="state == 'register'"  invisible="',martial_status,' not in profile_visible_form_field_names"/>
                                     <field name="spouse_name" invisible="(martial_status == 'un_married') or ',spouse_name,' not in profile_visible_form_field_names" required="((donee_required_fields and martial_status == 'married') and ',spouse_name,' in profile_visible_form_field_names) and state != 'register'" readonly="state == 'register'" />
                                     <field name="has_cnic" readonly="state == 'register'"  invisible="',has_cnic,' not in profile_visible_form_field_names"/>
                                     <field name="cnic_no" invisible="(has_cnic == 'no') or ',cnic_no,' not in profile_visible_form_field_names" required="((donee_required_fields and has_cnic == 'yes') and ',cnic_no,' in profile_visible_form_field_names) and state != 'register'" readonly="state == 'register'" />

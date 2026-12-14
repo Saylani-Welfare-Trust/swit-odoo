@@ -4,6 +4,7 @@ from datetime import timedelta
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
+from odoo.tools import mute_logger
 
 
 
@@ -365,7 +366,7 @@ class TestMicrofinance(TransactionCase):
         self.assertAlmostEqual(loan.installment_amount, loan.total_amount / 12, 2)
         with self.assertRaises(ValidationError):   # one line per product
             loan.write({'product_line_ids': [(0, 0, {'product_id': plate.id, 'quantity': 1})]})
-        with self.assertRaises(Exception):          # quantity must be positive
+        with self.assertRaises(Exception), mute_logger('odoo.sql_db'):   # quantity must be positive
             with self.env.cr.savepoint():
                 loan.product_line_ids[0].quantity = 0
 
