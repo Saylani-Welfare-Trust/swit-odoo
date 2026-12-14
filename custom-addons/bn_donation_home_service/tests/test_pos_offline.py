@@ -230,3 +230,63 @@ class TestDonationHomeServicePosOffline(TransactionCase):
         # settled again
         self._send(self._settle(record))
         self.assertEqual(record.state, 'paid')
+
+    # -- refund from the backend --------------------------------------------
+
+    def test_refund_back_to_gate_in(self):
+        record = self._record('gate_in')
+        order = self._send(self._settle(record))
+        self.assertEqual(record.state, 'paid')
+        refund = self.env['pos.order'].browse(order.refund()['res_id'])
+        self.assertEqual(record.state, 'paid', 'only checked when requested')
+        refund.add_payment({'pos_order_id': refund.id, 'amount': refund.amount_total,
+                            'payment_method_id': self.cash_method.id})
+        refund.action_pos_order_paid()
+        self.assertEqual(record.state, 'gate_in', 'to be settled again')
+        self.assertIn(refund.name, self._notes(record))
+        self.assertTrue(order.bn_programs_undone)
+
+    def test_settled_bounced_cheque_back_to_gate_in(self):
+        """A bounced cheque given back at the POS (Settle Order): the Home Service is to be paid again."""
+        record = self._record('gate_in')
+        order = self._send(self._settle(record))
+        cheque = self.env['pos.cheque'].create({'name': 'DHS-SET-1', 'pos_order_id': order.id})
+        order.pos_cheque_id = cheque
+        cheque.state = 'bounce'
+        cheque.action_cancel()
+        self.assertEqual((cheque.state, record.state), ('cancel', 'gate_in'))
+        self.assertTrue(order.bn_programs_undone)
+
+    def test_settled_cheque_kept_when_the_undo_is_refused(self):
+        record = self._record('gate_in')
+        order = self._send(self._settle(record))
+        cheque = self.env['pos.cheque'].create({'name': 'DHS-SET-2', 'pos_order_id': order.id})
+        order.pos_cheque_id = cheque
+        cheque.state = 'bounce'
+        Order = type(self.env['pos.order'])
+
+        def refuse(orders, reason):
+            raise UserError('already collected by the rider')
+        with patch.object(Order, '_bn_reverse_programs', refuse):
+            cheque.action_cancel()
+        self.assertEqual(cheque.state, 'cancel', 'the settlement is kept')
+        self.assertFalse(order.bn_programs_undone)
+        self.assertIn('already collected by the rider', order.bn_program_issue or '')
+        cheque.invalidate_recordset(['message_ids'])
+        self.assertIn('could not be undone', cheque.message_ids[0].body)
+
+    def test_cheque_pending_banner(self):
+        record = self._record('gate_in')
+        order = self._send(self._settle(record))
+        self.assertEqual(record.pos_order_id, order)
+        self.assertFalse(record.pos_cheque_pending, 'paid in cash')
+        cheque = self.env['pos.cheque'].create({'name': 'DHS-PEND-1', 'pos_order_id': order.id})
+        order.pos_cheque_id = cheque
+        record.invalidate_recordset(['pos_cheque_pending'])
+        self.assertTrue(record.pos_cheque_pending, 'the cheque is not cleared yet')
+        cheque.state = 'bounce'
+        record.invalidate_recordset(['pos_cheque_pending'])
+        self.assertTrue(record.pos_cheque_pending)
+        cheque.state = 'clear'
+        record.invalidate_recordset(['pos_cheque_pending'])
+        self.assertFalse(record.pos_cheque_pending)

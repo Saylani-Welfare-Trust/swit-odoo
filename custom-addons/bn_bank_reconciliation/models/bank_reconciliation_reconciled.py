@@ -152,6 +152,28 @@ class BankReconciliationReconciled(models.Model):
             CREATE UNIQUE INDEX IF NOT EXISTS bank_reconciliation_reconciled_active_transaction_uniq
             ON bank_reconciliation_reconciled (transaction_id) WHERE active
         """)
+        # entries posted for statement lines with no entry in Odoo, made before
+        # they were tagged: tagged, so unreconciling reverses them
+        self.env.cr.execute("""
+            UPDATE account_move m
+               SET bank_reconciliation_created_id = r.master_id
+              FROM bank_reconciliation_reconciled r
+             WHERE r.matched_move_id = m.id
+               AND m.bank_reconciliation_created_id IS NULL
+               AND m.narration::text LIKE '%%Bank Reconciliation:%%Transaction:%%'
+        """)
+
+    def _undo_created_moves(self, moves, reason):
+        """Entries the reconciliation made are not needed any more: a draft
+        one is cancelled, a posted one reversed (both stay, for the audit)."""
+        moves = moves.filtered('bank_reconciliation_created_id')
+        moves.filtered(lambda move: move.state == 'draft').button_cancel()
+        posted = moves.filtered(lambda move: move.state == 'posted' and not move.reversal_move_id)
+        if posted:
+            posted._reverse_moves(default_values_list=[{
+                'ref': _('Reversal of %(move)s: %(reason)s', move=move.name, reason=reason),
+                'date': fields.Date.context_today(self),
+            } for move in posted], cancel=True)
 
     @api.constrains('debit', 'credit')
     def _check_amounts(self):
@@ -202,9 +224,8 @@ class BankReconciliationReconciled(models.Model):
                     transaction.action_reject_match()
 
         # Entries the reconciliation created for these lines are not needed any more
-        (group.mapped('matched_move_id') | group.mapped('reconciliation_move_id')).filtered(
-            lambda move: move.bank_reconciliation_created_id and move.state == 'draft'
-        ).button_cancel()
+        self._undo_created_moves(group.mapped('matched_move_id') | group.mapped('reconciliation_move_id'),
+                                 _('unreconciled'))
         
         return True
 

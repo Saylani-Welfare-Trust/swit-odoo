@@ -317,6 +317,35 @@ class TestMicrofinancePosOffline(test_microfinance.TestMicrofinance):
         self.assertEqual((lines[0].state, lines[0].paid_amount), ('unpaid', 0))
 
 
+    # -- refund from the backend --------------------------------------------
+
+    def _refund(self, order):
+        refund = self.env['pos.order'].browse(order.refund()['res_id'])
+        refund.action_cfo_approval()
+        refund.add_payment({'pos_order_id': refund.id, 'amount': refund.amount_total,
+                            'payment_method_id': self.cash_method.id})
+        refund.action_pos_order_paid()
+        return refund
+
+    def test_refund_takes_the_installment_back(self):
+        loan = self._done()
+        line = loan.microfinance_line_ids.sorted(lambda l: (l.due_date, l.id))[0]
+        order, _ui = self._send(self.inst_product, line.amount, {
+            'microfinance_id': loan.id, 'record_number': loan.name, 'microfinance_line_ids': [{'id': line.id}]})
+        self.assertEqual(line.state, 'paid')
+        refund = self._refund(order)
+        self.assertEqual((line.state, line.paid_amount), ('unpaid', 0))
+        self.assertEqual(self._slips(loan, 'installment').state, 'cancel')
+        self.assertIn(refund.name, loan.message_ids[0].body)
+
+    def test_refund_cancels_the_security_deposit(self):
+        loan = self._approved()
+        order, _ui = self._send(self.sd_product, loan.security_deposit, {
+            'microfinance_id': loan.id, 'record_number': loan.name, 'security_desposit': True,
+            'amount': loan.security_deposit})
+        self._refund(order)
+        self.assertEqual(loan.sd_slip_id.state, 'cancel')
+
 # the loan set-up of TestMicrofinance, not its tests (they run there)
 for _name in dir(test_microfinance.TestMicrofinance):
     if _name.startswith('test_') and _name not in TestMicrofinancePosOffline.__dict__:

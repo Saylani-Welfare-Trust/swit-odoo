@@ -147,9 +147,10 @@ class PosOrder(models.Model):
         })
 
     def _bn_reverse_programs(self, reason):
-        """Its cheque cancelled before deposit: the security deposit slip is
-        cancelled, and what was paid on the installments / recovery is taken
-        off them again (the PDC cheque goes back to Draft)."""
+        """Its payment taken back (refund, cheque cancelled or settled): the
+        security deposit slip is cancelled, and what was paid on the
+        installments / recovery is taken off them again (the PDC cheque goes
+        back to Draft)."""
         res = super()._bn_reverse_programs(reason)
         for order in self.sudo():
             if order._bn_mf_paid():
@@ -178,9 +179,9 @@ class PosOrder(models.Model):
             pdc_line.state_cheque = 'draft'
         for loan in loans:
             loan.message_post(body=_(
-                'POS order %(order)s (%(amount)s) was refunded: its cheque %(cheque)s was cancelled before '
-                'deposit (%(reason)s). What it paid on this loan was taken off again.',
-                order=self.name, amount=self._bn_mf_paid(), cheque=cheque.name or '-', reason=reason))
+                'The payment of POS order %(order)s (%(amount)s) was taken back (%(reason)s): what it paid '
+                'on this loan was taken off again.',
+                order=self.name, amount=self._bn_mf_paid(), reason=reason))
 
     @api.model
     def _bn_mf_unsettle(self, lines, amount):

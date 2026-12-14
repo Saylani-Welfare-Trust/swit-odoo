@@ -1,4 +1,5 @@
-from odoo import api, models, fields
+from odoo import _, api, models, fields
+from odoo.exceptions import UserError
 
 
 # What makes an order come into livestock: it gets paid (status), its lines
@@ -106,6 +107,20 @@ class POSOrder(models.Model):
         orders = super().create(vals_list)
         orders._create_livestock_slaughter_records()
         return orders
+
+    def _bn_reverse_programs(self, reason):
+        """Its payment taken back: the animals it bought (lines of the order,
+        not of a Home Service) are removed while none is in livestock yet."""
+        res = super()._bn_reverse_programs(reason)
+        records = self.env['livestock.slaugther'].sudo().search(
+            [('pos_order_id', 'in', self.ids), ('pos_order_line_id', '!=', False)])
+        started = records.filtered(lambda r: r.state != 'not_received')
+        if started:
+            raise UserError(_(
+                'The payment cannot be taken back: the animals it bought are already in livestock (%s).',
+                ', '.join(started.mapped('name'))))
+        records.unlink()
+        return res
 
     def write(self, vals):
         result = super().write(vals)

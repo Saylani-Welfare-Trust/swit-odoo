@@ -253,19 +253,4 @@ patch(PosStore.prototype, {
             this._bnRedepositSyncing = false;
         }
     },
-
-    // ---------------------------------------------------------- refund
-
-    /** Why this order cannot be refunded (cheque not cleared), or false. */
-    async bnChequeRefundRefusal(backendId) {
-        try {
-            return await this.env.services.orm.silent.call("pos.order", "check_cheque_refund", [[backendId]]);
-        } catch (error) {
-            if (!isConnectionLost(error)) {
-                throw error;
-            }
-            const blocked = (this.bnChequeKept().blocked || []).find((b) => b.id === backendId);
-            return blocked ? blocked.reason : false;
-        }
-    },
 });

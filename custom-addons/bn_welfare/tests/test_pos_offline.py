@@ -226,3 +226,14 @@ class TestWelfarePosOffline(TransactionCase):
         order.pos_cheque_id = cheque
         order._bn_reverse_programs('Cheque torn')
         self.assertEqual(line.state, 'delivered')
+
+    # -- refund from the backend --------------------------------------------
+
+    def test_cash_welfare_payment_not_refunded(self):
+        """Welfare money paid out in cash is taken back with Welfare Return, never by a refund."""
+        from odoo.exceptions import UserError
+        welfare, line = self._request('approve')
+        order, _ui = self._send(-line.total_amount, self._pay(welfare, line))
+        with self.assertRaisesRegex(UserError, 'Welfare Return'):
+            order.refund()
+        self.assertEqual((order.state, line.state), ('paid', 'disbursed'), 'nothing changed')

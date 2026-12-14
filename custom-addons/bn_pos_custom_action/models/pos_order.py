@@ -17,6 +17,10 @@ def is_dn_placeholder(value):
     return bool(value) and bool(DN_PLACEHOLDER.match(value))
 
 
+class _UndoDryRun(Exception):
+    """Ends the dry run of an undo (_bn_check_programs_undo): rolled back."""
+
+
 class POSOrderLine(models.Model):
     _inherit = 'pos.order.line'
 
@@ -35,6 +39,9 @@ class POSOrder(models.Model):
     pos_order_seq = fields.Char('Custom POS Order Seq', copy=False)
     # program requests this order did not settle, and why (see _bn_program_check / _bn_program_audit)
     bn_program_issue = fields.Text('Program Issue', readonly=True, copy=False)
+    # its payment was taken back (refund, cheque cancelled, cheque settled):
+    # what it paid on its programs was undone, once
+    bn_programs_undone = fields.Boolean('Programs Undone', readonly=True, copy=False)
 
     def _branch(self):
         """The Branch the order is tagged with: its session's (the shop's)."""
@@ -121,6 +128,17 @@ class POSOrder(models.Model):
                 'Actions button (%(products)s), from its document.',
                 products=', '.join(sorted(set(refused)))))
 
+    @api.model
+    def _check_pos_refund(self, data):
+        """No refund from the POS screen: an order is given back from the
+        backend (Return Products), approved by the CFO, then paid."""
+        for line in data.get('lines') or []:
+            vals = line[2] if isinstance(line, (list, tuple)) and len(line) > 2 else line
+            if isinstance(vals, dict) and vals.get('refunded_orderline_id'):
+                raise UserError(_(
+                    'Refunds are not made at the Point of Sale. Open the order in the backend (Point of Sale > '
+                    'Orders) and use "Return Products": the refund is approved by the CFO, then paid.'))
+
     # ------------------------------------------------------------------
     # Program lines: the order lines a POS Action added for its program
     # record (tagged with the program's extra_data key by the POS). A
@@ -183,11 +201,58 @@ class POSOrder(models.Model):
         return False
 
     def _bn_reverse_programs(self, reason):
-        """The order's payment was taken back before it reached the bank (a
-        pending cheque cancelled, bn_pos_cheque): each program module undoes
-        what it recorded for the order, or raises UserError when it cannot
-        be undone (nothing is then changed)."""
+        """The order's payment was taken back (a refund approved and paid, a
+        pending cheque cancelled, a bounced cheque settled): each program
+        module undoes what it recorded for the order, or raises UserError
+        when it cannot be undone (nothing is then changed). Called through
+        _bn_undo_programs, once per order."""
         return True
+
+    def _bn_undo_programs(self, reason):
+        """Undo what the orders paid on their programs, once per order."""
+        orders = self.sudo().filtered(lambda order: not order.bn_programs_undone)
+        if not orders:
+            return True
+        orders._bn_reverse_programs(reason)
+        orders.write({'bn_programs_undone': True})
+        return True
+
+    def _bn_check_programs_undo(self, reason):
+        """Raise the UserError _bn_undo_programs would raise, changing nothing
+        (checked before a refund is approved)."""
+        try:
+            with self.env.cr.savepoint():
+                self._bn_undo_programs(reason)
+                self.env.flush_all()
+                raise _UndoDryRun()
+        except _UndoDryRun:
+            pass
+        return True
+
+    def _bn_refund_program_orders(self):
+        """The orders whose programs the refunds ``self`` undo: those whose
+        program lines (the lines a POS Action added) they give back. A refund
+        gives back all of them, whole, or none. An order without tagged lines
+        (paid before lines were tagged) is undone when it is given back whole."""
+        originals = self.env['pos.order']
+        for refund in self.sudo():
+            refunded = refund.lines.refunded_orderline_id
+            for original in refund.refunded_order_ids:
+                program_lines = original.lines.filtered('bn_program') or original.lines
+                if not (program_lines & refunded):
+                    continue
+                short = program_lines.filtered(lambda line: line.qty and float_round(
+                    -sum(refund.lines.filtered(lambda r: r.refunded_orderline_id == line).mapped('qty')),
+                    precision_digits=4) != float_round(line.qty, precision_digits=4))
+                if short and original.lines.filtered('bn_program'):
+                    raise UserError(_(
+                        'Refund %(refund)s gives back part of the program lines of %(order)s (%(lines)s): give '
+                        'back all its program lines, with their whole quantity, or none of them.',
+                        refund=refund.name, order=original.name,
+                        lines=', '.join(line.full_product_name or line.product_id.display_name for line in short)))
+                if not short:
+                    originals |= original
+        return originals
 
     def _bn_program_note(self, record, reason):
         """Keep on the order the program request it did not settle, and why."""
@@ -251,6 +316,7 @@ class POSOrder(models.Model):
     @api.model
     def _process_order(self, order, draft, existing_order):
         self._check_pos_process_products(order.get('data') or {})
+        self._check_pos_refund(order.get('data') or {})
         order_id = super()._process_order(order, draft, existing_order)
         if not draft:
             self.browse(order_id)._assign_pos_order_seq()

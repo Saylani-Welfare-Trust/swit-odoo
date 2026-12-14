@@ -1,4 +1,5 @@
 from odoo import _, fields, models
+from odoo.exceptions import UserError
 
 
 class POSCheque(models.Model):
@@ -88,11 +89,19 @@ class POSOrder(models.Model):
         """Its welfare cheque cancelled before deposit: the welfare lines it
         paid are back to be paid (same reset as a bounce)."""
         res = super()._bn_reverse_programs(reason)
+        if self.env.context.get('bn_after_bounce'):
+            return res  # its bounce already put the lines back to be paid
+        paid_otherwise = self.sudo().filtered(lambda order: order.pos_cheque_id.source_model != 'welfare' and any(
+            line.bn_program in ('welfare', 'welfare_return') for line in order.lines))
+        if paid_otherwise:
+            raise UserError(_(
+                '%s paid out or took back Welfare money: it is not refunded. Take welfare money back with the '
+                'Welfare Return POS Action.', ', '.join(paid_otherwise.mapped('name'))))
         for cheque in self.sudo().pos_cheque_id.filtered(lambda c: c.source_model == 'welfare'):
             cheque._bounce_welfare()
             for request in (cheque.welfare_line_ids.welfare_id | cheque.welfare_recurring_line_ids.welfare_id):
                 request.message_post(body=_(
-                    'Cheque %(cheque)s was cancelled before deposit (%(reason)s): its lines are to be paid again.',
+                    'The payment of cheque %(cheque)s was taken back (%(reason)s): its lines are to be paid again.',
                     cheque=cheque.name, reason=reason))
         return res
 

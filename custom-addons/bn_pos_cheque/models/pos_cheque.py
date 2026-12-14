@@ -352,7 +352,8 @@ class POSCheque(models.Model):
             order = rec._get_pos_order()
             refund = order._bn_cheque_cancel_refund(rec, reason)
             rec.sudo().write({'state': 'cancel'})
-            order.sudo()._bn_reverse_programs(reason)
+            order._bn_undo_programs(_('cheque %(cheque)s cancelled before deposit: %(reason)s',
+                                      cheque=rec.name, reason=reason))
             rec.sudo().message_post(author_id=self.env.user.partner_id.id, body=_(
                 'Cheque cancelled before deposit by %(user)s: %(reason)s. Order %(order)s was refunded by '
                 '%(refund)s in session %(session)s; the session takes nothing for this cheque.',
@@ -375,7 +376,24 @@ class POSCheque(models.Model):
 
     def action_cancel(self):
         """Settled at the POS: the cheque is given back to the donor. Only a
-        bounced cheque: a pending one is cancelled with action_cancel_pending."""
+        bounced cheque: a pending one is cancelled with action_cancel_pending.
+        What its order paid on its programs is undone (what the bounce already
+        reset is not reset again); when that cannot be done the settlement is
+        kept (the cheque is given back) and the cheque and order say why."""
         self._check_can_settle()
         self.write({'state': 'cancel'})
+        for rec in self:
+            order = rec._get_pos_order()
+            if not order:
+                continue
+            reason = _('cheque %s bounced and was given back (settled)') % rec.name
+            try:
+                with self.env.cr.savepoint():
+                    order.with_context(bn_after_bounce=True)._bn_undo_programs(reason)
+            except UserError as error:
+                note = _('Cheque %(cheque)s was settled, but what its order %(order)s paid on its programs could '
+                         'not be undone: %(error)s Correct it by hand.',
+                         cheque=rec.name, order=order.name, error=error.args[0])
+                rec.sudo().message_post(body=note)
+                order.sudo()._bn_program_note(rec, note)
         return True

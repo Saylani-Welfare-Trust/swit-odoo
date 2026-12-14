@@ -361,3 +361,38 @@ class TestMedicalEquipmentPosOffline(TransactionCase):
         order, _ui = self._send(-300, self._settle(request), source=request.name)
         with self.assertRaisesRegex(UserError, 'by hand'):
             order._bn_reverse_programs('Wrong cheque')
+
+    # -- refund from the backend; reject -------------------------------------
+
+    def _refund(self, order):
+        refund = self.env['pos.order'].browse(order.refund()['res_id'])
+        refund.add_payment({'pos_order_id': refund.id, 'amount': refund.amount_total,
+                            'payment_method_id': self.cash_method.id})
+        refund.action_pos_order_paid()
+        return refund
+
+    def test_refund_cancels_the_cash_deposit(self):
+        request = self._request('cfo_approval')
+        order, _ui = self._send(request.total_amount, self._sd(request))
+        deposit = request.sd_slip_id
+        self.assertEqual((deposit.state, deposit.pos_order_id, request.state), ('paid', order, 'sd_received'))
+        self._refund(order)
+        self.assertEqual((deposit.state, request.state), ('cancel', 'cfo_approval'), 'waits for a new deposit')
+
+    def test_refund_refused_once_the_deposit_is_used(self):
+        request = self._request('cfo_approval')
+        order, _ui = self._send(request.total_amount, self._sd(request))
+        request.state = 'validate'  # the equipment handed over
+        with self.assertRaisesRegex(UserError, 'already used'):
+            order.refund()
+        self.assertEqual(request.sd_slip_id.state, 'paid')
+
+    def test_reject_refused_while_the_deposit_cheque_is_pending(self):
+        request = self._request('cfo_approval')
+        deposit = request._receive_security_deposit('pending', {'cheque_no': 'MEP-CHQ-9'})
+        with self.assertRaisesRegex(UserError, 'MEP-CHQ-9|still pending'):
+            request.action_reject()
+        self.assertEqual(request.state, 'cfo_approval')
+        deposit.state = 'cancel'
+        request.action_reject()
+        self.assertEqual(request.state, 'closed')

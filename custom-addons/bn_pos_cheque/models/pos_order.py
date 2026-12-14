@@ -91,16 +91,6 @@ class POSOrder(models.Model):
             if reason:
                 raise UserError(reason)
 
-    @api.model
-    def check_cheque_refund(self, order_ids):
-        """POS Refund button: the reason the selected order cannot be
-        refunded, or False."""
-        for order in self.browse(order_ids).exists():
-            reason = order._cheque_refund_block()
-            if reason:
-                return reason
-        return False
-
     def _check_cheque_settle(self, return_reference=None):
         """A "Settle Order" return gives back this bounced cheque order, once."""
         self.ensure_one()
@@ -133,10 +123,6 @@ class POSOrder(models.Model):
         settled = self.browse()
         settle_problem = False
         if not draft:
-            refunded_line_ids = [line[2].get('refunded_orderline_id') for line in data.get('lines') or []
-                                 if len(line) > 2 and isinstance(line[2], dict) and line[2].get('refunded_orderline_id')]
-            if refunded_line_ids:
-                self.env['pos.order.line'].sudo().browse(refunded_line_ids).order_id._check_cheque_refund()
             if data.get('pos_cheque_order_id'):
                 # The money of a "Settle Order" return is already given back at
                 # the counter (maybe offline, at two counters): the return is
@@ -214,7 +200,8 @@ class POSOrder(models.Model):
                 'payment_date': now,
                 'name': _('Cheque %s cancelled') % cheque.name,
             })
-        refund.action_pos_order_paid()
+        # what the order paid on its programs is undone by the cheque cancel, with its reason
+        refund.with_context(bn_skip_program_undo=True).action_pos_order_paid()
         order.state = 'refund'
         return refund
 
@@ -325,8 +312,6 @@ class POSOrder(models.Model):
                 'lines': [{'product_id': line.product_id.id, 'qty': line.qty,
                            'price_subtotal_incl': line.price_subtotal_incl} for line in order.lines],
             })
-        blocked = Order.search([('session_id.config_id', '=', shop), ('pos_cheque_id', '!=', False),
-                                ('cheque_state', '!=', 'clear')])
         partners = orders.partner_id
         session = self.env['pos.session'].browse(session_id).exists() if session_id else False
         if session:
@@ -335,8 +320,6 @@ class POSOrder(models.Model):
             partner_fields = ['name', 'mobile', 'phone', 'email']
         return {
             'orders': entries,
-            'blocked': [{'id': order.id, 'ref': order.pos_reference, 'reason': order._cheque_refund_block()}
-                        for order in blocked],
             'partners': partners.read(partner_fields) if partners else [],
         }
 

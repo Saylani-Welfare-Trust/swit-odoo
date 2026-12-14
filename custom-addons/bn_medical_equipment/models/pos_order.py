@@ -119,6 +119,8 @@ class POSOrder(models.Model):
             'cheque_no': self.cheque_number or False,
             'cheque_date': self.cheque_date or False,
             'date': self.date_order.date() if self.date_order else fields.Date.today(),
+            # the order that paid it: a refund of the order cancels the deposit
+            'pos_order_id': self.id,
         })
         if cheque and not cheque.medical_security_deposit_id:
             cheque.medical_security_deposit_id = deposit
