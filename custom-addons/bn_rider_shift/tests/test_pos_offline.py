@@ -65,7 +65,7 @@ class TestDonationBoxPosOffline(BoxFlowCase):
         amount = box_data['amount']
         date = fields.Datetime.to_string(fields.Datetime.now())
         line = {'product_id': self.pay_product.id, 'qty': 1, 'price_unit': amount, 'price_subtotal': amount,
-                'price_subtotal_incl': amount, 'discount': 0, 'tax_ids': [[6, 0, []]]}
+                'price_subtotal_incl': amount, 'discount': 0, 'tax_ids': [[6, 0, []]], 'bn_program': 'donation_box'}
         ui = {'id': uid, 'to_invoice': False, 'data': {
             'name': 'Order %s' % uid, 'uid': uid, 'sequence_number': 1,
             'amount_paid': amount, 'amount_total': amount, 'amount_tax': 0, 'amount_return': 0,
@@ -144,6 +144,38 @@ class TestDonationBoxPosOffline(BoxFlowCase):
         self.assertEqual(collection.pos_order_id, order)
         self.assertEqual(issuance.state, 'donation_receive')
         self.assertNotIn('could not be closed', self._notes(collection))
+
+    @mute_logger('odoo.addons.bn_pos_custom_action.models.pos_order')
+    def test_wrong_amount_does_not_close_the_box(self):
+        """The box's counted amount, exactly: an order for another amount
+        (or without the box's line) leaves the box open, with a note."""
+        collection, issuance = self._submitted()
+        box = self._box_data(self._kept(self.cashier, collection)[0])
+        order = self._send(dict(box, amount=collection.amount - 1), self.cashier)
+        self.assertEqual(order.state, 'paid')
+        self.assertNotEqual(collection.state, 'paid')
+        self.assertFalse(collection.pos_order_id)
+        self.assertTrue(order.bn_program_issue)
+        # then the right amount closes it
+        self._send(box, self.cashier)
+        self.assertEqual(collection.state, 'paid')
+
+    def test_audit_finds_boxes_closed_without_their_line(self):
+        self.env.company.donation_box_product = self.pay_product.name
+        collection, _issuance = self._submitted()
+        order = self._send(self._box_data(self._kept(self.cashier, collection)[0]), self.cashier)
+        Order = self.env['pos.order']
+        self.assertNotIn(order, Order._bn_program_audit(), 'closed by an order with its line')
+        # an older order that closed the box without the box's line
+        other = self.env['product.product'].create({'name': 'Box Other Donation', 'detailed_type': 'service'})
+        wrong_order = Order.create({
+            'name': 'Box Audit Order', 'session_id': self.session.id, 'amount_total': 750, 'amount_tax': 0,
+            'amount_paid': 750, 'amount_return': 0, 'state': 'paid',
+            'lines': [(0, 0, {'product_id': other.id, 'qty': 1, 'price_unit': 750,
+                              'price_subtotal': 750, 'price_subtotal_incl': 750})]})
+        collection.sudo().pos_order_id = wrong_order
+        self.assertIn(wrong_order, Order._bn_program_audit())
+        self.assertIn('no Donation Box line', wrong_order.bn_program_issue)
 
     @mute_logger('odoo.addons.bn_rider_shift.models.pos_order')
     def test_paid_twice_keeps_the_order_with_a_note(self):

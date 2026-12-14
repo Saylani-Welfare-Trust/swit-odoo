@@ -51,8 +51,13 @@ class Microfinance(models.Model):
     def _bn_pos_entries(self, session_id=False):
         """{'loans': [...], 'partners': [...]} as the POS keeps them."""
         loans = []
+        # the latest security deposit of each loan, in one query
+        deposits = {}
+        for slip in self.env['microfinance.installment'].sudo().search(
+                [('microfinance_id', 'in', self.ids), ('payment_type', '=', 'security')], order='id desc'):
+            deposits.setdefault(slip.microfinance_id.id, slip)
         for loan in self.sudo():
-            deposit = loan._bn_pos_security_deposit()
+            deposit = deposits.get(loan.id)
             unpaid = loan.microfinance_line_ids.filtered(lambda l: l.state != 'paid').sorted(
                 lambda l: (l.due_date or fields.Date.today(), l.id))
             recovery = loan.microfinance_recovery_line_ids
@@ -75,8 +80,9 @@ class Microfinance(models.Model):
                 'recovery_lines': [{
                     'id': line.id,
                     'amount': line.amount,
+                    'remaining_amount': line.remaining_amount,
                     'due_date': line.due_date and fields.Date.to_string(line.due_date) or False,
-                } for line in recovery.filtered(lambda l: not l.paid_amount)],
+                } for line in recovery.filtered(lambda l: l.state != 'paid' and l.remaining_amount > 0)],
             })
         partners = self.sudo().donee_id
         session = self.env['pos.session'].browse(session_id).exists()

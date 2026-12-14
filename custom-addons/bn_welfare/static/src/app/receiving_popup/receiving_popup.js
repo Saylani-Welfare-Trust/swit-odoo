@@ -2,8 +2,11 @@
 
 import { ReceivingPopup } from "@bn_pos_custom_action/app/receiving_popup/receiving_popup";
 import { getConfiguredProduct } from "@bn_pos_custom_action/app/utils/configured_product";
+import { programLine, registerProgram } from "@bn_pos_custom_action/models/order";
 import { patch } from "@web/core/utils/patch";
 
+registerProgram("welfare");
+registerProgram("welfare_return");
 
 // Welfare disbursement (action_type 'wf') and return ('wf_return').
 patch(ReceivingPopup.prototype, {
@@ -142,10 +145,10 @@ patch(ReceivingPopup.prototype, {
                     // Calculate per-unit price and price_extra
                     const perUnitPrice = group.quantity ? (group.amount / group.quantity) : 0;
                     const priceExtra = perUnitPrice - configuredProduct.lst_price;
-                    selectedOrder.add_product(configuredProduct, {
+                    selectedOrder.add_product(configuredProduct, programLine("welfare", {
                         quantity: -1 * group.quantity,
                         price_extra: priceExtra,
-                    });
+                    }));
                     for (const id of group.ids) {
                         welfareLineIds.push({ id, amount: group.amount });
                     }
@@ -155,12 +158,12 @@ patch(ReceivingPopup.prototype, {
                 for (const line of hodLines) {
                     const quantity = line.quantity || 1;
                     const amount = line.amount || 0;
-                    await selectedOrder.add_product(configuredProduct, {
+                    // an HOD line can be deleted on its own (cancelled on the request)
+                    await selectedOrder.add_product(configuredProduct, programLine("welfare", {
                         quantity: -1 * quantity,
                         price_extra: amount / quantity - configuredProduct.lst_price,
-                        merge: false,
                         extras: { welfare_hod_line_id: line.id },
-                    });
+                    }, { part: true }));
                     selectedOrder.get_selected_orderline().full_product_name = `${configuredProduct.display_name} - ${line.product_name}`;
                     welfareLineIds.push({ id: line.id, amount, is_hod: true });
                 }
@@ -189,10 +192,10 @@ patch(ReceivingPopup.prototype, {
                     // Calculate per-unit price and price_extra
                     const perUnitPrice = group.quantity ? (group.amount / group.quantity) : 0;
                     const priceExtra = perUnitPrice - configuredProduct.lst_price;
-                    selectedOrder.add_product(configuredProduct, {
-                        quantity:-1 * group.quantity,
+                    selectedOrder.add_product(configuredProduct, programLine("welfare", {
+                        quantity: -1 * group.quantity,
                         price_extra: priceExtra,
-                    });
+                    }));
                     for (const id of group.ids) {
                         recurringLineIds.push({ id, amount: group.amount });
                     }

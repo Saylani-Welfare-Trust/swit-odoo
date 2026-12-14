@@ -1,8 +1,11 @@
+import logging
 import re
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
-from odoo.tools import float_round
+from odoo.tools import SQL, float_round
+
+_logger = logging.getLogger(__name__)
 
 # the states of a paid order: each has its own receipt number
 PAID_STATES = ('paid', 'done', 'invoiced')
@@ -14,6 +17,17 @@ def is_dn_placeholder(value):
     return bool(value) and bool(DN_PLACEHOLDER.match(value))
 
 
+class _UndoDryRun(Exception):
+    """Ends the dry run of an undo (_bn_check_programs_undo): rolled back."""
+
+
+class POSOrderLine(models.Model):
+    _inherit = 'pos.order.line'
+
+    # the extra_data key of the POS Action that added the line (its program)
+    bn_program = fields.Char('Program', readonly=True, copy=False)
+
+
 class POSOrder(models.Model):
     _inherit = 'pos.order'
 
@@ -23,6 +37,11 @@ class POSOrder(models.Model):
 
     # its own number, never the one of the order it was copied from (refunds)
     pos_order_seq = fields.Char('Custom POS Order Seq', copy=False)
+    # program requests this order did not settle, and why (see _bn_program_check / _bn_program_audit)
+    bn_program_issue = fields.Text('Program Issue', readonly=True, copy=False)
+    # its payment was taken back (refund, cheque cancelled, cheque settled):
+    # what it paid on its programs was undone, once
+    bn_programs_undone = fields.Boolean('Programs Undone', readonly=True, copy=False)
 
     def _branch(self):
         """The Branch the order is tagged with: its session's (the shop's)."""
@@ -110,8 +129,194 @@ class POSOrder(models.Model):
                 products=', '.join(sorted(set(refused)))))
 
     @api.model
+    def _check_pos_refund(self, data):
+        """No refund from the POS screen: an order is given back from the
+        backend (Return Products), approved by the CFO, then paid."""
+        for line in data.get('lines') or []:
+            vals = line[2] if isinstance(line, (list, tuple)) and len(line) > 2 else line
+            if isinstance(vals, dict) and vals.get('refunded_orderline_id'):
+                raise UserError(_(
+                    'Refunds are not made at the Point of Sale. Open the order in the backend (Point of Sale > '
+                    'Orders) and use "Return Products": the refund is approved by the CFO, then paid.'))
+
+    # ------------------------------------------------------------------
+    # Program lines: the order lines a POS Action added for its program
+    # record (tagged with the program's extra_data key by the POS). A
+    # program record is updated only when the order really carries its
+    # lines, for the amount the record expects: a record whose lines the
+    # cashier deleted (set aside, another person served on the same
+    # order) is never marked paid by someone else's order.
+    # ------------------------------------------------------------------
+    def _bn_setting_products(self, *settings):
+        """The products named in the company ``settings`` (POS Action products)."""
+        company = self.company_id.sudo() or self.env.company
+        names = [company[name] for name in settings if name in company._fields and company[name]]
+        if not names:
+            return self.env['product.product']
+        return self.env['product.product'].sudo().with_context(active_test=False).search([('name', 'in', names)])
+
+    def _bn_program_lines(self, key, products=None):
+        """Lines of the program ``key``. Orders from a POS screen loaded
+        before the lines were tagged: the lines of ``products``."""
+        self.ensure_one()
+        lines = self.sudo().lines  # all of them, whatever the cashier's line rules
+        tagged = lines.filtered(lambda line: line.bn_program == key)
+        if tagged or products is None or any(lines.mapped('bn_program')):
+            return tagged
+        return lines.filtered(lambda line: line.product_id in products)
+
+    def _bn_program_check(self, record, key, expected=None, products=None, label=None, lines=None):
+        """True when the order carries the lines of program ``key`` (or
+        ``lines``, some of them) for a total equal to ``expected`` (any
+        non-zero total when ``expected`` is None; 0 only when 0 is expected,
+        e.g. the equipment of a 0% deposit request). Otherwise the record is told
+        why it was not updated (the order stays: the money moved) and False
+        is returned."""
+        self.ensure_one()
+        if lines is None:
+            lines = self._bn_program_lines(key, products)
+        paid = sum(lines.mapped('price_subtotal_incl'))
+        currency = self.currency_id or self.company_id.currency_id
+        reason = None
+        if not lines:
+            reason = _('the order has no %s line (deleted on the POS before payment)') % (label or key)
+        elif currency.is_zero(paid) and (expected is None or not currency.is_zero(expected)):
+            reason = _('its %s lines are for 0') % (label or key)
+        elif expected is not None and currency.compare_amounts(paid, expected):
+            reason = _('its %(label)s lines are for %(paid)s, the record expects %(expected)s') % {
+                'label': label or key, 'paid': self._dn_amount(paid), 'expected': self._dn_amount(expected)}
+        if not reason:
+            return True
+        _logger.warning("POS order %s: %s not applied to %s: %s", self.name, key, record.display_name, reason)
+        self._bn_program_note(record, reason)
+        record = record.sudo()
+        if 'pos_order_id' in record._fields:
+            # not paid by this order: not linked to it either
+            record.filtered(lambda rec: rec.pos_order_id == self).write({'pos_order_id': False, 'pos_reference': False})
+        if record and hasattr(record, 'message_post'):
+            record.message_post(body=_(
+                'POS order %(order)s (%(amount)s) was not applied to this record: %(reason)s. Nothing was '
+                'changed here; refund or adjust the order if money was taken for it.',
+                order=self.pos_reference or self.name, amount=self._dn_amount(self.amount_total), reason=reason))
+        return False
+
+    def _bn_reverse_programs(self, reason):
+        """The order's payment was taken back (a refund approved and paid, a
+        pending cheque cancelled, a bounced cheque settled): each program
+        module undoes what it recorded for the order, or raises UserError
+        when it cannot be undone (nothing is then changed). Called through
+        _bn_undo_programs, once per order."""
+        return True
+
+    def _bn_undo_programs(self, reason):
+        """Undo what the orders paid on their programs, once per order."""
+        orders = self.sudo().filtered(lambda order: not order.bn_programs_undone)
+        if not orders:
+            return True
+        orders._bn_reverse_programs(reason)
+        orders.write({'bn_programs_undone': True})
+        return True
+
+    def _bn_check_programs_undo(self, reason):
+        """Raise the UserError _bn_undo_programs would raise, changing nothing
+        (checked before a refund is approved)."""
+        try:
+            with self.env.cr.savepoint():
+                self._bn_undo_programs(reason)
+                self.env.flush_all()
+                raise _UndoDryRun()
+        except _UndoDryRun:
+            pass
+        return True
+
+    def _bn_refund_program_orders(self):
+        """The orders whose programs the refunds ``self`` undo: those whose
+        program lines (the lines a POS Action added) they give back. A refund
+        gives back all of them, whole, or none. An order without tagged lines
+        (paid before lines were tagged) is undone when it is given back whole."""
+        originals = self.env['pos.order']
+        for refund in self.sudo():
+            refunded = refund.lines.refunded_orderline_id
+            for original in refund.refunded_order_ids:
+                program_lines = original.lines.filtered('bn_program') or original.lines
+                if not (program_lines & refunded):
+                    continue
+                short = program_lines.filtered(lambda line: line.qty and float_round(
+                    -sum(refund.lines.filtered(lambda r: r.refunded_orderline_id == line).mapped('qty')),
+                    precision_digits=4) != float_round(line.qty, precision_digits=4))
+                if short and original.lines.filtered('bn_program'):
+                    raise UserError(_(
+                        'Refund %(refund)s gives back part of the program lines of %(order)s (%(lines)s): give '
+                        'back all its program lines, with their whole quantity, or none of them.',
+                        refund=refund.name, order=original.name,
+                        lines=', '.join(line.full_product_name or line.product_id.display_name for line in short)))
+                if not short:
+                    originals |= original
+        return originals
+
+    def _bn_program_note(self, record, reason):
+        """Keep on the order the program request it did not settle, and why."""
+        self.ensure_one()
+        note = '%s: %s' % (record.display_name if record else '-', reason)
+        if note not in (self.bn_program_issue or ''):
+            self.sudo().bn_program_issue = '\n'.join(filter(None, [self.bn_program_issue, note]))
+
+    # ------------------------------------------------------------------
+    # Program Payment Audit: paid orders that settled a request (its number
+    # is their Source Document) without carrying a line of its program -
+    # orders paid before the lines were checked, where a request set aside
+    # on the POS was settled by the next person's order.
+    # ------------------------------------------------------------------
+    @api.model
+    def _bn_program_audit_sources(self):
+        """[(program label, model, function(record) -> its products)] of the
+        programs whose orders carry the request number as Source Document.
+        Each program module adds its own."""
+        return []
+
+    @api.model
+    def _bn_program_audit(self):
+        """Note on every such order the request it settled without its line;
+        returns the orders with a program issue."""
+        for label, model, products_of in self._bn_program_audit_sources():
+            Model = self.env[model].sudo().with_context(active_test=False)
+            Model.flush_model(['name'])
+            self.flush_model(['source_document', 'state'])
+            self.env.cr.execute(SQL(
+                """SELECT o.id, r.id FROM pos_order o JOIN %s r ON r.name = o.source_document
+                    WHERE o.state IN %s ORDER BY o.id""", SQL.identifier(Model._table), PAID_STATES))
+            pairs = self.env.cr.fetchall()
+            # one shared prefetch set each: lines, products and request lines read in batches
+            orders = self.sudo().browse([order_id for order_id, _rid in pairs])
+            records = Model.browse([record_id for _oid, record_id in pairs])
+            for order_id, record_id in pairs:
+                order = orders.browse(order_id).with_prefetch(orders._prefetch_ids)
+                record = records.browse(record_id).with_prefetch(records._prefetch_ids)
+                if record.display_name in (order.bn_program_issue or ''):
+                    continue  # already noted when the order was paid
+                products = products_of(record)
+                if not order.lines.filtered(lambda line: line.product_id in products):
+                    order._bn_program_note(record, _('settled as Source Document, but the order has no %s line') % label)
+        return self.sudo().search([('bn_program_issue', '!=', False)])
+
+    @api.model
+    def action_bn_program_audit(self):
+        """Program Payment Audit (POS > Reporting): the orders to correct."""
+        orders = self._bn_program_audit()
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Program Payment Audit'),
+            'res_model': 'pos.order',
+            'view_mode': 'tree,form',
+            'domain': [('id', 'in', orders.ids)],
+            'context': {'create': False},
+            'help': _('<p class="o_view_nocontent_smiling_face">No order settled a program request without its line.</p>'),
+        }
+
+    @api.model
     def _process_order(self, order, draft, existing_order):
         self._check_pos_process_products(order.get('data') or {})
+        self._check_pos_refund(order.get('data') or {})
         order_id = super()._process_order(order, draft, existing_order)
         if not draft:
             self.browse(order_id)._assign_pos_order_seq()

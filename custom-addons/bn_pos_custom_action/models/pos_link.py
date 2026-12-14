@@ -34,6 +34,19 @@ class PosLinkMixin(models.AbstractModel):
         store=True, readonly=True, copy=False, index='btree_not_null',
         help="Branch of the POS shop the record was made or paid at.")
 
+    # paid by an order whose cheque is not cleared yet: the money may still not come
+    pos_cheque_pending = fields.Boolean(
+        string='Cheque Pending', compute='_compute_pos_cheque_pending',
+        help="Paid by a POS order whose cheque is not cleared yet. If the cheque is cancelled or bounces, "
+             "this payment is taken back.")
+
+    @api.depends('pos_order_id')
+    def _compute_pos_cheque_pending(self):
+        for rec in self:
+            order = rec.pos_order_id.sudo()
+            rec.pos_cheque_pending = bool(order) and 'cheque_state' in order._fields and \
+                bool(order.pos_cheque_id) and order.cheque_state in ('draft', 'bounce')
+
     @api.depends('pos_session_id', 'pos_config_id')
     def _compute_pos_analytic_account_id(self):
         # kept as it was at the time: a later change of the shop's Branch does not retag it

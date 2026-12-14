@@ -21,6 +21,11 @@ class PosOrder(models.Model):
         return res
 
     @api.model
+    def _bn_program_audit_sources(self):
+        products = self._bn_mf_products()
+        return super()._bn_program_audit_sources() + [(_('Microfinance'), 'microfinance', lambda loan: products)]
+
+    @api.model
     def _order_fields(self, ui_order):
         vals = super()._order_fields(ui_order)
         microfinance_data = (ui_order.get('extra_data') or {}).get('microfinance') or {}
@@ -53,10 +58,13 @@ class PosOrder(models.Model):
                         'applied to it. Apply it by hand.', order=pos_order.name, amount=pos_order.amount_total))
         return order_id
 
-    def _bn_mf_amount(self, setting):
-        """Amount of this order's lines of the product named in company ``setting``."""
-        name = self.company_id.sudo()[setting]
-        return sum(self.lines.filtered(lambda l: l.product_id.name == name).mapped('price_subtotal_incl'))
+    def _bn_mf_products(self):
+        """The Microfinance products (installment, security deposit) of the order's company."""
+        return self._bn_setting_products('microfinance_intallement_product', 'microfinance_security_depsoit_product')
+
+    def _bn_mf_paid(self):
+        """What the order pays for its loan: its Microfinance lines."""
+        return sum(self._bn_program_lines('microfinance', self._bn_mf_products()).mapped('price_subtotal_incl'))
 
     def _bn_mf_payment_values(self):
         cheque = self.pos_cheque_id
@@ -80,11 +88,20 @@ class PosOrder(models.Model):
                                 ('old_system_record', '=', mf_data['record_number'])], limit=1)
         if not loan:
             raise ValueError('loan %s not found' % mf_data.get('record_number'))
+        products = self._bn_mf_products()
         if mf_data.get('security_desposit'):
-            return self._bn_mf_apply_security_deposit(loan)
+            # the deposit asked for, exactly
+            deposit = loan._bn_pos_security_deposit()
+            expected = deposit.amount if deposit and deposit.state != 'paid' else loan.security_deposit
+            if self._bn_program_check(loan, 'microfinance', expected, products, _('Security Deposit')):
+                self._bn_mf_apply_security_deposit(loan)
+            return
+        # installments and recovery: any amount, settled oldest first
+        if not self._bn_program_check(loan, 'microfinance', None, products, _('Microfinance')):
+            return
         if mf_data.get('microfinance_line_ids'):
             return self._bn_mf_apply_installment(loan)
-        return self._bn_mf_apply_recovery(loan, mf_data.get('microfinance_recovery_line_ids') or [])
+        return self._bn_mf_apply_recovery(loan)
 
     def _bn_mf_already(self, loan, payment_type):
         return self.env['microfinance.installment'].search_count([
@@ -94,7 +111,7 @@ class PosOrder(models.Model):
     def _bn_mf_apply_security_deposit(self, loan):
         if self._bn_mf_already(loan, 'security'):
             return
-        amount = self._bn_mf_amount('microfinance_security_depsoit_product') or self.amount_total
+        amount = self._bn_mf_paid()
         values = dict(self._bn_mf_payment_values(), amount=amount)
         deposit = loan._bn_pos_security_deposit()
         if deposit and deposit.state != 'paid':
@@ -116,22 +133,8 @@ class PosOrder(models.Model):
         """The amount paid goes to the unpaid installments, oldest due first."""
         if self._bn_mf_already(loan, 'installment'):
             return
-        paid = self._bn_mf_amount('microfinance_intallement_product')
-        left = paid
-        lines = loan.microfinance_line_ids.filtered(lambda l: l.state != 'paid').sorted(
-            lambda l: (l.due_date or fields.Date.today(), l.id))
-        for line in lines:
-            if left <= 0:
-                break
-            due = line.amount - line.paid_amount
-            if due <= 0:
-                continue
-            part = min(due, left)
-            left -= part
-            line.write({
-                'paid_amount': line.paid_amount + part,
-                'state': 'paid' if part >= due else 'partial',
-            })
+        paid = self._bn_mf_paid()
+        left = self._bn_mf_settle(loan.microfinance_line_ids, paid)
         self.env['microfinance.installment'].create(dict(
             self._bn_mf_payment_values(), payment_type='installment', microfinance_id=loan.id, amount=paid))
         if left > 0:
@@ -143,18 +146,88 @@ class PosOrder(models.Model):
             'microfinance_remaining_amount': sum(loan.microfinance_line_ids.mapped('remaining_amount')),
         })
 
-    def _bn_mf_apply_recovery(self, loan, line_data):
-        Line = self.env['microfinance.recovery.line']
-        twice = []
-        for item in line_data:
-            line = Line.browse(item.get('id')).exists()
-            if not line or line.microfinance_id != loan:
-                continue
-            if line.paid_amount:
-                twice.append(line.name)
-                continue
-            line.write({'paid_amount': line.amount, 'state': 'paid'})
-        if twice:
+    def _bn_reverse_programs(self, reason):
+        """Its payment taken back (refund, cheque cancelled or settled): the
+        security deposit slip is cancelled, and what was paid on the
+        installments / recovery is taken off them again (the PDC cheque goes
+        back to Draft)."""
+        res = super()._bn_reverse_programs(reason)
+        for order in self.sudo():
+            if order._bn_mf_paid():
+                order._bn_mf_reverse(reason)
+        return res
+
+    def _bn_mf_reverse(self, reason):
+        self.ensure_one()
+        slips = self.env['microfinance.installment']
+        if self.pos_reference:
+            slips = slips.search([('pos_reference', '=', self.pos_reference), ('state', '=', 'paid'),
+                                  ('pos_session_id', '=', self.session_id.id)])
+        loans = slips.microfinance_id
+        for slip in slips:
+            if slip.payment_type == 'installment':
+                self._bn_mf_unsettle(slip.microfinance_id.microfinance_line_ids, slip.amount)
+        slips.write({'state': 'cancel'})
+        if not slips and self.source_document:
+            # a recovery: no slip, the recovery installments were paid
+            loans = self.env['microfinance'].search([('name', '=', self.source_document)], limit=1)
+            if loans:
+                self._bn_mf_unsettle(loans.microfinance_recovery_line_ids, self._bn_mf_paid())
+        cheque = self.pos_cheque_id
+        pdc_line = cheque and cheque._get_microfinance_pdc_line()
+        if pdc_line:
+            pdc_line.state_cheque = 'draft'
+        for loan in loans:
             loan.message_post(body=_(
-                'Recovery installments %(lines)s were already paid when POS order %(order)s paid them '
-                'again. Refund or adjust.', lines=', '.join(twice), order=self.name))
+                'The payment of POS order %(order)s (%(amount)s) was taken back (%(reason)s): what it paid '
+                'on this loan was taken off again.',
+                order=self.name, amount=self._bn_mf_paid(), reason=reason))
+
+    @api.model
+    def _bn_mf_unsettle(self, lines, amount):
+        """Take ``amount`` off the paid ``lines``, latest due first: the
+        reverse of _bn_mf_settle, so the lines end as if it was never paid."""
+        left = amount
+        today = fields.Date.today()
+        for line in lines.filtered(lambda l: l.paid_amount > 0).sorted(
+                lambda l: (l.due_date or today, l.id), reverse=True):
+            if left <= 0:
+                break
+            part = min(line.paid_amount, left)
+            left -= part
+            paid = line.paid_amount - part
+            vals = {'paid_amount': paid, 'state': 'partial' if paid > 0 else 'unpaid'}
+            if not paid and 'payment_date' in line._fields:
+                vals['payment_date'] = False
+            if 'paid_date' in line._fields:
+                vals['paid_date'] = False
+            line.write(vals)
+        return left
+
+    @api.model
+    def _bn_mf_settle(self, lines, amount):
+        """``amount`` paid on the unpaid ``lines``, oldest due first: each
+        is paid or partly paid. Returns what is left over."""
+        left = amount
+        today = fields.Date.today()
+        for line in lines.filtered(lambda l: l.state != 'paid').sorted(lambda l: (l.due_date or today, l.id)):
+            if left <= 0:
+                break
+            due = line.amount - line.paid_amount
+            if due <= 0:
+                continue
+            part = min(due, left)
+            left -= part
+            line.write({
+                'paid_amount': line.paid_amount + part,
+                'state': 'paid' if part >= due else 'partial',
+            })
+        return left
+
+    def _bn_mf_apply_recovery(self, loan):
+        """The amount paid goes to the unpaid recovery installments, oldest due first."""
+        left = self._bn_mf_settle(loan.microfinance_recovery_line_ids, self._bn_mf_paid())
+        if left > 0:
+            loan.message_post(body=_(
+                'POS order %(order)s paid %(extra)s more than the recovery installments still due.',
+                order=self.name, extra=left))

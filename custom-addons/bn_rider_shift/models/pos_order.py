@@ -1,6 +1,8 @@
 import logging
 
 from odoo import _, api, models
+from odoo.exceptions import UserError
+from odoo.tools import SQL
 
 _logger = logging.getLogger(__name__)
 
@@ -14,6 +16,23 @@ class POSOrder(models.Model):
         res = super()._pos_process_products()
         res['donation_box_product'] = ('donation_box',)
         return res
+
+    @api.model
+    def _bn_program_audit(self):
+        """And the donation box collections closed by an order without a Donation Box line."""
+        product = self._bn_setting_products('donation_box_product')
+        self.env['rider.collection'].flush_model(['pos_order_id'])
+        self.env['pos.order.line'].flush_model(['order_id', 'product_id'])
+        self.env.cr.execute(SQL(
+            """SELECT c.id FROM rider_collection c
+                WHERE c.pos_order_id IS NOT NULL AND NOT EXISTS (
+                      SELECT 1 FROM pos_order_line l
+                       WHERE l.order_id = c.pos_order_id AND l.product_id = ANY(%s))""", product.ids))
+        collections = self.env['rider.collection'].sudo().browse([row[0] for row in self.env.cr.fetchall()])
+        for collection in collections:
+            collection.pos_order_id._bn_program_note(
+                collection, _('closed by this order, but the order has no Donation Box line'))
+        return super()._bn_program_audit()
 
     @api.model
     def _process_order(self, order, draft, existing_order):
@@ -36,6 +55,11 @@ class POSOrder(models.Model):
             # already paid (at another counter, or offline twice) or changed meanwhile
             pos_order._box_not_closed(box_data, result.get('body'))
             return order_id
+        # the collection's amount, exactly (counterfeit / foreign currency boxes: any amount)
+        special = result.get('is_cfb') or result.get('is_fcb')
+        if not pos_order._bn_program_check(collection, 'donation_box', None if special else collection.amount,
+                                           pos_order._bn_setting_products('donation_box_product'), _('Donation Box')):
+            return order_id
         try:
             with self.env.cr.savepoint():
                 KeyIssuance._apply_donation_box(collection, issuance, box_data)
@@ -54,6 +78,16 @@ class POSOrder(models.Model):
             pos_order._box_not_closed(box_data, str(error), collection)
         return order_id
 
+    def _bn_reverse_programs(self, reason):
+        """A donation box collection is the cash counted from the box: an
+        order that closed one is not undone by cancelling a cheque."""
+        collections = self.env['rider.collection'].sudo().search([('pos_order_id', 'in', self.ids)])
+        if collections:
+            raise UserError(_(
+                'This payment cannot be cancelled: its order closed the donation box collection %s. '
+                'Correct the collection by hand.', ', '.join(collections.mapped('display_name'))))
+        return super()._bn_reverse_programs(reason)
+
     def _box_not_closed(self, box_data, reason, collection=None):
         """The order paid a box that could not be closed: the order is kept and
         a note goes on the collection, so someone refunds or adjusts it."""
@@ -67,6 +101,8 @@ class POSOrder(models.Model):
                 "%(reason)s. Refund or adjust it.",
                 order=self.pos_reference or self.name, amount=self.amount_total,
                 box=box_data.get('box_no') or collection.lot_id.name or '-', reason=reason or '-'))
+        # listed with the other unsettled program requests (POS Orders > Program Issue)
+        self._bn_program_note(collection, _('box not closed: %s') % (reason or '-'))
 
     def _link_rider_collection(self, collection_id):
         """Keep on the rider collection the POS order that paid it and its DN #."""

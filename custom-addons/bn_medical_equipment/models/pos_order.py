@@ -16,6 +16,13 @@ class POSOrder(models.Model):
         return res
 
     @api.model
+    def _bn_program_audit_sources(self):
+        deposit = self._bn_me_deposit_product()
+        return super()._bn_program_audit_sources() + [(
+            _('Medical Equipment'), 'medical.equipment',
+            lambda request: deposit | request.medical_equipment_line_ids.product_id)]
+
+    @api.model
     def _process_order(self, order, draft, existing_order):
         """Medical equipment payments are applied once the order is saved
         (not from the POS before validation, which would update the request
@@ -38,6 +45,20 @@ class POSOrder(models.Model):
                         'applied to it. Apply it by hand.', order=pos_order.name, amount=pos_order.amount_total))
         return order_id
 
+    def _bn_me_deposit_product(self):
+        return self._bn_setting_products('medical_equipment_security_depsoit_product')
+
+    def _bn_me_settle_expected(self, equipment):
+        """(amount expected, products of an untagged order, label) of settling
+        ``equipment`` in its current state: the deposit back (refund), the
+        remaining amount donated, or its equipment (their deposit, 0 for a 0% request)."""
+        deposit = self._bn_me_deposit_product()
+        if equipment.state == 'refund':
+            return -equipment.total_amount, deposit, _('Security Deposit refund')
+        if equipment.state == 'donate':
+            return -equipment.remaining_amount, deposit, _('Donate')
+        return equipment.total_amount, equipment.medical_equipment_line_ids.product_id, _('Medical Equipment')
+
     def _apply_medical_equipment_payment(self, me_data):
         self.ensure_one()
         Equipment = self.env['medical.equipment']
@@ -47,6 +68,8 @@ class POSOrder(models.Model):
             equipment = Equipment.browse(me_data['equipment_id']).exists()
             if not equipment:
                 raise ValueError('medical equipment request %s not found' % me_data.get('record_number'))
+            if not self._bn_program_check(equipment, 'medical_equipment', *self._bn_me_settle_expected(equipment)):
+                return
             if equipment.state == 'donate' and equipment.remaining_amount:
                 equipment.remaining_amount = 0
             elif equipment.state == 'sd_received':
@@ -67,6 +90,9 @@ class POSOrder(models.Model):
             equipment = Equipment.search([('name', '=', me_data['medical_equipment_request_no'])], limit=1)
         if not equipment:
             raise ValueError('medical equipment request %s not found' % me_data.get('medical_equipment_request_no'))
+        if not self._bn_program_check(equipment, 'medical_equipment', equipment.total_amount,
+                                      self._bn_me_deposit_product(), _('Security Deposit')):
+            return
         cheque = self.pos_cheque_id
         deposit = equipment._get_security_deposit()
         if cheque and deposit and cheque.medical_security_deposit_id == deposit and deposit.state == 'pending':
@@ -87,12 +113,14 @@ class POSOrder(models.Model):
                 amount=self.amount_total, state=equipment.state))
             return
         deposit = equipment._receive_security_deposit('pending' if cheque else 'paid', {
-            'amount': self.amount_total,
+            'amount': equipment.total_amount,
             'payment_method': 'cheque' if cheque else 'cash',
             'bank_name': self.bank_name or False,
             'cheque_no': self.cheque_number or False,
             'cheque_date': self.cheque_date or False,
             'date': self.date_order.date() if self.date_order else fields.Date.today(),
+            # the order that paid it: a refund of the order cancels the deposit
+            'pos_order_id': self.id,
         })
         if cheque and not cheque.medical_security_deposit_id:
             cheque.medical_security_deposit_id = deposit

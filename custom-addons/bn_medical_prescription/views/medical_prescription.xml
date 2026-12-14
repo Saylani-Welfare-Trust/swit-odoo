@@ -43,6 +43,10 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,approved,billed"/>
                 </header>
                 <sheet>
+                    <field name="pos_cheque_pending" invisible="1"/>
+                    <div class="alert alert-warning mb-2" role="alert" invisible="not pos_cheque_pending">
+                        Paid by a cheque that is not cleared yet: if the cheque is cancelled or bounces, this payment is taken back.
+                    </div>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_open_patient" type="object" class="oe_stat_button" icon="fa-user" groups="bn_medical_pos.group_medical_user"
                                 invisible="not partner_id">
@@ -88,7 +92,7 @@
                             <field name="location_id" readonly="state != 'draft'" options="{'no_create': True, 'no_open': True}"/>
                             <field name="doctor_name" readonly="1" invisible="doctor_id or not doctor_name"/>
                             <field name="category_name" invisible="not has_till"/>
-                            <field name="category_product_ids" widget="many2many_tags" options="{'no_create': True}"
+                            <field name="category_product_ids" string="Category" widget="many2many_tags" options="{'no_create': True}"
                                    invisible="has_till" readonly="state != 'draft'"
                                    groups="bn_medical_pos.group_medical_manager"/>
                             <field name="desk_config_id" invisible="not desk_config_id" groups="bn_medical_pos.group_medical_user"/>

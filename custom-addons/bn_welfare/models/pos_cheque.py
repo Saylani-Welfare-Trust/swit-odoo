@@ -1,4 +1,5 @@
-from odoo import fields, models
+from odoo import _, fields, models
+from odoo.exceptions import UserError
 
 
 class POSCheque(models.Model):
@@ -35,19 +36,29 @@ class POSCheque(models.Model):
         if payable_recurring:
             payable_recurring.action_disbursed()
 
+    def _reset_welfare_lines(self, lines, picking_field):
+        """Lines to be paid again: back to Delivery Created when their
+        delivery or bill was already made (else the scheduled actions would
+        make a second one), else Draft."""
+        pickings = self.env['stock.picking'].sudo().search(
+            [(picking_field, 'in', lines.ids), ('state', '!=', 'cancel')])
+        delivered = lines.filtered(lambda l: l.bill_id or l in pickings[picking_field])
+        delivered.write({'state': 'delivered'})
+        (lines - delivered).write({'state': 'draft'})
+
     def _bounce_welfare(self):
         self.ensure_one()
         lines = self.welfare_line_ids.sudo()
         recurring_lines = self.welfare_recurring_line_ids.sudo()
 
         if lines:
-            lines.write({'state': 'draft'})
+            self._reset_welfare_lines(lines, 'welfare_line_id')
             lines.mapped('welfare_id').filtered(
                 lambda w: w.state == 'disbursed'
             ).write({'state': 'approve'})
 
         if recurring_lines:
-            recurring_lines.write({'state': 'draft'})
+            self._reset_welfare_lines(recurring_lines, 'recurring_line_id')
             recurring_lines.mapped('welfare_id').filtered(
                 lambda w: w.state == 'disbursed'
             ).write({'state': 'recurring'})
@@ -73,6 +84,26 @@ class POSCheque(models.Model):
 
 class POSOrder(models.Model):
     _inherit = 'pos.order'
+
+    def _bn_reverse_programs(self, reason):
+        """Its welfare cheque cancelled before deposit: the welfare lines it
+        paid are back to be paid (same reset as a bounce)."""
+        res = super()._bn_reverse_programs(reason)
+        if self.env.context.get('bn_after_bounce'):
+            return res  # its bounce already put the lines back to be paid
+        paid_otherwise = self.sudo().filtered(lambda order: order.pos_cheque_id.source_model != 'welfare' and any(
+            line.bn_program in ('welfare', 'welfare_return') for line in order.lines))
+        if paid_otherwise:
+            raise UserError(_(
+                '%s paid out or took back Welfare money: it is not refunded. Take welfare money back with the '
+                'Welfare Return POS Action.', ', '.join(paid_otherwise.mapped('name'))))
+        for cheque in self.sudo().pos_cheque_id.filtered(lambda c: c.source_model == 'welfare'):
+            cheque._bounce_welfare()
+            for request in (cheque.welfare_line_ids.welfare_id | cheque.welfare_recurring_line_ids.welfare_id):
+                request.message_post(body=_(
+                    'The payment of cheque %(cheque)s was taken back (%(reason)s): its lines are to be paid again.',
+                    cheque=cheque.name, reason=reason))
+        return res
 
     def _prepare_pos_cheque_vals(self, ui_order, vals):
         vals = super()._prepare_pos_cheque_vals(ui_order, vals)

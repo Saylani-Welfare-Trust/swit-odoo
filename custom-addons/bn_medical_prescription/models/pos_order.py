@@ -53,6 +53,20 @@ class PosOrder(models.Model):
         return result
 
 
+    def _bn_reverse_programs(self, reason):
+        """Its payment taken back (cheque cancelled before deposit): the
+        prescription it billed is to be billed again, the one its till made
+        is cancelled while still a draft."""
+        res = super()._bn_reverse_programs(reason)
+        Prescription = self.env['medical.prescription'].sudo()
+        for order in self.sudo():
+            Prescription.search([('pos_order_id', '=', order.id), ('state', '=', 'billed')]).write({
+                'state': 'approved', 'pos_order_id': False, 'pos_reference': False, 'billed_date': False})
+            Prescription.search([('intake_order_id', '=', order.id), ('state', '=', 'draft')]).write(
+                {'state': 'cancel'})
+        return res
+
+
 class PosOrderLine(models.Model):
     _inherit = 'pos.order.line'
 

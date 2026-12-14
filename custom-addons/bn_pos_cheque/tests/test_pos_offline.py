@@ -88,10 +88,6 @@ class TestPosChequeOffline(TransactionCase):
                          ('bounce', 'Bounce', bounced.cheque_number, 'HBL'))
         self.assertEqual(entry['lines'], [{'product_id': self.product.id, 'qty': 1.0, 'price_subtotal_incl': 1000.0}])
         self.assertIn(self.donor.id, [p['id'] for p in data['partners']])
-        blocked = {b['id']: b['reason'] for b in data['blocked']}
-        self.assertIn(pending.id, blocked)
-        self.assertIn('not cleared yet', blocked[pending.id])
-        self.assertNotIn(cleared.id, blocked)
 
     def test_access(self):
         with self.assertRaises(AccessError):

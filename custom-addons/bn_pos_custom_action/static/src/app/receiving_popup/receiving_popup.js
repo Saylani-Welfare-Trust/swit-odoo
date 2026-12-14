@@ -5,6 +5,7 @@ import { useService } from "@web/core/utils/hooks";
 import { usePos } from "@point_of_sale/app/store/pos_hook";
 
 import { AbstractAwaitablePopup } from "@point_of_sale/app/popup/abstract_awaitable_popup";
+import { programLine } from "@bn_pos_custom_action/models/order";
 
 /**
  * The receiving popup of the Actions menu: a record number, then Confirm.
@@ -87,17 +88,21 @@ export class ReceivingPopup extends AbstractAwaitablePopup {
      * Add a POS product line from a record line: its own price, else the price
      * given by the record (``price``).
      */
-    addRecordProduct(productId, quantity, price, selectedOrder) {
+    /**
+     * A record line into the order, at the product's price (else the
+     * record's); tagged as a line of the program ``programKey`` when given
+     * (``flags``: see programLine).
+     */
+    addRecordProduct(productId, quantity, price, selectedOrder, programKey = false, flags = {}) {
         const product = this.pos.db.get_product_by_id(productId);
         if (!product) {
             console.error("Product not found in POS database:", productId);
             return false;
         }
-        if (product.lst_price > 0) {
-            selectedOrder.add_product(product, { quantity: quantity || 1 });
-        } else {
-            selectedOrder.add_product(product, { quantity: quantity || 1, price_extra: price || product.lst_price });
-        }
+        const options = product.lst_price > 0
+            ? { quantity: quantity || 1 }
+            : { quantity: quantity || 1, price_extra: price || product.lst_price };
+        selectedOrder.add_product(product, programKey ? programLine(programKey, options, flags) : options);
         return true;
     }
 

@@ -123,6 +123,20 @@ class POSOrder(models.Model):
             fitted.append(dict(line, qurbani_schedule=dict(schedule, city=city, location=location, slot=new_slot)))
         return fitted, moves, missing
 
+    def _bn_reverse_programs(self, reason):
+        """Its cheque cancelled before deposit: the hissa it booked are freed."""
+        res = super()._bn_reverse_programs(reason)
+        for order in self.sudo():
+            bookings = self.env['qurbani.order'].sudo().search([('pos_order_id', '=', order.id)])
+            for booking in bookings:
+                booking._release_booked_hissa()
+                booking.message_post(body=_(
+                    'POS order %(order)s that paid this Qurbani was refunded (%(reason)s): its hissa were freed.',
+                    order=order.name, reason=reason))
+            if order.qurbani_to_book:
+                order.qurbani_to_book = False
+        return res
+
     def _qurbani_book_offline(self, booking):
         """The Qurbani sold offline on this paid order: booked once (on its
         reference), in the next free slot if its slot filled up meanwhile;

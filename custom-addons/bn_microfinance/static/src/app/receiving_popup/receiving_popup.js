@@ -3,11 +3,17 @@
 import { ReceivingPopup } from "@bn_pos_custom_action/app/receiving_popup/receiving_popup";
 import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
 import { patch } from "@web/core/utils/patch";
+import { programLine, programLoaded, registerProgram } from "@bn_pos_custom_action/models/order";
+
+registerProgram("microfinance");
 
 
 // Microfinance installments (action_type 'mf') and recovery ('mf recovery').
 patch(ReceivingPopup.prototype, {
     async confirmProgram(selectedOrder) {
+        if (['mf', 'mf recovery'].includes(this.action_type) && programLoaded(this, selectedOrder, "microfinance")) {
+            return true;
+        }
         if (this.action_type === 'mf') {
             selectedOrder.set_receive_voucher(true);
             await this.processMicrofinanceRecord(selectedOrder);
@@ -90,7 +96,8 @@ patch(ReceivingPopup.prototype, {
             });
             const suggestedAmount = (dueThisMonth || lines[0]).remaining_amount;
 
-            selectedOrder.add_product(product, { quantity: 1, price_extra: suggestedAmount });
+            // the cashier may change the amount: it settles the installments oldest first
+            selectedOrder.add_product(product, programLine("microfinance", { quantity: 1, price_extra: suggestedAmount }, { edit: true }));
             this.notification.add(
                 `Loaded ${lines.length} unpaid installment(s). Suggested amount: ${suggestedAmount}. You can modify the amount.`,
                 { type: "info" }
@@ -140,14 +147,17 @@ patch(ReceivingPopup.prototype, {
             const product = this._mfInstallmentProduct();
             if (!product) return;
 
+            // what is still due on each; the cashier may change it: the amount paid
+            // settles the recovery installments oldest first
             for (const line of due) {
-                selectedOrder.add_product(product, { quantity: 1, price_extra: line.amount });
+                selectedOrder.add_product(product, programLine("microfinance",
+                    { quantity: 1, price_extra: line.remaining_amount ?? line.amount }, { edit: true }));
             }
             this.notification.add(
                 `Added ${due.length} recovery installment(s)` + (overdue ? `, ${overdue} of them overdue` : ""),
                 { type: "success" });
             await this._mfSetDonee(loan, selectedOrder);
-            this.addExtraOrderData(selectedOrder, loan, due.map((l) => ({ id: l.id, amount: l.amount })));
+            this.addExtraOrderData(selectedOrder, loan, due.map((l) => ({ id: l.id, amount: l.remaining_amount ?? l.amount })));
             this._closeConfirmed();
         } catch (error) {
             this.handleProcessingError(error);

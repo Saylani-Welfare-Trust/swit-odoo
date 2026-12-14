@@ -25,13 +25,13 @@ class ProgramLocationMixin(models.AbstractModel):
 
     source_location_id = fields.Many2one(
         'stock.location', string='Source Location',
-        compute='_compute_bn_source_location', store=True, readonly=False, precompute=True,
+        compute='_compute_bn_source_location', store=True, readonly=False,
         domain="[('id', 'in', allowed_source_location_ids)]",
         help="Where the goods leave from: any stock location of the Branch / Site's warehouses. "
              "Starts with the warehouse that holds the goods.")
     destination_location_id = fields.Many2one(
         'stock.location', string='Destination Location',
-        compute='_compute_bn_destination_location', store=True, readonly=False, precompute=True,
+        compute='_compute_bn_destination_location', store=True, readonly=False,
         domain="[('id', 'in', allowed_destination_location_ids)]",
         help="Where the goods go: the customer location of the operation type, or another customer location.")
     allowed_source_location_ids = fields.Many2many(

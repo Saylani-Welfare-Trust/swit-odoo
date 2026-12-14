@@ -15,6 +15,25 @@ class PosOrder(models.Model):
         res['donation_home_service_product'] = ('dhs',)
         return res
 
+    @api.model
+    def _bn_program_audit_sources(self):
+        charge = self._bn_setting_products('donation_home_service_product')
+        return super()._bn_program_audit_sources() + [(
+            _('Donation Home Service'), 'donation.home.service',
+            lambda record: charge | record.donation_home_service_line_ids.product_id)]
+
+    def _bn_reverse_programs(self, reason):
+        """Its cheque cancelled before deposit: the Home Service it paid is
+        back to Gate In, to be paid again."""
+        res = super()._bn_reverse_programs(reason)
+        Service = self.env['donation.home.service'].sudo()
+        for order in self.sudo():
+            domain = [('pos_order_id', '=', order.id)]
+            if order.source_document:
+                domain = ['|', ('name', '=', order.source_document)] + domain
+            Service.search(domain + [('state', '=', 'paid')])._bn_undo_pos_payment(order, reason)
+        return res
+
     def _pos_documents(self, extra_data):
         res = super()._pos_documents(extra_data)
         dhs_id = (extra_data.get('dhs') or {}).get('dhs_id')
@@ -49,6 +68,16 @@ class PosOrder(models.Model):
             record = DHS.search([('name', '=', dhs_data['record_number'])], limit=1)
         return record
 
+    def _bn_dhs_lines_check(self, record):
+        """The Home Service's lines are on the order, with its service charges
+        exactly (the donation lines are as the donor gives them)."""
+        charge = self._bn_setting_products('donation_home_service_product')
+        lines = self._bn_program_lines('dhs', charge | record.donation_home_service_line_ids.product_id)
+        if not record.service_charges:
+            return self._bn_program_check(record, 'dhs', label=_('Donation Home Service'), lines=lines)
+        return self._bn_program_check(record, 'dhs', record.service_charges, label=_('Service Charges'),
+                                      lines=lines.filtered(lambda line: line.product_id in charge))
+
     def _bn_dhs_apply_payment(self, dhs_data):
         self.ensure_one()
         record = self._bn_dhs_record(dhs_data)
@@ -62,5 +91,7 @@ class PosOrder(models.Model):
             return
         if record.state != 'gate_in':
             raise ValueError('Donation Home Service %s is %s, not Gate In' % (record.name, record.state))
+        if not self._bn_dhs_lines_check(record):
+            return
         record.state = 'paid'
         record.message_post(body=_('Paid at the POS: order %s.', self.name))

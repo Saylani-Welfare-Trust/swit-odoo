@@ -1,5 +1,5 @@
 from odoo import _, api, fields, models
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
 
 import logging
 _logger = logging.getLogger(__name__)
@@ -65,3 +65,24 @@ class PosOrder(models.Model):
         created = orders.sudo()._create_cash_advance_donation_receipts()
         _logger.info("Advance donation receipt sync: created %s receipt(s).", len(created))
         return created
+
+    def _bn_reverse_programs(self, reason):
+        """Its payment taken back: the cash advance donation receipts it made
+        are cancelled, while no advance donation uses them."""
+        res = super()._bn_reverse_programs(reason)
+        Receipt = self.env['advance.donation.receipt'].sudo()
+        receipts = Receipt.search([('pos_order_id', 'in', self.ids), ('payment_type', '=', 'cash'),
+                                   ('state', '=', 'paid')])
+        if not receipts:
+            return res
+        usages = self.env['advance.donation.slip.usage'].sudo().search([('donation_slip_id', 'in', receipts.ids)])
+        used = receipts.filtered(lambda r: r.donation_id or r in usages.donation_slip_id) | \
+            self.env['advance.donation'].sudo().search([('donation_slip_ids', 'in', receipts.ids)]).donation_slip_ids & receipts
+        if used:
+            raise UserError(_(
+                'The payment cannot be taken back: its advance donation receipts %s are already used by an '
+                'advance donation. Release them there first.', ', '.join(used.mapped('name'))))
+        receipts.write({'state': 'cancel'})
+        for receipt in receipts:
+            receipt.message_post(body=_('Cancelled: its POS order was taken back (%s).') % reason)
+        return res

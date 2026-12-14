@@ -457,10 +457,10 @@ class BankReconciliationMaster(models.Model):
         self.reconciled_ids.write({'active': False})
         self.transaction_ids._release_move_lines()
         # Entries created for statement lines with no entry in Odoo are not needed any more
-        self.env['account.move'].search([
+        self.env['bank.reconciliation.reconciled']._undo_created_moves(self.env['account.move'].search([
             ('bank_reconciliation_created_id', '=', self.id),
-            ('state', '=', 'draft'),
-        ]).button_cancel()
+            ('state', 'in', ('draft', 'posted')),
+        ]), _('reconciliation %s cancelled') % self.name)
         
         self.transaction_ids.write({
             'state': 'draft',

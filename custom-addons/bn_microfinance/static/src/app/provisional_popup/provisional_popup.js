@@ -4,6 +4,7 @@ import { ProvisionalPopup } from "@bn_pos_custom_action/app/provisional_popup/pr
 import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
 import { patch } from "@web/core/utils/patch";
 import { _t } from "@web/core/l10n/translation";
+import { programLine, programLoaded } from "@bn_pos_custom_action/models/order";
 
 
 // Microfinance security deposit (action_type 'mf').
@@ -30,6 +31,9 @@ patch(ProvisionalPopup.prototype, {
     },
 
     async confirmMicrofinanceSecurityDeposit(selectedOrder) {
+        if (programLoaded(this, selectedOrder, "microfinance")) {
+            return;
+        }
         if (!this.state.microfinance_request_no) {
             this.notification.add(
                 "Please enter a Microfinance Request No.",
@@ -92,10 +96,7 @@ patch(ProvisionalPopup.prototype, {
         }
         selectedOrder.extra_data.microfinance = payload;
 
-        selectedOrder.add_product(product, {
-            quantity: 1,
-            price_extra: amount,
-        });
+        selectedOrder.add_product(product, programLine("microfinance", { quantity: 1, price_extra: amount }));
         selectedOrder.set_receive_voucher(true);
 
         this.cancel();

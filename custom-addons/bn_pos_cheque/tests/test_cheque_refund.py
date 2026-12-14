@@ -45,7 +45,7 @@ class TestChequeRefund(TransactionCase):
 
     def test_pending_cheque_cannot_be_refunded(self):
         order = self._order('draft')
-        self.assertIn('not cleared yet', self.env['pos.order'].check_cheque_refund(order.ids))
+        self.assertIn('not cleared yet', order._cheque_refund_block())
         with self.assertRaises(UserError):
             order.refund()
         with self.assertRaises(UserError):
@@ -59,7 +59,7 @@ class TestChequeRefund(TransactionCase):
 
     def test_bounced_cheque_is_settled_once(self):
         order = self._order('bounce')
-        self.assertIn('Settle Order', self.env['pos.order'].check_cheque_refund(order.ids))
+        self.assertIn('Settle Order', order._cheque_refund_block())
         with self.assertRaises(UserError, msg='a bounced cheque is settled, not refunded'):
             order.refund()
         self.assertFalse(self.env['pos.order'].check_cheque_settle(order.id))
@@ -74,7 +74,7 @@ class TestChequeRefund(TransactionCase):
         self.assertTrue(self.env['pos.order'].check_cheque_settle(order.id))
         with self.assertRaises(UserError):
             order.refund()
-        self.assertIn('settled', self.env['pos.order'].check_cheque_refund(order.ids))
+        self.assertIn('settled', order._cheque_refund_block())
 
     def test_settle_also_counts_another_open_return(self):
         """Two POS tabs settling the same bounced cheque: the second is seen
@@ -88,7 +88,7 @@ class TestChequeRefund(TransactionCase):
 
     def test_cleared_cheque_is_refunded_normally(self):
         order = self._order('clear')
-        self.assertFalse(self.env['pos.order'].check_cheque_refund(order.ids))
+        self.assertFalse(order._cheque_refund_block())
         order._check_cheque_refund()   # no error: the money came in
 
     def test_refunded_order_cheque_cannot_bounce(self):
@@ -107,4 +107,4 @@ class TestChequeRefund(TransactionCase):
     def test_order_without_cheque_unaffected(self):
         order = self._order('draft')
         order.pos_cheque_id = False
-        self.assertFalse(self.env['pos.order'].check_cheque_refund(order.ids))
+        self.assertFalse(order._cheque_refund_block())

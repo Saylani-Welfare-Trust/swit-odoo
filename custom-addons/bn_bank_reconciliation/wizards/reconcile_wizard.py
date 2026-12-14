@@ -395,6 +395,8 @@ class ReconcileWizard(models.TransientModel):
                 'narration': _('Bank Reconciliation: %s - Transaction: %s') % (
                     transaction.master_id.name, transaction.description[:100]
                 ),
+                # made by the reconciliation: reversed when the line is unreconciled
+                'bank_reconciliation_created_id': transaction.master_id.id,
                 'state': 'draft',
             })
             move.action_post()

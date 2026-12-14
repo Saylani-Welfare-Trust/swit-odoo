@@ -4,6 +4,7 @@ import { ActionScreen } from "@bn_pos_custom_action/app/action_screen/action_scr
 import { ReceivingPopup } from "@bn_pos_custom_action/app/receiving_popup/receiving_popup";
 import { SelectionPopup } from "@point_of_sale/app/utils/input_popups/selection_popup";
 import { getConfiguredProduct } from "@bn_pos_custom_action/app/utils/configured_product";
+import { programLine } from "@bn_pos_custom_action/models/order";
 import { patch } from "@web/core/utils/patch";
 import { _t } from "@web/core/l10n/translation";
 
@@ -122,15 +123,7 @@ patch(ActionScreen.prototype, {
         };
         try {
             const order = this.pos.get_order();
-            const hasLoadedReturn = (
-                order.extra_data &&
-                order.extra_data.welfare_return &&
-                order.extra_data.welfare_return.status === 'pending'
-            ) || order.get_orderlines().some((line) => {
-                const extras = line.get_extras ? line.get_extras() : {};
-                return extras.is_welfare_return === true && extras.welfare_number === welfareNumber;
-            });
-            if (hasLoadedReturn) {
+            if (order.extra_data?.welfare_return?.status === 'pending') {
                 this.env.services.notification.add(`A welfare return is already loaded on this order.`, { type: 'warning' });
                 return;
             }
@@ -177,18 +170,10 @@ patch(ActionScreen.prototype, {
                 const own = this.pos.db.get_product_by_id(line.product_id);
                 const product = own || fallback;
                 const quantity = line.quantity || 1;
-                await order.add_product(product, {
+                await order.add_product(product, programLine("welfare_return", {
                     quantity,
                     price: (line.amount || 0) / quantity,
-                    merge: false,
-                    extras: {
-                        is_welfare_return: true,
-                        welfare_number: request.name,
-                        welfare_line_id: line.id,
-                        return_type: returnType,
-                        ...(recurring ? { is_recurring_return: true } : {}),
-                    },
-                });
+                }));
                 if (!own) {
                     order.get_selected_orderline().full_product_name = `${fallback.display_name} - ${line.product_name}`;
                 }

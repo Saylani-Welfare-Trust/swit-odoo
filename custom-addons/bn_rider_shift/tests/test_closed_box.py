@@ -457,3 +457,97 @@ class TestBrokenBoxScrap(BoxFlowCase):
         self.assertEqual(user.city_access_ids, self.city)
         self.assertEqual(Registration.with_user(user).search([('id', '=', registration.id)]), registration)
         self.assertIn(self.bunch, self.env['key.bunch'].with_user(user).search([]))
+
+
+@tagged('post_install', '-at_install')
+class TestEveryCloseRemovesTheKey(BoxFlowCase):
+    """Whichever way a box leaves service, its key is Closed, leaves its bunch
+    (no more bulk issuance) and its open issuance is finished."""
+
+    def _assert_key_out(self, registration, key):
+        self.assertEqual(registration.status, 'close')
+        self.assertEqual(key.state, 'closed')
+        self.assertFalse(key.key_bunch_id, 'the key left its bunch')
+        self.assertNotIn(key, self.bunch.key_ids)
+
+    def _in_bunch(self, registration):
+        key = registration.key_ids
+        self.assertEqual(key.state, 'available')
+        self.assertEqual(key.key_bunch_id, self.bunch)
+        return key
+
+    def test_return_complaint(self):
+        registration = self._install('L1')
+        key = self._in_bunch(registration)
+        complaint = self._take_out_of_service(registration)   # Process, Resolve, Box Return
+        self.assertTrue(complaint.return_picking_id)
+        self._assert_key_out(registration, key)
+
+    def test_return_complaint_closes_the_key_when_resolved(self):
+        registration = self._install('L1')
+        key = self._in_bunch(registration)
+        complaint = self._complaint(registration)
+        complaint.action_process()
+        complaint.action_resolve()
+        # the box is still in service until Box Return, but its key is gone
+        self.assertNotEqual(registration.status, 'close')
+        self.assertEqual(key.state, 'closed')
+        self.assertFalse(key.key_bunch_id)
+        self.env['bulk.key.issuance'].create({
+            'rider_id': self.rider.id, 'date': fields.Date.today(),
+            'key_bunch_ids': [(6, 0, self.bunch.ids)]}).action_issue()
+        self.assertFalse(self.env['key.issuance'].search([('key_id', '=', key.id)]),
+                         'no rider is sent to a box being taken away')
+        complaint.action_return()
+        self.assertTrue(complaint.return_picking_id)
+        self._assert_key_out(registration, key)
+
+    def test_missing_not_recovered(self):
+        registration = self._install('L1')
+        key = self._in_bunch(registration)
+        complaint = self._complaint(registration, 'missing', complain_officer_id=self.rider.id)
+        complaint.action_process()
+        complaint.write({'complain_officer_remark': 'not found'})
+        complaint.action_resolve()
+        self.assertEqual(complaint.status, 'not_recovered')
+        self._assert_key_out(registration, key)
+
+    def test_robbery_recovered_and_returned(self):
+        registration = self._install('L1')
+        key = self._in_bunch(registration)
+        complaint = self._complaint(registration, 'robbery', complain_officer_id=self.rider.id)
+        complaint.action_process()
+        complaint.write({'complain_officer_remark': 'found', 'box_recovered': True})
+        complaint.action_resolve()
+        self._assert_key_out(registration, key)
+        complaint.action_return()
+        self._assert_key_out(registration, key)
+
+    def test_broken_scrapped_then_repaired(self):
+        registration = self._install('L1')
+        key = self._in_bunch(registration)
+        complaint = self._complaint(registration, 'broken')
+        complaint.action_process()
+        complaint.action_resolve()
+        self._assert_key_out(registration, key)
+        complaint.action_repair()
+        self._assert_key_out(registration, key)
+
+    def test_bulk_issue_after_close_skips_the_key(self):
+        registration = self._install('L1')
+        key = self._in_bunch(registration)
+        self._take_out_of_service(registration)
+        self.env['bulk.key.issuance'].create({
+            'rider_id': self.rider.id, 'date': fields.Date.today(),
+            'key_bunch_ids': [(6, 0, self.bunch.ids)]}).action_issue()
+        self.assertFalse(self.env['key.issuance'].search([('key_id', '=', key.id), ('state', '=', 'issued')]))
+
+    def test_new_installation_of_the_same_box_gets_a_new_key(self):
+        old = self._install('L1')
+        old_key = old.key_ids
+        self._take_out_of_service(old)
+        new = self._install('L2')
+        self._assert_key_out(old, old_key)
+        self.assertNotEqual(new.key_ids, old_key)
+        self.assertEqual(new.key_ids.key_bunch_id, self.bunch)
+        self.assertEqual(self.bunch.key_ids.filtered(lambda k: k.state != 'closed'), new.key_ids)

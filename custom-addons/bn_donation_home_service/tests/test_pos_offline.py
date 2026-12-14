@@ -27,6 +27,9 @@ class TestDonationHomeServicePosOffline(TransactionCase):
         cls.session = env['pos.session'].create({'config_id': cls.config.id, 'user_id': env.uid})
         cls.pay_product = env['product.product'].create({
             'name': 'DHS Payment', 'detailed_type': 'service', 'available_in_pos': True, 'taxes_id': [(5,)]})
+        cls.charges = env['product.product'].create({
+            'name': 'DHS Service Charges', 'detailed_type': 'service', 'available_in_pos': True, 'taxes_id': [(5,)]})
+        env.company.donation_home_service_product = cls.charges.name
 
         def user(login, *groups):
             return env['res.users'].create({
@@ -46,19 +49,23 @@ class TestDonationHomeServicePosOffline(TransactionCase):
         rec.write({'state': state})
         return rec
 
-    def _send(self, dhs_data, amount=1100):
-        """A paid order as the POS sends it, online or later from offline."""
+    def _send(self, dhs_data, amount=1100, charges=100):
+        """A paid order as the POS sends it, online or later from offline:
+        the donation lines and the service charges, tagged with their program."""
         type(self).n += 1
         uid = '90003-001-%04d' % self.n
         date = fields.Datetime.to_string(fields.Datetime.now())
-        line = {'product_id': self.pay_product.id, 'qty': 1, 'price_unit': amount, 'price_subtotal': amount,
-                'price_subtotal_incl': amount, 'discount': 0, 'tax_ids': [[6, 0, []]]}
+
+        def line(product, price):
+            return [0, 0, {'product_id': product.id, 'qty': 1, 'price_unit': price, 'price_subtotal': price,
+                           'price_subtotal_incl': price, 'discount': 0, 'tax_ids': [[6, 0, []]], 'bn_program': 'dhs'}]
+        lines = [line(self.pay_product, amount - charges)] + ([line(self.charges, charges)] if charges else [])
         ui = {'id': uid, 'to_invoice': False, 'data': {
             'name': 'Order %s' % uid, 'uid': uid, 'sequence_number': 1,
             'amount_paid': amount, 'amount_total': amount, 'amount_tax': 0, 'amount_return': 0,
             'pos_session_id': self.session.id, 'pricelist_id': self.config.pricelist_id.id,
             'partner_id': self.donor.id, 'user_id': self.env.uid, 'creation_date': date, 'date_order': date,
-            'fiscal_position_id': False, 'lines': [[0, 0, line]],
+            'fiscal_position_id': False, 'lines': lines,
             'extra_data': {'dhs': dhs_data},
             'statement_ids': [[0, 0, {'name': date, 'payment_method_id': self.cash_method.id, 'amount': amount}]]}}
         Order = self.env['pos.order']
@@ -210,3 +217,76 @@ class TestDonationHomeServicePosOffline(TransactionCase):
         self.assertEqual(result['status'], 'error', 'kept on the POS with the reason')
         self.assertIn('Bad DHS Donor', result['body'])
         self.assertFalse(self.env['donation.home.service'].search([('pos_offline_ref', '=', 'DHS-1-261208-101013-MNOP')]))
+
+    # -- cheque cancelled before deposit ------------------------------------
+
+    def test_cancelled_cheque_back_to_gate_in(self):
+        record = self._record('gate_in')
+        order = self._send(self._settle(record))
+        self.assertEqual(record.state, 'paid')
+        order._bn_reverse_programs('Donor stopped the cheque')
+        self.assertEqual(record.state, 'gate_in')
+        self.assertIn('Donor stopped the cheque', self._notes(record))
+        # settled again
+        self._send(self._settle(record))
+        self.assertEqual(record.state, 'paid')
+
+    # -- refund from the backend --------------------------------------------
+
+    def test_refund_back_to_gate_in(self):
+        record = self._record('gate_in')
+        order = self._send(self._settle(record))
+        self.assertEqual(record.state, 'paid')
+        refund = self.env['pos.order'].browse(order.refund()['res_id'])
+        self.assertEqual(record.state, 'paid', 'only checked when requested')
+        refund.add_payment({'pos_order_id': refund.id, 'amount': refund.amount_total,
+                            'payment_method_id': self.cash_method.id})
+        refund.action_pos_order_paid()
+        self.assertEqual(record.state, 'gate_in', 'to be settled again')
+        self.assertIn(refund.name, self._notes(record))
+        self.assertTrue(order.bn_programs_undone)
+
+    def test_settled_bounced_cheque_back_to_gate_in(self):
+        """A bounced cheque given back at the POS (Settle Order): the Home Service is to be paid again."""
+        record = self._record('gate_in')
+        order = self._send(self._settle(record))
+        cheque = self.env['pos.cheque'].create({'name': 'DHS-SET-1', 'pos_order_id': order.id})
+        order.pos_cheque_id = cheque
+        cheque.state = 'bounce'
+        cheque.action_cancel()
+        self.assertEqual((cheque.state, record.state), ('cancel', 'gate_in'))
+        self.assertTrue(order.bn_programs_undone)
+
+    def test_settled_cheque_kept_when_the_undo_is_refused(self):
+        record = self._record('gate_in')
+        order = self._send(self._settle(record))
+        cheque = self.env['pos.cheque'].create({'name': 'DHS-SET-2', 'pos_order_id': order.id})
+        order.pos_cheque_id = cheque
+        cheque.state = 'bounce'
+        Order = type(self.env['pos.order'])
+
+        def refuse(orders, reason):
+            raise UserError('already collected by the rider')
+        with patch.object(Order, '_bn_reverse_programs', refuse):
+            cheque.action_cancel()
+        self.assertEqual(cheque.state, 'cancel', 'the settlement is kept')
+        self.assertFalse(order.bn_programs_undone)
+        self.assertIn('already collected by the rider', order.bn_program_issue or '')
+        cheque.invalidate_recordset(['message_ids'])
+        self.assertIn('could not be undone', cheque.message_ids[0].body)
+
+    def test_cheque_pending_banner(self):
+        record = self._record('gate_in')
+        order = self._send(self._settle(record))
+        self.assertEqual(record.pos_order_id, order)
+        self.assertFalse(record.pos_cheque_pending, 'paid in cash')
+        cheque = self.env['pos.cheque'].create({'name': 'DHS-PEND-1', 'pos_order_id': order.id})
+        order.pos_cheque_id = cheque
+        record.invalidate_recordset(['pos_cheque_pending'])
+        self.assertTrue(record.pos_cheque_pending, 'the cheque is not cleared yet')
+        cheque.state = 'bounce'
+        record.invalidate_recordset(['pos_cheque_pending'])
+        self.assertTrue(record.pos_cheque_pending)
+        cheque.state = 'clear'
+        record.invalidate_recordset(['pos_cheque_pending'])
+        self.assertFalse(record.pos_cheque_pending)

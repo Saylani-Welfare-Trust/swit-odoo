@@ -6,6 +6,9 @@
         <field name="model">pos.order</field>
         <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button string="Cancel Cheque" name="action_cancel_cheque" type="object" groups="bn_pos_cheque.pos_cheque_menu_group,point_of_sale.group_pos_manager" invisible="cheque_state != 'draft' or state not in ('paid', 'done', 'invoiced')" confirm="Cancel this order's cheque? Its order is refunded in the same session."/>
+            </xpath>
             <xpath expr="//page[@name='extra']//field[@name='tracking_number']" position="after">
                 <field name="bank_name" readonly="1" />
                 <field name="cheque_number" invisible="not bank_name" readonly="1" />

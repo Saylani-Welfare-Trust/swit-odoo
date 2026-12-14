@@ -316,6 +316,15 @@ class MedicalEquipment(models.Model):
         if not self.env.su and not any(self.env.user.has_group(group) for group in ('bn_medical_equipment.medical_equipment_manager_group', 'bn_medical_equipment.medical_equipment_ceo_approval_group', 'bn_medical_equipment.medical_equipment_cfo_approval_group')):
             raise AccessError(_('You are not allowed to do this action.'))
         self._check_me_state(('draft', 'completed', 'inquiry', 'send_for_inquiry', 'ceo_approval', 'cfo_approval'), _('Reject'))
+        # a deposit cheque still pending would be cleared into a closed request
+        pending = self.env['medical.security.deposit'].sudo().search(
+            [('medical_equipment_id', 'in', self.ids), ('state', '=', 'pending')])
+        if pending:
+            raise UserError(_(
+                'Cannot reject %(requests)s: its security deposit cheque %(deposits)s is still pending. Cancel the '
+                'cheque (POS Cheques > Cancel) or wait until it clears or bounces.',
+                requests=', '.join(pending.medical_equipment_id.mapped('name')),
+                deposits=', '.join(pending.mapped(lambda d: d.cheque_no or d.name))))
         self.state = 'closed'
 
     @api.depends('date_of_birth')

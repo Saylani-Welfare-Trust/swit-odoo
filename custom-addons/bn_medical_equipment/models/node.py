@@ -54,7 +54,7 @@ class MedicalEquipmentWarehouse(models.Model):
 
     warehouse_id = fields.Many2one(
         'stock.warehouse', string='Ship From (Warehouse)', tracking=True, copy=False,
-        compute='_compute_warehouse_id', store=True, readonly=False, precompute=True,
+        compute='_compute_warehouse_id', store=True, readonly=False,
         domain="[('id', 'in', allowed_warehouse_ids)]",
         help="The warehouse of the serving Branch / Site the equipment leaves from. "
              "Empty: the serials can come from any of its warehouses (all from one).")

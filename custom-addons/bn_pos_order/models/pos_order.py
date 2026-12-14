@@ -96,7 +96,28 @@ class POSOrder(models.Model):
 
     def action_cfo_approval(self):
         self._check_refund_request(_('CFO Approval'))
+        self._bn_check_refund_programs()
         self.write({'state': 'cfo_approval'})
+
+    # A refund gives back what its order paid on its programs (a Home
+    # Service, an installment, a deposit...): that is undone when the refund
+    # is paid, and checked when it is requested and approved, so a refund
+    # that cannot undo its program is refused before the money goes out.
+    def _bn_refund_reason(self):
+        self.ensure_one()
+        return _('refund %s') % self.name
+
+    def _bn_check_refund_programs(self):
+        for refund in self:
+            refund._bn_refund_program_orders()._bn_check_programs_undo(refund._bn_refund_reason())
+
+    def action_pos_order_paid(self):
+        refunds = self.filtered(lambda order: order.refunded_order_ids and order.state != 'paid')
+        result = super().action_pos_order_paid()
+        if not self.env.context.get('bn_skip_program_undo'):
+            for refund in refunds.filtered(lambda order: order.state == 'paid'):
+                refund._bn_refund_program_orders()._bn_undo_programs(refund._bn_refund_reason())
+        return result
 
     def refund(self):
         for order in self:
@@ -105,12 +126,16 @@ class POSOrder(models.Model):
                     order.name, dict(self._fields['state'].selection).get(order.state)))
             if order.refunded_order_ids:
                 raise UserError(_('%s is itself a refund: it cannot be returned.') % order.name)
-        self.write({'state': 'refund'})
+        # all or nothing: a refund whose programs cannot be undone leaves the order as it was
+        with self.env.cr.savepoint():
+            self.write({'state': 'refund'})
+            refund = self._refund()
+            refund._bn_check_refund_programs()
         return {
             'name': _('Return Products'),
             'view_mode': 'form',
             'res_model': 'pos.order',
-            'res_id': self._refund().ids[0],
+            'res_id': refund.ids[0],
             'view_id': False,
             'context': self.env.context,
             'type': 'ir.actions.act_window',

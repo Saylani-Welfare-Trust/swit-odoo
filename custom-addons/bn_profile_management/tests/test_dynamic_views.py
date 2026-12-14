@@ -98,7 +98,7 @@ class TestDynamicProfileViews(TransactionCase):
         self.assertNotIn(self.env.ref('bn_master_setup.master_setup_menu').id,
                          Menu.with_user(manager)._visible_menu_ids())
         manager.groups_id = [(4, self.env.ref('bn_master_setup.master_setup_root_group').id)]
-        Menu.clear_caches() if hasattr(Menu, 'clear_caches') else self.env.registry.clear_cache()
+        self.env.registry.clear_cache()
         visible = Menu.with_user(manager)._visible_menu_ids()
         for xmlid in ('bn_master_setup.master_setup_menu', 'bn_profile_management.profile_management_config_menu',
                       'bn_profile_management.res_partner_category_menu_profile', 'bn_master_setup.area_menu'):

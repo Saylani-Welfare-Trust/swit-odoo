@@ -53,7 +53,7 @@ class MedicalPrescription(models.Model):
         'medical.doctor', 'Referred By', readonly=True, copy=False, index='btree_not_null', ondelete='restrict',
         help="The doctor of the prescription before it was referred: their users still see it, read only.")
     category_product_ids = fields.Many2many(
-        'product.product', 'medical_prescription_category_product_rel', 'prescription_id', 'product_id', 'Category',
+        'product.product', 'medical_prescription_category_product_rel', 'prescription_id', 'product_id', 'Category Products',
         help="The product(s) selected and paid at the counter")
     # shown as text: the user's Allowed Categories may not include the paid product
     category_name = fields.Char('Category', compute='_compute_category_name', store=True, compute_sudo=True)

@@ -5,3 +5,4 @@ from . import test_receipt_dn
 from . import test_receipt_number
 from . import test_return_products
 from . import test_receipt_watermark
+from . import test_refund_programs

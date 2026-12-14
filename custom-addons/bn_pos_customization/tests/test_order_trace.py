@@ -147,9 +147,11 @@ class TestOrderTrace(TransactionCase):
         self.assertIn('deleted_order', json.loads(trace.payload))
 
     def test_tracking_never_breaks_a_sale(self):
-        with patch.object(type(self.Trace), '_track', side_effect=Exception('tracking down')):
+        with patch.object(type(self.Trace), '_track', side_effect=Exception('tracking down')), \
+                self.assertLogs('odoo.addons.bn_pos_customization.models.pos_order_trace', 'ERROR') as logs:
             result = self.env['pos.order'].create_from_ui([self._ui(6)])
         self.assertTrue(result)
+        self.assertIn('could not record _track', logs.output[0])
 
     def test_only_pos_users_report_and_only_managers_resend(self):
         user = self.env['res.users'].create({'name': 'TRC Clerk', 'login': 'trc_clerk',
@@ -163,3 +165,31 @@ class TestOrderTrace(TransactionCase):
             'groups_id': [(6, 0, [self.env.ref('point_of_sale.group_pos_user').id])]})
         with self.assertRaises(UserError):
             self._trace(7).with_user(cashier).action_resend()
+
+    def _resend_after_session_state(self, n, state):
+        self.Trace.log_client_events([{'stage': 'offline', 'order': self._ui(n, amount=700)}])
+        trace = self._trace(n)
+        self.session.sudo().write({'state': state})
+        trace.action_resend()
+        self.assertEqual(trace.state, 'saved')
+        return trace.order_id
+
+    def test_resend_into_its_own_session_in_closing_control(self):
+        order = self._resend_after_session_state(8, 'closing_control')
+        self.assertEqual(order.session_id, self.session, 'not a rescue session: the till can match')
+        self.assertIn(order, self.session.order_ids)
+        self.assertEqual(sum(self.session.order_ids.payment_ids.mapped('amount')), 700)
+        self.assertFalse(self.env['pos.session'].search([('rescue', '=', True), ('config_id', '=', self.config.id)]))
+        # the closing counts it: the session's closed orders and their payments
+        self.assertIn(order, self.session._get_closed_orders())
+        self.assertEqual(sum(self.session._get_closed_orders().payment_ids.mapped('amount')), 700)
+
+    def test_resend_of_a_closed_session_goes_to_a_rescue_session(self):
+        order = self._resend_after_session_state(9, 'closed')
+        self.assertNotEqual(order.session_id, self.session)
+        self.assertTrue(order.session_id.rescue)
+
+    def test_the_pos_itself_still_uses_a_rescue_session_in_closing_control(self):
+        self.session.sudo().write({'state': 'closing_control'})
+        result = self.env['pos.order'].create_from_ui([self._ui(10)])
+        self.assertTrue(self.env['pos.order'].browse(result[0]['id']).session_id.rescue)

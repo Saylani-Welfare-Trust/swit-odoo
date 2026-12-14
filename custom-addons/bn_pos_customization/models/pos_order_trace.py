@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from odoo import SUPERUSER_ID, _, api, fields, models
 from odoo.exceptions import UserError
+from odoo.modules import module as odoo_module
 
 _logger = logging.getLogger(__name__)
 
@@ -244,6 +245,12 @@ class PosOrderTrace(models.Model):
         """Run a tracking method in its own transaction: it is kept whatever
         happens to the order's, and tracking never breaks a sale."""
         try:
+            if odoo_module.current_test and not self.pool.in_test_mode():
+                # unit tests never commit: a second connection would not see the
+                # test's records (and could wait on them); track in the test's own
+                with self.env.cr.savepoint():
+                    getattr(self.sudo(), method)(*args, **kwargs)
+                return
             with self.pool.cursor() as cr:
                 env = api.Environment(cr, self.env.uid or SUPERUSER_ID, {})
                 getattr(env[self._name].sudo(), method)(*args, **kwargs)
@@ -307,7 +314,8 @@ class PosOrderTrace(models.Model):
                 raise UserError(_('%s has no order data to send.', trace.pos_reference or trace.uid))
             try:
                 with self.env.cr.savepoint():
-                    result = self.env['pos.order'].with_context(is_receipt_printed=True).create_from_ui([order])
+                    result = self.env['pos.order'].with_context(
+                        is_receipt_printed=True, bn_resend_to_own_session=True).create_from_ui([order])
             except Exception as error:
                 self._in_own_transaction('_track', [order], 'failed', error=str(error))
                 raise UserError(_('%(ref)s could not be saved: %(error)s', ref=trace.pos_reference, error=error))

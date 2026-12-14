@@ -1,7 +1,23 @@
 /** @odoo-module **/
 
 import { ProductScreen } from "@point_of_sale/app/screens/product_screen/product_screen";
+import { Orderline } from "@point_of_sale/app/store/models";
 import { patch } from "@web/core/utils/patch";
+
+// An HOD line keeps its welfare line when the page is refreshed: without it
+// the payment screen would take the line as deleted and cancel it.
+patch(Orderline.prototype, {
+    init_from_JSON(json) {
+        super.init_from_JSON(...arguments);
+        this.welfare_hod_line_id = json.welfare_hod_line_id || false;
+    },
+
+    export_as_JSON() {
+        const json = super.export_as_JSON(...arguments);
+        json.welfare_hod_line_id = this.welfare_hod_line_id || false;
+        return json;
+    },
+});
 
 // A welfare order can't be edited at the counter, but the cashier may delete
 // one of its HOD lines. The deleted lines are cancelled on the request once the
