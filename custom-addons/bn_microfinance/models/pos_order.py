@@ -146,6 +146,63 @@ class PosOrder(models.Model):
             'microfinance_remaining_amount': sum(loan.microfinance_line_ids.mapped('remaining_amount')),
         })
 
+    def _bn_reverse_programs(self, reason):
+        """Its cheque cancelled before deposit: the security deposit slip is
+        cancelled, and what was paid on the installments / recovery is taken
+        off them again (the PDC cheque goes back to Draft)."""
+        res = super()._bn_reverse_programs(reason)
+        for order in self.sudo():
+            if order._bn_mf_paid():
+                order._bn_mf_reverse(reason)
+        return res
+
+    def _bn_mf_reverse(self, reason):
+        self.ensure_one()
+        slips = self.env['microfinance.installment']
+        if self.pos_reference:
+            slips = slips.search([('pos_reference', '=', self.pos_reference), ('state', '=', 'paid'),
+                                  ('pos_session_id', '=', self.session_id.id)])
+        loans = slips.microfinance_id
+        for slip in slips:
+            if slip.payment_type == 'installment':
+                self._bn_mf_unsettle(slip.microfinance_id.microfinance_line_ids, slip.amount)
+        slips.write({'state': 'cancel'})
+        if not slips and self.source_document:
+            # a recovery: no slip, the recovery installments were paid
+            loans = self.env['microfinance'].search([('name', '=', self.source_document)], limit=1)
+            if loans:
+                self._bn_mf_unsettle(loans.microfinance_recovery_line_ids, self._bn_mf_paid())
+        cheque = self.pos_cheque_id
+        pdc_line = cheque and cheque._get_microfinance_pdc_line()
+        if pdc_line:
+            pdc_line.state_cheque = 'draft'
+        for loan in loans:
+            loan.message_post(body=_(
+                'POS order %(order)s (%(amount)s) was refunded: its cheque %(cheque)s was cancelled before '
+                'deposit (%(reason)s). What it paid on this loan was taken off again.',
+                order=self.name, amount=self._bn_mf_paid(), cheque=cheque.name or '-', reason=reason))
+
+    @api.model
+    def _bn_mf_unsettle(self, lines, amount):
+        """Take ``amount`` off the paid ``lines``, latest due first: the
+        reverse of _bn_mf_settle, so the lines end as if it was never paid."""
+        left = amount
+        today = fields.Date.today()
+        for line in lines.filtered(lambda l: l.paid_amount > 0).sorted(
+                lambda l: (l.due_date or today, l.id), reverse=True):
+            if left <= 0:
+                break
+            part = min(line.paid_amount, left)
+            left -= part
+            paid = line.paid_amount - part
+            vals = {'paid_amount': paid, 'state': 'partial' if paid > 0 else 'unpaid'}
+            if not paid and 'payment_date' in line._fields:
+                vals['payment_date'] = False
+            if 'paid_date' in line._fields:
+                vals['paid_date'] = False
+            line.write(vals)
+        return left
+
     @api.model
     def _bn_mf_settle(self, lines, amount):
         """``amount`` paid on the unpaid ``lines``, oldest due first: each

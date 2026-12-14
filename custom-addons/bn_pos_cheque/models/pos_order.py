@@ -175,6 +175,49 @@ class POSOrder(models.Model):
         self._check_cheque_refund()
         return super().refund()
 
+    def action_cancel_cheque(self):
+        """Order form: cancel its pending cheque (refunds the order)."""
+        self.ensure_one()
+        cheque = self.sudo().pos_cheque_id
+        if not cheque:
+            raise UserError(_('%s was not paid by cheque.') % self.name)
+        return cheque.with_env(self.env).action_open_cancel_wizard()
+
+    def _bn_cheque_cancel_refund(self, cheque, reason):
+        """Refund this order, paid by the pending ``cheque`` now cancelled,
+        in its own session (still open: the cheque is in the till). Each
+        payment is given back by its own method, so the session takes
+        nothing for the order and makes no deposit slip for the cheque.
+        No CFO approval: cancelling the cheque is the decision. The refund
+        carries the cheque (Cancelled) and the order it gives back."""
+        self.ensure_one()
+        order = self.sudo()
+        refund = order.copy(order._prepare_refund_values(order.session_id))
+        Lot = self.env['pos.pack.operation.lot'].sudo()
+        for line in order.lines:
+            lots = Lot
+            for pack_lot in line.pack_lot_ids:
+                lots |= pack_lot.copy()
+            line.copy(line._prepare_refund_data(refund, lots))._onchange_amount_line_all()
+        refund._onchange_amount_all()
+        refund.write({
+            'pos_cheque_id': cheque.id,
+            'pos_cheque_order_id': order.id,
+            'note': _('Cheque %(cheque)s cancelled before deposit: %(reason)s', cheque=cheque.name, reason=reason),
+        })
+        now = fields.Datetime.now()
+        for payment in order.payment_ids:
+            refund.add_payment({
+                'pos_order_id': refund.id,
+                'amount': -payment.amount,
+                'payment_method_id': payment.payment_method_id.id,
+                'payment_date': now,
+                'name': _('Cheque %s cancelled') % cheque.name,
+            })
+        refund.action_pos_order_paid()
+        order.state = 'refund'
+        return refund
+
     def _prepare_pos_cheque_vals(self, ui_order, vals):
         """Hook: program modules (bn_welfare, bn_medical_equipment ...) link
         the cheque to their record from ui_order['extra_data']."""

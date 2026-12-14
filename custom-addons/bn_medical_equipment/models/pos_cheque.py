@@ -88,6 +88,44 @@ class POSCheque(models.Model):
 class POSOrder(models.Model):
     _inherit = 'pos.order'
 
+    def _bn_reverse_programs(self, reason):
+        """Its cheque cancelled before deposit: the security deposit it paid
+        is cancelled (the request waits for a new deposit), or the request it
+        settled is back to Security Received."""
+        res = super()._bn_reverse_programs(reason)
+        Equipment = self.env['medical.equipment'].sudo()
+        for order in self.sudo():
+            cheque = order.pos_cheque_id
+            deposit = cheque.source_model == 'medical_equipment' and cheque._ensure_security_deposit_link()
+            # the deposit this cheque paid waits for it (pending); a deposit paid
+            # otherwise belongs to an earlier payment, not to this order
+            if deposit and deposit.state == 'pending':
+                equipment = deposit.medical_equipment_id
+                if equipment:
+                    equipment._bounce_security_deposit(deposit)
+                deposit.state = 'cancel'
+            else:
+                # Settle Order: the request it settled (its POS order, or the
+                # request number the POS sets as source document)
+                domain = [('pos_order_id', '=', order.id)]
+                if order.source_document:
+                    domain = ['|', ('name', '=', order.source_document)] + domain
+                equipment = Equipment.search(domain, limit=1)
+                if not equipment:
+                    continue
+                if equipment.state == 'payment_received':
+                    equipment.state = 'sd_received'
+                elif equipment.state == 'donate':
+                    raise UserError(_(
+                        'Cheque %(cheque)s cannot be cancelled: its order %(order)s settled the donation of '
+                        '%(request)s. Correct the request by hand first.', cheque=cheque.name, order=order.name,
+                        request=equipment.name))
+            if equipment:
+                equipment.message_post(body=_(
+                    'POS order %(order)s was refunded: its cheque %(cheque)s was cancelled before deposit '
+                    '(%(reason)s).', order=order.name, cheque=cheque.name, reason=reason))
+        return res
+
     def _prepare_pos_cheque_vals(self, ui_order, vals):
         vals = super()._prepare_pos_cheque_vals(ui_order, vals)
         extra_data = ui_order.get('extra_data') or {}

@@ -1,6 +1,7 @@
 import logging
 
 from odoo import _, api, models
+from odoo.exceptions import UserError
 from odoo.tools import SQL
 
 _logger = logging.getLogger(__name__)
@@ -76,6 +77,16 @@ class POSOrder(models.Model):
             _logger.exception("POS order %s: donation box not closed", pos_order.name)
             pos_order._box_not_closed(box_data, str(error), collection)
         return order_id
+
+    def _bn_reverse_programs(self, reason):
+        """A donation box collection is the cash counted from the box: an
+        order that closed one is not undone by cancelling a cheque."""
+        collections = self.env['rider.collection'].sudo().search([('pos_order_id', 'in', self.ids)])
+        if collections:
+            raise UserError(_(
+                'This payment cannot be cancelled: its order closed the donation box collection %s. '
+                'Correct the collection by hand.', ', '.join(collections.mapped('display_name'))))
+        return super()._bn_reverse_programs(reason)
 
     def _box_not_closed(self, box_data, reason, collection=None):
         """The order paid a box that could not be closed: the order is kept and

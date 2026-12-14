@@ -18,6 +18,15 @@ class DonationHomeService(models.Model):
     # the POS and created when the connection is back (create_dhs_record).
     # ------------------------------------------------------------------
 
+    def _bn_undo_pos_payment(self, order, reason):
+        """The POS order that paid these Home Services was refunded (its
+        cheque cancelled before deposit): back to Gate In."""
+        for service in self:
+            service.state = 'gate_in'
+            service.message_post(body=_(
+                'POS order %(order)s that paid this Home Service was refunded (%(reason)s): back to Gate In, '
+                'to be paid again.', order=order.name, reason=reason))
+
     @api.model
     def _bn_pos_check_access(self):
         if not self.env.su and not self.env.user.has_group(POS_GROUP):

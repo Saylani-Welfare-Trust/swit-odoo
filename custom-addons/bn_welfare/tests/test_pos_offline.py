@@ -193,3 +193,36 @@ class TestWelfarePosOffline(TransactionCase):
         self.assertFalse(copy.old_system_id)
         found = self.env['welfare'].with_user(self.cashier).bn_pos_wf_request(welfare.name)['requests']
         self.assertEqual([r['id'] for r in found], [welfare.id])
+
+    # -- cheque cancelled before deposit ------------------------------------
+
+    def test_cancelled_cheque_lines_to_be_paid_again(self):
+        welfare, line = self._request('approve')
+        order, _ui = self._send(-line.total_amount, self._pay(welfare, line))
+        self.assertEqual(line.state, 'disbursed')
+        cheque = self.env['pos.cheque'].create({
+            'name': 'WFP-CHQ-1', 'source_model': 'welfare', 'source_record_id': welfare.id,
+            'welfare_line_ids': [(6, 0, line.ids)]})
+        order.pos_cheque_id = cheque
+        order._bn_reverse_programs('Cheque torn')
+        self.assertEqual(line.state, 'draft')
+        self.assertNotEqual(welfare.state, 'disbursed')
+        self.assertTrue(any('Cheque torn' in note for note in self._notes(welfare)))
+
+    def test_cancelled_cheque_keeps_a_made_delivery(self):
+        """A line whose delivery was made goes back to Delivery Created (the
+        scheduled action would else make a second delivery)."""
+        welfare, line = self._request('approve', line_state='delivered')
+        picking_type = self.env.ref('stock.picking_type_out')
+        self.env['stock.picking'].create({
+            'picking_type_id': picking_type.id, 'welfare_line_id': line.id,
+            'location_id': picking_type.default_location_src_id.id,
+            'location_dest_id': self.env.ref('stock.stock_location_customers').id})
+        order, _ui = self._send(-line.total_amount, self._pay(welfare, line))
+        self.assertEqual(line.state, 'disbursed')
+        cheque = self.env['pos.cheque'].create({
+            'name': 'WFP-CHQ-2', 'source_model': 'welfare', 'source_record_id': welfare.id,
+            'welfare_line_ids': [(6, 0, line.ids)]})
+        order.pos_cheque_id = cheque
+        order._bn_reverse_programs('Cheque torn')
+        self.assertEqual(line.state, 'delivered')

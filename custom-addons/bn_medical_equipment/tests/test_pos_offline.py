@@ -1,5 +1,5 @@
 from odoo import fields
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, tagged
 from odoo.tools import mute_logger
 
@@ -320,3 +320,44 @@ class TestMedicalEquipmentPosOffline(TransactionCase):
         # run again: noted once
         Order._bn_program_audit()
         self.assertEqual(wrong_order.bn_program_issue.count(wrong.name), 1)
+
+    # -- cheque cancelled before deposit ------------------------------------
+
+    def test_cancelled_cheque_cancels_the_pending_deposit(self):
+        """The deposit waiting for its cheque is cancelled; a new one can be taken."""
+        request = self._request('cfo_approval')
+        order, _ui = self._send(request.total_amount, self._sd(request))
+        deposit = request.sd_slip_id
+        # as the cheque left it: pending, the request still waiting
+        deposit.state = 'pending'
+        request.state = 'cfo_approval'
+        cheque = self.env['pos.cheque'].create({
+            'name': 'MEP-CHQ-1', 'source_model': 'medical_equipment', 'source_record_id': request.id,
+            'medical_security_deposit_id': deposit.id})
+        order.pos_cheque_id = cheque
+        order._bn_reverse_programs('Donor stopped the cheque')
+        self.assertEqual(deposit.state, 'cancel')
+        self.assertEqual(request.state, 'cfo_approval')
+        self.assertTrue(any('Donor stopped the cheque' in note for note in self._notes(request)))
+        # paid again by cash: the deposit is received
+        self._send(request.total_amount, self._sd(request))
+        self.assertEqual((deposit.state, request.state), ('paid', 'sd_received'))
+
+    def test_cancelled_cheque_takes_the_settlement_back(self):
+        request = self._request('sd_received')
+        order, _ui = self._send(request.total_amount, self._settle(request), source=request.name)
+        self.assertEqual(request.state, 'payment_received')
+        order._bn_reverse_programs('Wrong cheque')
+        self.assertEqual(request.state, 'sd_received')
+        # found by its order as well (no source document)
+        other = self._request('sd_received')
+        order, _ui = self._send(other.total_amount, self._settle(other))
+        order._bn_reverse_programs('Wrong cheque')
+        self.assertEqual(other.state, 'sd_received')
+
+    def test_cancelled_cheque_of_a_donation_refused(self):
+        request = self._request('donate')
+        request.remaining_amount = 300
+        order, _ui = self._send(-300, self._settle(request), source=request.name)
+        with self.assertRaisesRegex(UserError, 'by hand'):
+            order._bn_reverse_programs('Wrong cheque')

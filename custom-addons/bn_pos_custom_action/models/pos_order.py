@@ -182,6 +182,13 @@ class POSOrder(models.Model):
                 order=self.pos_reference or self.name, amount=self._dn_amount(self.amount_total), reason=reason))
         return False
 
+    def _bn_reverse_programs(self, reason):
+        """The order's payment was taken back before it reached the bank (a
+        pending cheque cancelled, bn_pos_cheque): each program module undoes
+        what it recorded for the order, or raises UserError when it cannot
+        be undone (nothing is then changed)."""
+        return True
+
     def _bn_program_note(self, record, reason):
         """Keep on the order the program request it did not settle, and why."""
         self.ensure_one()

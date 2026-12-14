@@ -8,6 +8,8 @@ _logger = logging.getLogger(__name__)
 
 TREASURY_GROUP = 'bn_pos_cheque.pos_cheque_menu_group'
 POS_GROUP = 'bn_pos_cheque.pos_cheque_pos_action_group'
+# who may cancel a cheque still in the till (not deposited yet)
+CANCEL_GROUPS = (TREASURY_GROUP, 'point_of_sale.group_pos_manager')
 
 # A cheque can bounce this many times; after that it can only be settled
 # (given back to the donor) at the POS.
@@ -312,9 +314,68 @@ class POSCheque(models.Model):
             rec.state = 'draft'
         return True
 
+    # ---------- CANCEL A PENDING CHEQUE (before it is deposited) ----------
+    # While the session that took the cheque is still open, the cheque is in
+    # the till: cancelling it refunds its order in that same session, so the
+    # session takes nothing for it and no deposit slip is made for it. Once
+    # the session is closed the cheque went to the bank: it clears or
+    # bounces, and a bounced cheque is given back with "Settle Order".
+    def _check_can_cancel_pending(self):
+        if not self.env.su and not any(self.env.user.has_group(group) for group in CANCEL_GROUPS):
+            raise AccessError(_('Only Treasury users or Point of Sale Administrators can cancel a cheque.'))
+        self._check_cheque_state(('draft',), _('Cancel'))
+        for rec in self:
+            order = rec._get_pos_order()
+            if not order:
+                raise UserError(_('Cheque %s has no POS order: there is nothing to refund.') % rec.name)
+            if order.session_id.state == 'closed':
+                raise UserError(_(
+                    'Cheque %(cheque)s cannot be cancelled: its session %(session)s is closed, so the cheque '
+                    'was deposited with it. Mark it Bounced if the bank refuses it, then give it back with '
+                    '"Settle Order" at the POS.', cheque=rec.name, session=order.session_id.name))
+            if order.state not in ('paid', 'done', 'invoiced'):
+                raise UserError(_('Cheque %(cheque)s cannot be cancelled: its order %(order)s is "%(state)s".',
+                                  cheque=rec.name, order=order.name,
+                                  state=dict(order._fields['state']._description_selection(self.env)).get(order.state)))
+            rec._check_not_refunded()
+
+    def action_cancel_pending(self, reason):
+        """Cancel pending cheques: each order is refunded in its own session,
+        what its programs recorded is undone, and the cheque is Cancelled.
+        Returns the refund orders."""
+        reason = (reason or '').strip()
+        if not reason:
+            raise UserError(_('Give the reason the cheque is cancelled.'))
+        self._check_can_cancel_pending()
+        refunds = self.env['pos.order']
+        for rec in self:
+            order = rec._get_pos_order()
+            refund = order._bn_cheque_cancel_refund(rec, reason)
+            rec.sudo().write({'state': 'cancel'})
+            order.sudo()._bn_reverse_programs(reason)
+            rec.sudo().message_post(author_id=self.env.user.partner_id.id, body=_(
+                'Cheque cancelled before deposit by %(user)s: %(reason)s. Order %(order)s was refunded by '
+                '%(refund)s in session %(session)s; the session takes nothing for this cheque.',
+                user=self.env.user.name, reason=reason, order=order.name, refund=refund.name,
+                session=order.session_id.name))
+            refunds |= refund
+        return refunds
+
+    def action_open_cancel_wizard(self):
+        self.ensure_one()
+        self._check_can_cancel_pending()
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Cancel Cheque %s') % self.name,
+            'res_model': 'pos.cheque.cancel.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'default_cheque_id': self.id},
+        }
+
     def action_cancel(self):
         """Settled at the POS: the cheque is given back to the donor. Only a
-        bounced cheque: a pending one has not been refused by the bank."""
+        bounced cheque: a pending one is cancelled with action_cancel_pending."""
         self._check_can_settle()
         self.write({'state': 'cancel'})
         return True

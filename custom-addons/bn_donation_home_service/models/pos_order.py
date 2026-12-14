@@ -22,6 +22,18 @@ class PosOrder(models.Model):
             _('Donation Home Service'), 'donation.home.service',
             lambda record: charge | record.donation_home_service_line_ids.product_id)]
 
+    def _bn_reverse_programs(self, reason):
+        """Its cheque cancelled before deposit: the Home Service it paid is
+        back to Gate In, to be paid again."""
+        res = super()._bn_reverse_programs(reason)
+        Service = self.env['donation.home.service'].sudo()
+        for order in self.sudo():
+            domain = [('pos_order_id', '=', order.id)]
+            if order.source_document:
+                domain = ['|', ('name', '=', order.source_document)] + domain
+            Service.search(domain + [('state', '=', 'paid')])._bn_undo_pos_payment(order, reason)
+        return res
+
     def _pos_documents(self, extra_data):
         res = super()._pos_documents(extra_data)
         dhs_id = (extra_data.get('dhs') or {}).get('dhs_id')

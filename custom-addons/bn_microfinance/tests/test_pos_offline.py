@@ -268,6 +268,54 @@ class TestMicrofinancePosOffline(test_microfinance.TestMicrofinance):
                                                         'security_desposit': True})
         self.assertEqual(order.state, 'paid')
 
+    # -- cheque cancelled before deposit -----------------------------------
+
+    def _cancel_cheque(self, order, number):
+        """The order was paid by a cheque still in the till: Treasury cancels it."""
+        cheque = self.env['pos.cheque'].create({'name': number, 'pos_order_id': order.id})
+        order.pos_cheque_id = cheque
+        refund = cheque.action_cancel_pending('Cheque returned by the donee')
+        self.assertEqual((cheque.state, refund.amount_total), ('cancel', -order.amount_total))
+        return cheque
+
+    def test_cancelled_cheque_takes_the_installments_back(self):
+        loan = self._done()
+        lines = loan.microfinance_line_ids.sorted(lambda l: (l.due_date, l.id))
+        before = sum(loan.microfinance_line_ids.mapped('remaining_amount'))
+        # paid in cash first, then by cheque: the cheque's part is taken off, the cash part stays
+        cash_order, _ui = self._send(self.inst_product, lines[0].amount, {
+            'microfinance_id': loan.id, 'record_number': loan.name, 'microfinance_line_ids': [{'id': lines[0].id}]})
+        cheque_order, _ui = self._send(self.inst_product, lines[1].amount + 500, {
+            'microfinance_id': loan.id, 'record_number': loan.name, 'microfinance_line_ids': [{'id': lines[1].id}]})
+        self.assertEqual((lines[1].state, lines[2].paid_amount), ('paid', 500))
+        self._cancel_cheque(cheque_order, 'MFC-1')
+        self.assertEqual(lines[0].state, 'paid', 'the cash payment stays')
+        self.assertEqual((lines[1].state, lines[1].paid_amount, lines[2].state, lines[2].paid_amount),
+                         ('unpaid', 0, 'unpaid', 0))
+        self.assertEqual(sum(loan.microfinance_line_ids.mapped('remaining_amount')), before - lines[0].amount)
+        slips = self._slips(loan, 'installment')
+        self.assertEqual(sorted(slips.mapped('state')), ['cancel', 'paid'])
+        self.assertIn('MFC-1', loan.message_ids[0].body)
+        self.assertTrue(cash_order.state in ('paid', 'done'))
+
+    def test_cancelled_cheque_cancels_the_security_deposit(self):
+        loan = self._approved()
+        order, _ui = self._send(self.sd_product, loan.security_deposit, {
+            'microfinance_id': loan.id, 'record_number': loan.name, 'security_desposit': True,
+            'amount': loan.security_deposit})
+        self.assertEqual(loan.sd_slip_id.state, 'paid')
+        self._cancel_cheque(order, 'MFC-2')
+        self.assertEqual(loan.sd_slip_id.state, 'cancel', 'the loan waits for a new deposit')
+
+    def test_cancelled_cheque_takes_the_recovery_back(self):
+        loan, lines = self._recovery()
+        due = lines[0].amount
+        order, _ui = self._send(self.inst_product, due, self._recovery_data(loan, lines[:1]))
+        order.source_document = loan.name
+        self.assertEqual(lines[0].state, 'paid')
+        self._cancel_cheque(order, 'MFC-3')
+        self.assertEqual((lines[0].state, lines[0].paid_amount), ('unpaid', 0))
+
 
 # the loan set-up of TestMicrofinance, not its tests (they run there)
 for _name in dir(test_microfinance.TestMicrofinance):

@@ -217,3 +217,16 @@ class TestDonationHomeServicePosOffline(TransactionCase):
         self.assertEqual(result['status'], 'error', 'kept on the POS with the reason')
         self.assertIn('Bad DHS Donor', result['body'])
         self.assertFalse(self.env['donation.home.service'].search([('pos_offline_ref', '=', 'DHS-1-261208-101013-MNOP')]))
+
+    # -- cheque cancelled before deposit ------------------------------------
+
+    def test_cancelled_cheque_back_to_gate_in(self):
+        record = self._record('gate_in')
+        order = self._send(self._settle(record))
+        self.assertEqual(record.state, 'paid')
+        order._bn_reverse_programs('Donor stopped the cheque')
+        self.assertEqual(record.state, 'gate_in')
+        self.assertIn('Donor stopped the cheque', self._notes(record))
+        # settled again
+        self._send(self._settle(record))
+        self.assertEqual(record.state, 'paid')

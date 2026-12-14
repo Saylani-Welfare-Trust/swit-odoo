@@ -5,3 +5,5 @@ access_pos_cheque_admin,pos.cheque admin,bn_pos_cheque.model_pos_cheque,base.gro
 access_pos_cheque_audit,pos.cheque audit,bn_pos_cheque.model_pos_cheque,pos_cheque_audit_group,1,0,0,0
 access_pos_cheque_tier_admin,pos.cheque tier admin,bn_pos_cheque.model_pos_cheque,pos_cheque_admin_group,1,1,1,1
 access_pos_cheque_manager_delete,pos.cheque manager delete (with remarks),model_pos_cheque,bn_pos_cheque.pos_cheque_manager_group,0,0,0,1
+access_pos_cheque_cancel_wizard_treasury,pos.cheque.cancel.wizard treasury,model_pos_cheque_cancel_wizard,bn_pos_cheque.pos_cheque_menu_group,1,1,1,0
+access_pos_cheque_cancel_wizard_pos_manager,pos.cheque.cancel.wizard pos manager,model_pos_cheque_cancel_wizard,point_of_sale.group_pos_manager,1,1,1,0

@@ -20,7 +20,9 @@ state_selection = [
     ('draft', 'Draft'),
     ('pending', 'Pending'),
     ('paid', 'Paid'),
-    ('bounced', 'Bounced')
+    ('bounced', 'Bounced'),
+    # paid by a cheque cancelled before it was deposited (pos.cheque)
+    ('cancel', 'Cancelled'),
 ]
 
 

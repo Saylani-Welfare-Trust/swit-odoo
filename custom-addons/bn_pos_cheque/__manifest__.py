@@ -1,6 +1,6 @@
 {
     'name': 'POS Cheque',
-    'version': '17.0.1.5.9',
+    'version': '17.0.1.6.0',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -19,6 +19,7 @@
         'reports/donation_note.xml',
         
         'views/pos_cheque.xml',
+        'wizards/pos_cheque_cancel_views.xml',
         'views/pos_order.xml',
         'views/res_config_settings.xml',
 
