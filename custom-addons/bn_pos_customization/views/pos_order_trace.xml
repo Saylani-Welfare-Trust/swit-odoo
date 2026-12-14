@@ -35,7 +35,7 @@
                     <button name="action_resend" type="object" string="Send Again" class="btn-primary"
                             invisible="state in ('saved', 'deleted') or not has_payload"
                             groups="point_of_sale.group_pos_manager"
-                            confirm="Save this order in the database from the data the POS sent?"/>
+                            confirm="Save this order in the database from the data the POS sent? It goes into its own session if that session is open or in Closing Control; a Closed session sends it to a rescue session."/>
                     <field name="state" widget="statusbar" statusbar_visible="on_device,received,saved"/>
                     <field name="has_payload" invisible="1"/>
                 </header>

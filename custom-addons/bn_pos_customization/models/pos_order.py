@@ -52,6 +52,17 @@ class PosOrder(models.Model):
                 res['bn_offline_partner'] = created[res['pos_reference']]
         return result
 
+    def _get_valid_session(self, order):
+        """Send Again (Order Tracking) of an order whose session is in Closing
+        Control: the order goes into its own session, so that session's cash
+        and payments include it and it can close. Only a Closed session sends
+        it to a rescue session, as in standard Odoo."""
+        if self.env.context.get('bn_resend_to_own_session'):
+            session = self.env['pos.session'].browse(order['pos_session_id'])
+            if session.state == 'closing_control':
+                return session
+        return super()._get_valid_session(order)
+
     def unlink(self):
         """A deleted order keeps its trace: who deleted it, when, and a copy."""
         self.env['bn.pos.order.trace'].sudo()._mark_deleted(self)

@@ -483,6 +483,25 @@ class TestEveryCloseRemovesTheKey(BoxFlowCase):
         self.assertTrue(complaint.return_picking_id)
         self._assert_key_out(registration, key)
 
+    def test_return_complaint_closes_the_key_when_resolved(self):
+        registration = self._install('L1')
+        key = self._in_bunch(registration)
+        complaint = self._complaint(registration)
+        complaint.action_process()
+        complaint.action_resolve()
+        # the box is still in service until Box Return, but its key is gone
+        self.assertNotEqual(registration.status, 'close')
+        self.assertEqual(key.state, 'closed')
+        self.assertFalse(key.key_bunch_id)
+        self.env['bulk.key.issuance'].create({
+            'rider_id': self.rider.id, 'date': fields.Date.today(),
+            'key_bunch_ids': [(6, 0, self.bunch.ids)]}).action_issue()
+        self.assertFalse(self.env['key.issuance'].search([('key_id', '=', key.id)]),
+                         'no rider is sent to a box being taken away')
+        complaint.action_return()
+        self.assertTrue(complaint.return_picking_id)
+        self._assert_key_out(registration, key)
+
     def test_missing_not_recovered(self):
         registration = self._install('L1')
         key = self._in_bunch(registration)

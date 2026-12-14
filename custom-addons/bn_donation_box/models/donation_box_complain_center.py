@@ -219,6 +219,9 @@ class DonationBoxComplain(models.Model):
         elif box_status == 'broken':
             self._do_scrap()
         elif box_status == 'return':
+            # the box is being taken away: its key leaves the bunch now, so no
+            # bulk issuance sends a rider to it before Box Return
+            registration._key_close()
             self._workflow_write({'status': 'resolved'})
         else:
             raise UserError(_('A complaint with the box status "%s" cannot be resolved.')

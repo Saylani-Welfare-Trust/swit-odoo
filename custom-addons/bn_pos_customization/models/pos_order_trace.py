@@ -307,7 +307,8 @@ class PosOrderTrace(models.Model):
                 raise UserError(_('%s has no order data to send.', trace.pos_reference or trace.uid))
             try:
                 with self.env.cr.savepoint():
-                    result = self.env['pos.order'].with_context(is_receipt_printed=True).create_from_ui([order])
+                    result = self.env['pos.order'].with_context(
+                        is_receipt_printed=True, bn_resend_to_own_session=True).create_from_ui([order])
             except Exception as error:
                 self._in_own_transaction('_track', [order], 'failed', error=str(error))
                 raise UserError(_('%(ref)s could not be saved: %(error)s', ref=trace.pos_reference, error=error))
