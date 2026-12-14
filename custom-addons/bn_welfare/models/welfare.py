@@ -376,7 +376,7 @@ class Welfare(models.Model):
                 domain.append(('category_ids', 'in', [record.employee_category_id.id]))
 
             if record.donee_id and record.donee_id.area:
-                domain.append(('area', '=', record.donee_id.area.id))
+                domain.append(('area', 'in', [record.donee_id.area.id]))
 
             record.employee_domain = json.dumps(domain)
 
