@@ -1,5 +1,6 @@
 from odoo import models, fields, api, _
 from odoo.exceptions import AccessError, ValidationError, UserError
+from odoo.tools.sql import column_exists, create_column
 
 from markupsafe import Markup
 import logging
@@ -128,6 +129,39 @@ class DonationInKind(models.Model):
     is_sync = fields.Boolean('Is Sync', default=False)
 
     remarks = fields.Text('Remarks')
+
+    # like a POS order's Customer Note: the Remarks typed on the lines at the
+    # POS form, together; it can be changed afterwards (from the list too)
+    customer_note = fields.Char(
+        string='Customer Note',
+        compute='_compute_customer_note',
+        store=True,
+        readonly=False,
+    )
+
+    @api.depends('donation_in_kind_line_ids.remarks')
+    def _compute_customer_note(self):
+        for record in self:
+            notes = (line.remarks.strip() for line in record.donation_in_kind_line_ids if line.remarks)
+            record.customer_note = ', '.join(note for note in notes if note) or False
+
+    def _auto_init(self):
+        # Fill the new column from the line Remarks in SQL, so the upgrade
+        # doesn't recompute it for every existing record through the ORM
+        if not column_exists(self.env.cr, 'donation_in_kind', 'customer_note'):
+            create_column(self.env.cr, 'donation_in_kind', 'customer_note', 'varchar')
+            self.env.cr.execute("""
+                UPDATE donation_in_kind d
+                   SET customer_note = l.note
+                  FROM (
+                        SELECT donation_in_kind_id, string_agg(btrim(remarks), ', ' ORDER BY id) AS note
+                          FROM donation_in_kind_line
+                         WHERE btrim(remarks) != ''
+                      GROUP BY donation_in_kind_id
+                       ) l
+                 WHERE d.id = l.donation_in_kind_id
+            """)
+        return super()._auto_init()
 
     # ---------- DONATION NOTIFICATION ----------
     def _build_din_receipt_message(self):

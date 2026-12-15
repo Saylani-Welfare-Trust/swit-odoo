@@ -51,7 +51,18 @@ class TestPosForm(TransactionCase):
         self.assertEqual((din.product_id, din.quantity), (self.rice, 7), 'the header follows the lines')
         self.assertIn('DIN Form Oil x 2', din.products_summary)
         self.assertEqual(din.remarks, '5 bags')
+        self.assertEqual(din.customer_note, '5 bags')
         self.assertEqual(din.pos_session_id, self.session) if 'pos_session_id' in din._fields else None
+
+    def test_customer_note_from_line_remarks(self):
+        result = self._save([{'product_id': self.rice.id, 'quantity': 5, 'remarks': ' 5 bags '},
+                             {'product_id': self.oil.id, 'quantity': 2, 'remarks': 'sealed'}])
+        din = self.env['donation.in.kind'].browse(result['id'])
+        self.assertEqual(din.customer_note, '5 bags, sealed', 'the line Remarks, together, like a POS order')
+        din.customer_note = 'Call before pickup'
+        self.assertEqual(din.customer_note, 'Call before pickup', 'it can be changed afterwards')
+        self.assertFalse(self.env['donation.in.kind'].browse(
+            self._save([{'product_id': self.rice.id, 'quantity': 1}])['id']).customer_note)
 
     def test_refused_forms(self):
         self.assertEqual(self._save([{'product_id': self.rice.id, 'quantity': 1}], donor=False)['status'], 'error')
