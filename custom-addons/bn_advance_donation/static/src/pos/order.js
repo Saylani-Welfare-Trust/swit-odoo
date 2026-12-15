@@ -2,7 +2,7 @@
 
 import { Order } from "@point_of_sale/app/store/models";
 import { patch } from "@web/core/utils/patch";
-import { orderContract } from "./open_contract";
+import { orderContract, orderDeposit } from "./open_contract";
 
 patch(Order.prototype, {
     export_for_printing() {
@@ -13,6 +13,9 @@ patch(Order.prototype, {
             .reduce((sum, line) => sum + line.get_amount(), 0);
         // the receipt says which open contract paid the order, and how much
         result.advance_donation_oc = contract && amount ? { name: contract.name, amount } : false;
+        // the receipt says which open contract the donor's money goes to
+        const deposit = orderDeposit(this);
+        result.advance_donation_oc_deposit = deposit ? { name: deposit.name } : false;
         return result;
     },
 });

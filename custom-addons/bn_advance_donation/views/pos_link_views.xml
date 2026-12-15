@@ -42,6 +42,7 @@
         <field name="arch" type="xml">
             <field name="partner_id" position="after">
                 <field name="advance_donation_id" invisible="not advance_donation_id" options="{'no_create': True}"/>
+                <field name="advance_donation_deposit_id" invisible="not advance_donation_deposit_id" options="{'no_create': True}"/>
             </field>
         </field>
     </record>
