@@ -18,15 +18,22 @@ class TestOpenContractPos(TransactionCase):
             'name': 'Advance Donation Liability OC', 'code': 'ADL0C1', 'account_type': 'liability_current'})
         cash_journal = env['account.journal'].create({'name': 'OCP Cash', 'code': 'OCPC', 'type': 'cash'})
         cls.cash = env['pos.payment.method'].create({'name': 'OCP Cash', 'journal_id': cash_journal.id})
+        cls.cheque_method = env['pos.payment.method'].create({
+            'name': 'OCP Cheque', 'journal_id': env['account.journal'].create(
+                {'name': 'OCP Cheque Bank', 'code': 'OCPQ', 'type': 'bank'}).id})
         cls.ad_method = env['pos.payment.method'].create({
             'name': 'Advance Donation', 'is_advance_donation': True, 'receivable_account_id': cls.ad_account.id})
         cls.config = env['pos.config'].create({
-            'name': 'OCP Counter', 'payment_method_ids': [(6, 0, (cls.cash | cls.ad_method).ids)]})
+            'name': 'OCP Counter', 'payment_method_ids': [(6, 0, (cls.cash | cls.cheque_method | cls.ad_method).ids)]})
         cls.session = env['pos.session'].create({'config_id': cls.config.id, 'user_id': env.uid})
         cls.rice = env['product.product'].create({
             'name': 'OCP Rice', 'detailed_type': 'consu', 'available_in_pos': True, 'taxes_id': [(5,)]})
         cls.oil = env['product.product'].create({
             'name': 'OCP Oil', 'detailed_type': 'consu', 'available_in_pos': True, 'taxes_id': [(5,)]})
+        cls.donor_ac = env['product.product'].create({
+            'name': 'OCP Donor A/c', 'detailed_type': 'service', 'available_in_pos': True, 'taxes_id': [(5,)],
+            'property_account_income_id': cls.ad_account.id})
+        cls.donor_ac.product_tmpl_id.is_advance_donation = True
         cls.donor = env['res.partner'].create({'name': 'OCP Donor'})
         cls.other = env['res.partner'].create({'name': 'OCP Other'})
         cls.category = env['advance.donation.category'].create({'name': 'OCP Cat'})
@@ -56,7 +63,7 @@ class TestOpenContractPos(TransactionCase):
             contract.allocate_payment(funded, receipt.ids)
         return contract
 
-    def _send(self, lines, payments, contract=None, partner=None):
+    def _send(self, lines, payments, contract=None, partner=None, deposit=None):
         type(self).n += 1
         uid = '90021-001-%04d' % self.n
         date = fields.Datetime.to_string(fields.Datetime.now())
@@ -65,6 +72,8 @@ class TestOpenContractPos(TransactionCase):
                             'price_subtotal': qty * price, 'price_subtotal_incl': qty * price,
                             'discount': 0, 'tax_ids': [[6, 0, []]]}] for product, qty, price in lines]
         extra = {'advance_donation_oc': {'id': contract.id, 'name': contract.name}} if contract else False
+        if deposit:
+            extra = {'advance_donation_oc_deposit': {'id': deposit.id, 'name': deposit.name}}
         ui = {'id': uid, 'to_invoice': False, 'data': {
             'name': 'Order %s' % uid, 'uid': uid, 'sequence_number': 1,
             'amount_paid': total, 'amount_total': total, 'amount_tax': 0, 'amount_return': 0,
@@ -148,7 +157,7 @@ class TestOpenContractPos(TransactionCase):
         """The POS keeps every usable open contract with its donor, to work offline."""
         mine = self._contract(funded=500, credit_limit_active=True, credit_limit=200)
         others = self._contract(funded=300, donor_id=self.other.id)
-        self._contract(funded=0)  # nothing to use: not kept
+        empty = self._contract(funded=0)  # nothing to use yet: kept, a deposit can be taken offline
         closed = self._contract(funded=300)
         closed.sudo().is_closed = True
         Contract = self.env['advance.donation'].with_user(self.cashier)
@@ -156,8 +165,9 @@ class TestOpenContractPos(TransactionCase):
         kept = {c['id']: c for c in data['contracts']}
         self.assertIn(mine.id, kept)
         self.assertIn(others.id, kept)
+        self.assertIn(empty.id, kept)
+        self.assertEqual(kept[empty.id]['available'], 0)
         self.assertNotIn(closed.id, kept)
-        self.assertFalse([c for c in data['contracts'] if c['donor_id'] == self.donor.id and c['available'] <= 0])
         # what the POS needs to check an amount offline, as the server does
         self.assertEqual(
             (kept[mine.id]['balance'], kept[mine.id]['available'], kept[mine.id]['credit_active'],
@@ -202,6 +212,100 @@ class TestOpenContractPos(TransactionCase):
         order = self._send([(self.rice, 1, 100)], [(self.cash, 100)])
         self.assertFalse(order.advance_donation_id)
         self.assertFalse(order.bn_program_issue)
+
+    # ------------------------------------------------------------------
+    # Deposit at the POS: the donor gives the money for an open contract
+    # ------------------------------------------------------------------
+    def _receipts(self, order):
+        return self.env['advance.donation.receipt'].search([('pos_order_id', '=', order.id)])
+
+    def test_deposit_contracts_listed_even_empty(self):
+        empty = self._contract(funded=0)
+        Contract = self.env['advance.donation'].with_user(self.cashier)
+        self.assertNotIn(empty.id, [c['id'] for c in Contract.get_pos_open_contracts(self.donor.id)],
+                         'nothing to pay with')
+        self.assertIn(empty.id, [c['id'] for c in Contract.get_pos_open_contracts(self.donor.id, deposit=True)],
+                      'but it takes a deposit')
+
+    def test_cash_deposit_funds_the_contract(self):
+        contract = self._contract(funded=0)
+        order = self._send([(self.donor_ac, 1, 500)], [(self.cash, 500)], deposit=contract)
+        self.assertEqual(order.advance_donation_deposit_id, contract)
+        self.assertFalse(order.bn_program_issue)
+        receipt = self._receipts(order)
+        self.assertEqual((receipt.amount, receipt.state), (500, 'paid'))
+        self.assertIn(receipt, contract.donation_slip_ids)
+        self.assertEqual((contract.oc_funded_amount, contract.oc_balance), (500, 500))
+        self.assertEqual(contract.total_product_amount, 2000, 'within the contract amount')
+        # the money is used at the next order
+        used = self._send([(self.rice, 1, 200)], [(self.ad_method, 200)], contract)
+        self.assertFalse(used.bn_program_issue)
+        self.assertEqual(contract.oc_balance, 300)
+        # sent again (offline retry): added once
+        order._bn_oc_deposit_apply()
+        self.assertEqual(contract.oc_funded_amount, 500)
+
+    def test_deposit_beyond_contract_amount_raises_it(self):
+        contract = self._contract(funded=1500)
+        self._send([(self.donor_ac, 1, 1000)], [(self.cash, 1000)], deposit=contract)
+        self.assertEqual(contract.total_product_amount, 2500)
+        self.assertEqual(contract.oc_balance, 2500)
+        self.assertTrue(contract.message_ids.filtered(lambda m: 'raised' in (m.body or '')))
+
+    def test_deposit_pays_the_credit_first(self):
+        contract = self._contract(funded=0, credit_limit_active=True, credit_limit=500)
+        self._send([(self.rice, 1, 300)], [(self.ad_method, 300)], contract)
+        self.assertEqual(contract.oc_credit_used, 300)
+        self._send([(self.donor_ac, 1, 1000)], [(self.cash, 1000)], deposit=contract)
+        self.assertEqual((contract.oc_credit_used, contract.oc_balance), (0, 700))
+
+    def test_deposit_problems_are_noted_money_kept(self):
+        contract = self._contract(funded=0)
+        # for another donor's contract: the receipt stays free for Add Payment by hand
+        order = self._send([(self.donor_ac, 1, 400)], [(self.cash, 400)], partner=self.other, deposit=contract)
+        self.assertEqual(order.state, 'paid')
+        self.assertFalse(order.advance_donation_deposit_id)
+        self.assertIn('belongs to', order.bn_program_issue)
+        self.assertEqual(self._receipts(order).state, 'paid')
+        self.assertFalse(contract.donation_slip_ids)
+        # no Advance Donation product: nothing to deposit
+        order = self._send([(self.rice, 1, 100)], [(self.cash, 100)], deposit=contract)
+        self.assertIn('no Advance Donation product', order.bn_program_issue)
+        # the contract was closed meanwhile: noted, receipt kept free
+        contract.sudo().is_closed = True
+        order = self._send([(self.donor_ac, 1, 300)], [(self.cash, 300)], deposit=contract)
+        self.assertIn('Deposit not added', order.bn_program_issue)
+        self.assertFalse(contract.donation_slip_ids)
+
+    def test_cheque_deposit_added_when_cleared(self):
+        """A cheque deposit makes its receipt when the cheque is cleared: only then is it added."""
+        contract = self._contract(funded=0)
+        order = self._send([(self.donor_ac, 1, 600)], [(self.cheque_method, 600)], deposit=contract)
+        self.assertEqual(order.advance_donation_deposit_id, contract)
+        self.assertFalse(self._receipts(order), 'no cash receipt for a cheque')
+        self.assertEqual(contract.oc_balance, 0)
+        # what pos.cheque.action_clear does: the cheque receipt, then the deposit
+        receipt = self.env['advance.donation.receipt'].create({
+            'donor_id': self.donor.id, 'amount': 600, 'product_id': self.donor_ac.id, 'payment_type': 'cheque',
+            'cheque_number': 'CHQ-1', 'pos_order_id': order.id, 'state': 'paid'})
+        order._bn_oc_deposit_apply()
+        self.assertIn(receipt, contract.donation_slip_ids)
+        self.assertEqual(contract.oc_balance, 600)
+
+    def test_deposit_taken_back_while_unused(self):
+        contract = self._contract(funded=0)
+        order = self._send([(self.donor_ac, 1, 500)], [(self.cash, 500)], deposit=contract)
+        self._pay(self._refund(order), [(self.cash, -500)])
+        self.assertEqual((contract.oc_funded_amount, contract.oc_balance), (0, 0))
+        self.assertEqual(self._receipts(order).state, 'cancel')
+
+    def test_deposit_used_cannot_be_taken_back(self):
+        contract = self._contract(funded=0)
+        order = self._send([(self.donor_ac, 1, 500)], [(self.cash, 500)], deposit=contract)
+        self._send([(self.rice, 1, 300)], [(self.ad_method, 300)], contract)
+        with self.assertRaisesRegex(UserError, 'already used'):
+            self._refund(order)  # refused before anything is given back
+        self.assertEqual(contract.oc_funded_amount, 500)
 
     # ------------------------------------------------------------------
     # OC7: refund gives the amount back to the contract

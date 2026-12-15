@@ -6,6 +6,8 @@ _logger = logging.getLogger(__name__)
 
 # the extra_data key of an order settled against an open contract (see advance_donation_open_contract.py)
 POS_KEY = 'advance_donation_oc'
+# the extra_data key of an order whose money (Advance Donation products) is deposited to an open contract
+DEPOSIT_KEY = 'advance_donation_oc_deposit'
 
 
 class PosOrder(models.Model):
@@ -14,6 +16,10 @@ class PosOrder(models.Model):
     advance_donation_id = fields.Many2one(
         'advance.donation', 'Open Contract', readonly=True, copy=False, index='btree_not_null',
         help='The open contract that paid this order (Advance Donation payment method).')
+    advance_donation_deposit_id = fields.Many2one(
+        'advance.donation', 'Deposited To', readonly=True, copy=False, index='btree_not_null',
+        help='The open contract this order\'s money was given for: its advance donation receipts are added '
+             'to it (cash: when the order is saved, cheque: when the cheque is cleared).')
 
     @api.model
     def _process_order(self, order, draft, existing_order):
@@ -24,11 +30,66 @@ class PosOrder(models.Model):
         order_id = super()._process_order(order, draft, existing_order)
         pos_order = self.browse(order_id)
         if pos_order.state in ('paid', 'done', 'invoiced'):
+            extra = (order.get('data') or {}).get('extra_data') or {}
+            if not draft:
+                pos_order.sudo()._bn_oc_deposit_set(extra.get(DEPOSIT_KEY) or {})
             pos_order.sudo()._create_cash_advance_donation_receipts()
             if not draft:
-                data = ((order.get('data') or {}).get('extra_data') or {}).get(POS_KEY) or {}
-                pos_order.sudo()._bn_oc_apply(data)
+                pos_order.sudo()._bn_oc_apply(extra.get(POS_KEY) or {})
+                pos_order.sudo()._bn_oc_deposit_apply()
         return order_id
+
+    # ------------------------------------------------------------------
+    # Deposit to an open contract (the donor gives the money at the POS)
+    # ------------------------------------------------------------------
+    def _bn_oc_deposit_set(self, data):
+        """The contract the POS chose for this order's money; what is wrong is noted, the order is kept."""
+        self.ensure_one()
+        contract_id = int((data or {}).get('id') or 0)
+        if not contract_id or self.advance_donation_deposit_id:
+            return
+        contract = self.env['advance.donation'].sudo().browse(contract_id).exists()
+        problem = False
+        if not contract:
+            problem = _('The open contract chosen for the deposit does not exist any more.')
+        elif contract.donor_id != self.partner_id:
+            problem = _('%(name)s belongs to %(donor)s, not to the order\'s customer %(customer)s.') % {
+                'name': contract.name, 'donor': contract.donor_id.display_name,
+                'customer': self.partner_id.display_name or '-'}
+        elif not self.lines.filtered(lambda l: l.product_id.is_advance_donation and l.price_subtotal_incl > 0):
+            problem = _('The order has no Advance Donation product: nothing to deposit to %s.') % contract.name
+        elif self.payment_ids.payment_method_id.filtered('is_advance_donation'):
+            problem = _('A deposit to %s cannot be paid from an open contract.') % contract.name
+        if problem:
+            self._bn_program_note(contract, _('Deposit not added: %s') % problem)
+            if contract:
+                contract.message_post(body=_('POS order %(order)s: deposit not added: %(why)s') % {
+                    'order': self.pos_reference or self.name, 'why': problem})
+            return
+        self.advance_donation_deposit_id = contract
+
+    def _bn_oc_deposit_apply(self):
+        """The order's paid advance donation receipts not used yet go to its
+        deposit contract; if that cannot be done they stay free (Add Payment
+        by hand) and the reason is noted."""
+        Receipt = self.env['advance.donation.receipt'].sudo()
+        Usage = self.env['advance.donation.slip.usage'].sudo()
+        for order in self.sudo().filtered('advance_donation_deposit_id'):
+            contract = order.advance_donation_deposit_id
+            receipts = Receipt.search([('pos_order_id', '=', order.id), ('state', '=', 'paid')])
+            used = Usage.search([('donation_slip_id', 'in', receipts.ids)]).donation_slip_id
+            receipts = receipts.filtered(lambda r: r not in used and not r.donation_id)
+            if not receipts:
+                continue
+            reference = order.pos_reference or order.name
+            try:
+                with self.env.cr.savepoint():
+                    contract._oc_pos_deposit(receipts, reference)
+            except UserError as error:
+                _logger.warning("POS order %s: deposit not added to %s: %s", order.name, contract.name, error)
+                order._bn_program_note(contract, _('Deposit not added: %s') % error.args[0])
+                contract.message_post(body=_('POS order %(order)s: deposit not added: %(why)s') % {
+                    'order': reference, 'why': error.args[0]})
 
     # ------------------------------------------------------------------
     # Open contract settlement
@@ -261,6 +322,10 @@ class PosOrder(models.Model):
                                    ('state', '=', 'paid')])
         if not receipts:
             return res
+        # a deposit to an open contract leaves it again, while the contract has not used the money
+        for order in self.sudo().filtered('advance_donation_deposit_id'):
+            order.advance_donation_deposit_id._oc_pos_deposit_release(
+                receipts.filtered(lambda r: r.pos_order_id == order), reason)
         usages = self.env['advance.donation.slip.usage'].sudo().search([('donation_slip_id', 'in', receipts.ids)])
         used = receipts.filtered(lambda r: r.donation_id or r in usages.donation_slip_id) | \
             self.env['advance.donation'].sudo().search([('donation_slip_ids', 'in', receipts.ids)]).donation_slip_ids & receipts
