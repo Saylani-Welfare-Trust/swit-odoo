@@ -40,6 +40,9 @@ class AdvanceDonationLine(models.Model):
     donation_state = fields.Selection(string='Donation State', related='advance_donation_id.state')
     approved_date = fields.Datetime('Approved Date', related='advance_donation_id.approved_date')
     is_disbursed = fields.Boolean('Is Disbursed?', default=False)
+    # Open Contract: the POS order line this line was settled from
+    pos_order_id = fields.Many2one('pos.order', 'POS Order', readonly=True, copy=False, index='btree_not_null')
+    pos_order_line_id = fields.Many2one('pos.order.line', 'POS Order Line', readonly=True, copy=False)
     currency_id = fields.Many2one('res.currency', 'Currency', related='advance_donation_id.currency_id', readonly=True)
 
     date = fields.Date(
@@ -70,6 +73,9 @@ class AdvanceDonationLine(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         lines = super().create(vals_list)
+        if not self.env.su and not self.env.context.get('ad_oc_pos_settlement') \
+                and lines.advance_donation_id.filtered('is_pos_open_contract'):
+            raise UserError(_('The lines of an open contract are made from the POS orders settled against it.'))
         lines.filtered('is_disbursed')._check_disbursable()
         return lines
 

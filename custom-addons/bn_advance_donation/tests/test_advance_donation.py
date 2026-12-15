@@ -99,7 +99,7 @@ class TestAdvanceDonation(TransactionCase):
         # and they are never stored, whatever is sent
         donation = self.env['advance.donation'].with_user(self.user).create(dict(
             dated, donor_id=self.donor.id, category_id=self.category.id, product_id=self.product.id,
-            contract_type='open_contract', total_product_amount=900))
+            contract_type='open_contract', total_product_amount=900, is_legacy_open_contract=True))
         self.assertEqual(values(donation), empty)
         donation.write({'contract_type': 'frequency', **dated})
         self.assertEqual(donation.contract_frequency, 'daily')

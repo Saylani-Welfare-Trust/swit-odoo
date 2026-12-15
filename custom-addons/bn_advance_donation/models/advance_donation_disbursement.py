@@ -8,6 +8,7 @@ class AdvanceDonationDisbursementLine(models.Model):
     advance_donation_line_id = fields.Many2one('advance.donation.lines', string="Donation Line", ondelete='cascade',)
 
     product_id = fields.Many2one('product.product', string="Product")
+    pos_order_id = fields.Many2one('pos.order', string="POS Order", readonly=True, index='btree_not_null')
     date = fields.Date(string="Date")
 
     total_amount = fields.Float(string="Total Amount")  # before deduction
@@ -37,4 +38,4 @@ class AdvanceDonationDisbursementLine(models.Model):
     def _get_source_links(self):
         """[(label, name)] of the records these lines were disbursed for,
         extended by the program modules."""
-        return []
+        return [('POS Order', order.pos_reference or order.name) for order in self.mapped('pos_order_id')]

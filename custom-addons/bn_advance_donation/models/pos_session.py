@@ -16,3 +16,8 @@ class POSSession(models.Model):
             result['search_params']['domain'] = ['&', ('is_advance_donation', '=', False)] + list(domain) \
                 if domain else [('is_advance_donation', '=', False)]
         return result
+
+    def _loader_params_pos_payment_method(self):
+        result = super()._loader_params_pos_payment_method()
+        result['search_params']['fields'].append('is_advance_donation')
+        return result

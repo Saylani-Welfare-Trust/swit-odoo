@@ -18,6 +18,7 @@
                 <field name="location_id"/>
                 <field name="previous_location_id"/>
                 <field name="analytical_account_id"/>
+                <field name="customer_note"/>
                 <field name="donation_in_kind_line_ids" string="Line Product" filter_domain="['|', ('donation_in_kind_line_ids.product_id', 'ilike', self), ('valuation_committee_line_ids.product_id', 'ilike', self)]"/>
                 <separator/>
                 <filter name="filter_state_draft" string="Draft" domain="[('state', '=', 'draft')]"/>

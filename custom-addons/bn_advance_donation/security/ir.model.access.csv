@@ -28,3 +28,4 @@ access_advance_donation_category_line_admin,advance.donation.category.line admin
 access_advance_donation_manager_delete,advance.donation manager delete (with remarks),model_advance_donation,bn_advance_donation.group_adv_don_manager,0,0,0,1
 access_advance_donation_category_manager_delete,advance.donation.category manager delete (with remarks),model_advance_donation_category,bn_advance_donation.group_adv_don_manager,0,0,0,1
 access_advance_donation_receipt_manager_delete,advance.donation.receipt manager delete (with remarks),model_advance_donation_receipt,bn_advance_donation.group_adv_don_manager,0,0,0,1
+access_advance_donation_oc_close_wizard,advance.donation.oc.close.wizard,model_advance_donation_oc_close_wizard,group_adv_don_manager,1,1,1,1

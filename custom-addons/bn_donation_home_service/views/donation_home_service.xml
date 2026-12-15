@@ -110,6 +110,6 @@
         groups="bn_donation_home_service.donation_home_service_menu_group"
         name="Donation Home Service"
         action="donation_home_service_action"
-        sequence="2"/>
+        sequence="6"/>
 
 </odoo>
