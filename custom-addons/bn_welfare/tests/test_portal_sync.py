@@ -33,7 +33,7 @@ class TestWelfarePortalSync(TransactionCase):
         self.welfare.write({'state': 'send_for_inquiry', 'is_synced': True, 'portal_application_id': 'p1'})
         page = [{'odooId': str(self.welfare.id), 'department': 'welfare', 'status': 'pending'}]
         with patch.object(Welfare, '_iter_portal_application_pages', return_value=iter([(1, page)])), \
-                patch.object(Welfare, '_apply_portal_application', return_value='') as apply, \
+                patch.object(Welfare, '_apply_portal_application', return_value=('', False)) as apply, \
                 patch.object(self.env.cr, 'commit'):
             self.env['welfare']._auto_check_portal_status()
         apply.assert_called_once()
@@ -121,7 +121,7 @@ class TestWelfarePortalSearchDeadline(TransactionCase):
             return pages.pop(0)
 
         with patch.object(Welfare, '_make_sadqa_api_call', call), \
-                patch.object(Welfare, '_apply_portal_application', return_value='applied') as apply:
+                patch.object(Welfare, '_apply_portal_application', return_value=('applied', False)) as apply:
             action = self.welfare.action_check_portal_status()
         apply.assert_called_once()
         self.assertEqual(apply.call_args[0][0]['id'], 'p1')
@@ -136,7 +136,8 @@ class TestWelfarePortalSearchDeadline(TransactionCase):
     def test_next_cursor_followed(self):
         Welfare = type(self.welfare)
         sent = []
-        answers = [{'data': [{'id': 'a'}], 'nextCursor': 'c2'},
+        answers = [[],   # the call without paging (first): not the whole list
+                   {'data': [{'id': 'a'}], 'nextCursor': 'c2'},
                    {'data': [{'id': 'b'}], 'nextCursor': None}]
 
         def call(record, endpoint, method='POST', data=None, timeout=None):
@@ -145,8 +146,44 @@ class TestWelfarePortalSearchDeadline(TransactionCase):
 
         with patch.object(Welfare, '_make_sadqa_api_call', call):
             pages = list(self.welfare._iter_portal_application_pages())
-        self.assertEqual(sent, [None, 'c2'], 'short pages still follow the portal cursor')
-        self.assertEqual([page for page, _apps in pages], [1, 2])
+        self.assertEqual(sent, [None, None, 'c2'], 'short pages still follow the portal cursor')
+        self.assertEqual([page for page, _apps in pages], [0, 1, 2])
+
+    def test_whole_list_in_one_call(self):
+        """The call without paging answers with the whole list: no page is requested."""
+        Welfare = type(self.welfare)
+        sent = []
+        whole = [{'id': f'w{i}', 'odooId': 0, 'department': 'welfare'} for i in range(250)]
+
+        def call(record, endpoint, method='POST', data=None, timeout=None):
+            sent.append(data)
+            return {'data': whole}
+
+        with patch.object(Welfare, '_make_sadqa_api_call', call):
+            pages = list(self.welfare._iter_portal_application_pages())
+        self.assertEqual(sent, [None], 'one call, without a paging body')
+        self.assertEqual([(page, len(apps)) for page, apps in pages], [(0, 250)])
+
+    def test_marked_synced_after_pull(self):
+        """The application is marked synced on the portal only once the pull is saved."""
+        Welfare = type(self.welfare)
+        application = {'id': 'p1', 'odooId': self.welfare.id, 'department': 'welfare', 'status': 'pending'}
+        order = []
+        with patch.object(Welfare, '_search_portal_applications', return_value=(application, False)), \
+                patch.object(Welfare, '_apply_portal_application',
+                             side_effect=lambda app: order.append('pulled') or (' | pulled', True)), \
+                patch.object(Welfare, '_handle_existing_application',
+                             side_effect=lambda app: order.append('marked') or {'message': 'synced'}):
+            action = self.welfare.action_check_portal_status()
+        self.assertEqual(order, ['pulled', 'marked'])
+        self.assertIn('synced', action['params']['message'])
+        # nothing pulled: not marked synced
+        order.clear()
+        with patch.object(Welfare, '_search_portal_applications', return_value=(application, False)), \
+                patch.object(Welfare, '_apply_portal_application', return_value=(' | none', False)), \
+                patch.object(Welfare, '_handle_existing_application') as mark:
+            self.welfare.action_check_portal_status()
+        mark.assert_not_called()
 
     def test_scheduled_action_applies_page_by_page(self):
         """Records found on early pages are applied even if a later page fails."""
@@ -159,7 +196,7 @@ class TestWelfarePortalSearchDeadline(TransactionCase):
             raise RuntimeError('cron time limit')
 
         with patch.object(Welfare, '_iter_portal_application_pages', pages), \
-                patch.object(Welfare, '_apply_portal_application', return_value='') as apply, \
+                patch.object(Welfare, '_apply_portal_application', return_value=('', False)) as apply, \
                 patch.object(self.env.cr, 'commit'):
             with self.assertRaises(RuntimeError):
                 self.env['welfare']._auto_check_portal_status()

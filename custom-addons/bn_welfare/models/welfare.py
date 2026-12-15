@@ -650,14 +650,20 @@ class Welfare(models.Model):
                 "Portal Status\" searches the whole list in the background and moves the welfare to "
                 "Inquiry once the inquiry is complete: make sure it is active in Settings > Technical > "
                 "Scheduled Actions.", seconds=PORTAL_SEARCH_BUTTON_SECONDS), 'warning', sticky=True)
-        message     = self._apply_portal_application(application)
+        message, pulled = self._apply_portal_application(application)
+        if pulled:
+            # Last step: all the portal data is saved in Odoo, now mark the application synced on the portal
+            self.env.flush_all()
+            result = self._handle_existing_application(application)
+            message += f" | 📋 {result['message']}"
         return self._show_notification('Portal Status Check', message, 'info')
 
     def _apply_portal_application(self, application):
         """Pull a completed inquiry from the portal application into this record.
 
         Shared by the Check Portal Status button and the scheduled action.
-        Returns the status message.
+        Returns (status message, pulled): the caller marks the application synced
+        on the portal once pulled is True, as its last step.
         """
         self.ensure_one()
         app_state       = application.get('status') if application else None
@@ -752,14 +758,9 @@ class Welfare(models.Model):
             # ── 2. Then download and save images ──────────────────
             self.sudo()._save_portal_images_to_document_model()
 
-            result  = self._handle_existing_application(application)
-            message = f" | 📋 application status: {app_state}"
-            message += f" | 📋 {result['message']}"
+            return f" | 📋 application status: {app_state}", True
 
-        else:
-            message = " | 📋 No applications found"
-
-        return message
+        return " | 📋 No applications found", False
 
     @api.model
     def _auto_check_portal_status(self):
@@ -796,7 +797,11 @@ class Welfare(models.Model):
                 record = records_by_id[odoo_id]
                 try:
                     with self.env.cr.savepoint():
-                        message = record._apply_portal_application(application)
+                        message, pulled = record._apply_portal_application(application)
+                        if pulled:
+                            # as on the button: mark it synced on the portal last, once everything is saved
+                            self.env.flush_all()
+                            message += f" | 📋 {record._handle_existing_application(application)['message']}"
                     # The portal has been told this application is synced, so commit now:
                     # a later failure or cron timeout must not roll this record back.
                     self.env.cr.commit()
@@ -844,9 +849,13 @@ class Welfare(models.Model):
         return None, False
 
     def _iter_portal_application_pages(self, deadline=None):
-        """Yield (page number, applications) for each page of the portal search endpoint.
+        """Yield (page number, applications) for the portal search endpoint.
 
-        Each page is requested with {"limit", "cursor"}. The next cursor is the page's
+        First one call without a body (yielded as page 0): the portal answers it with its
+        whole list in one reply, in about 2 seconds, where paging takes one request per
+        100 applications. A reply longer than a page is that whole list, and nothing more
+        is requested.
+        Otherwise each page is requested with {"limit", "cursor"}. The next cursor is the page's
         "nextCursor" when the portal answers {"data": [...], "nextCursor": ...}, otherwise the
         portal id ("id", or Mongo "_id") of the last record on the previous page (no cursor for
         the first page). The portal may also answer with a plain list.
@@ -867,6 +876,20 @@ class Welfare(models.Model):
                 raise PortalSearchTimeout(f"stopped before page {page}")
             return min(PORTAL_API_TIMEOUT, remaining)
 
+        try:
+            result = self._make_sadqa_api_call(endpoint, timeout=request_timeout(0))
+        except PortalSearchTimeout:
+            raise
+        except Exception as e:
+            _logger.info(f"Portal search without paging failed ({e}); paging instead")
+        else:
+            applications = (result.get('data') or []) if isinstance(result, dict) else (result or [])
+            _logger.info(f"Portal search without paging: {len(applications)} applications")
+            yield 0, applications
+            # a page holds at most PORTAL_SEARCH_PAGE_LIMIT applications: this was the whole list
+            if len(applications) > PORTAL_SEARCH_PAGE_LIMIT:
+                return
+
         for page in range(1, PORTAL_SEARCH_MAX_PAGES + 1):
             payload = {"json": {"limit": PORTAL_SEARCH_PAGE_LIMIT}}
             if cursor is not None:
@@ -877,21 +900,11 @@ class Welfare(models.Model):
             except PortalSearchTimeout:
                 raise
             except Exception as e:
-                if page > 1:
-                    # a request cut short by the deadline is a timeout, not the end of the list
-                    request_timeout(page)
-                    _logger.warning(f"Portal search failed on page {page}: {e}")
-                    return
-                # The endpoint may not accept a paging body: fall back to the old unpaged call.
-                _logger.info(f"Paged portal search failed ({e}); retrying without paging")
-                try:
-                    result = self._make_sadqa_api_call(endpoint, timeout=request_timeout(page))
-                except PortalSearchTimeout:
-                    raise
-                except Exception as fallback_error:
-                    request_timeout(page)
-                    _logger.warning(f"No unsynced applications found: {fallback_error}")
-                    return
+                # a request cut short by the deadline is a timeout, not the end of the list
+                request_timeout(page)
+                # (the call without paging was already tried, before page 1)
+                _logger.warning(f"Portal search failed on page {page}: {e}")
+                return
 
             if isinstance(result, dict):
                 applications = result.get('data') or []

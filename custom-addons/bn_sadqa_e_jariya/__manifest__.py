@@ -1,6 +1,6 @@
 {
     'name': 'Sadqa e Jariya',
-    'version': '17.0.2.43',
+    'version': '17.0.2.44',
     'author': 'BytesNode',
     'website': 'https://bytesnode.com/',
     'license': 'LGPL-3',
@@ -32,6 +32,7 @@
         'data/server_action_fetch.xml',
         'data/mail_template.xml',
         'data/move_portal_photos.xml',
+        'data/welfare_takeover.xml',
 
         'reports/collection_report.xml',
         'reports/donee_profile_report.xml',
