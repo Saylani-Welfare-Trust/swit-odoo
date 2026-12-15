@@ -1,10 +1,20 @@
-from odoo import models
+from odoo import api, models
 
 POS_GROUP = 'bn_advance_donation.advance_donation_pos_action_group'
 
 
 class POSSession(models.Model):
     _inherit = 'pos.session'
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        """Opening a session gives its Point of Sale the Advance Donation payment
+        method (open contracts), made by the system: nobody configures it."""
+        for vals in vals_list:
+            config = self.env['pos.config'].browse(vals.get('config_id') or self.env.context.get('default_config_id'))
+            if config:
+                config._add_advance_donation_payment_method()
+        return super().create(vals_list)
 
     def _loader_params_product_product(self):
         """Advance Donation products are loaded in the POS of the cashiers of the

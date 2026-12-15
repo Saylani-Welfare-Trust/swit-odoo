@@ -59,3 +59,12 @@ patch(PaymentScreen.prototype, {
         return super._isOrderValid(...arguments);
     },
 });
+
+patch(PaymentScreen.prototype, {
+    /** The Advance Donation method is no button: its line comes from the open contract. */
+    setup() {
+        super.setup(...arguments);
+        this.payment_methods_from_config = this.payment_methods_from_config.filter(
+            (method) => !method.is_advance_donation);
+    },
+});
