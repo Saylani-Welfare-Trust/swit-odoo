@@ -1,6 +1,6 @@
 {
     'name': 'Donation In Kind',
-    'version': '17.0.1.6.6',
+    'version': '17.0.1.6.7',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -21,7 +21,6 @@
         
         'data/data.xml',
         'data/sequence.xml',
-        'data/server_action.xml',
         
         'reports/donation_in_kind_report.xml',
         'reports/donation_in_kind_transfer_report.xml',
