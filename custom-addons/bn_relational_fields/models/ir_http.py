@@ -1,6 +1,6 @@
 from odoo import api, models
 
-PARAM = 'bn_relational_fields.allow_create_open'
+PARAM = 'relational_fields.allow_create_open'
 
 
 class IrHttp(models.AbstractModel):
