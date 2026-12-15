@@ -296,3 +296,31 @@ class TestMedicalFlow(MedicalCase):
         self.assertEqual(self.env['medical.prescription'].search_count([('intake_order_id', '=', bill.id)]), 0)
         with self.assertRaises(UserError):
             self.session.pos_check_medical_prescription(prescription.id, self.patient.id)
+
+
+class TestMedicalPatientIsOneContact(MedicalCase):
+
+    def test_donor_with_the_same_mobile_becomes_the_patient(self):
+        """A donor created at the till (mobile, no CNIC) who comes as a patient
+        keeps one contact: it gets the patient tags and the CNIC."""
+        Partner = self.env['res.partner']
+        donor_tag = self.env.ref('bn_profile_management.donor_partner_category')
+        donor = Partner.create({'name': 'Walk-in Donor', 'mobile': '3007654321',
+                                'category_id': [(6, 0, donor_tag.ids)]})
+        count = Partner.search_count([])
+        patient, existing = Partner._mh_register_patient({
+            'name': 'Walk-in Donor', 'mobile': '0300-7654321', 'cnic_no': '42101-7654321-1',
+            'date_of_birth': '1985-05-05'})
+        self.assertTrue(existing)
+        self.assertEqual(patient, donor)
+        self.assertEqual(Partner.search_count([]), count, 'no second contact')
+        self.assertEqual(donor.cnic_no, '42101-7654321-1')
+        self.assertIn(donor_tag, donor.category_id, 'still a donor')
+        self.assertIn(self.env.ref('bn_profile_management.donee_partner_category'), donor.category_id)
+
+    def test_same_mobile_with_another_cnic_is_refused(self):
+        """Another person's mobile (different CNIC) is not taken over."""
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.env['res.partner']._mh_register_patient({
+                'name': 'Someone Else', 'mobile': '03001234567', 'cnic_no': '42101-9999999-9',
+                'date_of_birth': '1990-01-01'})

@@ -48,8 +48,8 @@ class ResPartner(models.Model):
     def _mh_register_patient(self, vals):
         """Register a patient (Donee / Individual / Medical) with name, mobile, CNIC and date of birth.
 
-        A registered donee with the same CNIC is the same person: that profile is tagged
-        Medical and returned instead of registering a duplicate.
+        A contact with the same CNIC (or the same mobile and no CNIC) is the same person:
+        that contact gets the patient tags and is returned instead of a duplicate.
         Runs as superuser: the counters usually have no rights on donee profiles (see edit_donor_rule).
 
         :return: (patient, existing)
@@ -82,12 +82,19 @@ class ResPartner(models.Model):
         # one contact per person: whoever already has this CNIC (donor, donee of
         # another programme ...) becomes the patient instead of a duplicate
         existing = Partner._find_person(cnic=cnic_no)
+        if not existing:
+            # a contact with this mobile and no CNIC yet (e.g. a donor created at the
+            # POS) is the same person; one with another CNIC is someone else and the
+            # one-contact rule refuses the new patient with its own message
+            by_mobile = Partner._find_person(mobile=mobile)
+            if by_mobile and not by_mobile.cnic_no:
+                existing = by_mobile
         if existing:
             existing._add_person_tags(donee_tag | individual_tag | medical_tag)
             missing = {key: value for key, value in (
-                ('mobile', mobile), ('date_of_birth', date_of_birth)) if not existing[key]}
+                ('mobile', mobile), ('cnic_no', cnic_no), ('date_of_birth', date_of_birth)) if not existing[key]}
             if missing:
-                existing.write(missing)
+                existing.sudo()._profile_write(missing)
             # not registered yet, or registered but without the ID of its new Donee tag
             if existing.state != 'register' or existing._pattern_tags_without_id():
                 existing.action_register()
