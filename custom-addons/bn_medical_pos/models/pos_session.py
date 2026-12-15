@@ -1,12 +1,16 @@
 import hashlib
 import json
 
-from odoo import _, models
+from odoo import _, fields, models
 from odoo.exceptions import AccessError
 from odoo.osv import expression
 
 # Patients loaded when the POS opens (the most recently registered ones), the others come from the search
 MEDICAL_PATIENTS_PRELOAD = 200
+# Patients kept on the counter to search them offline: the latest changed ones
+# when it opens, then a page of those changed since, at each refresh
+MEDICAL_PATIENTS_KEPT = 5000
+MEDICAL_PATIENTS_PAGE = 1000
 
 
 class PosSession(models.Model):
@@ -99,3 +103,24 @@ class PosSession(models.Model):
         self._mh_check_access()
         patient, existing = self.env['res.partner']._mh_register_patient(vals)
         return {'existing': existing, 'partner': self._mh_patient_pos_data(patient)[0]}
+
+    def mh_kept_patients(self, since=False):
+        """Patients kept on the counter, so they can be searched offline: the
+        latest changed ones when ``since`` is not given, else those changed after
+        ``since`` (a page; ``more`` when there are others)."""
+        self._mh_check_access()
+        Partner = self.env['res.partner'].sudo()
+        domain = Partner._mh_patient_domain()
+        if since:
+            patients = Partner.search(expression.AND([domain, [('write_date', '>', since)]]),
+                                      order='write_date, id', limit=MEDICAL_PATIENTS_PAGE)
+            more = len(patients) == MEDICAL_PATIENTS_PAGE
+        else:
+            patients = Partner.search(domain, order='write_date desc, id desc', limit=MEDICAL_PATIENTS_KEPT)
+            more = False
+        stamps = [d for d in patients.mapped('write_date') if d]
+        return {
+            'patients': self._mh_patient_pos_data(patients) if patients else [],
+            'since': fields.Datetime.to_string(max(stamps)) if stamps else since,
+            'more': more,
+        }

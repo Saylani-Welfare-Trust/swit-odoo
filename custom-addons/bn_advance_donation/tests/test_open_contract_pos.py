@@ -51,7 +51,7 @@ class TestOpenContractPos(TransactionCase):
         contract.sudo().write({'state': 'approved', 'approved_date': fields.Datetime.now()})
         if funded:
             receipt = self.env['advance.donation.receipt'].create(
-                {'donor_id': self.donor.id, 'amount': funded, 'payment_type': 'cash'})
+                {'donor_id': contract.donor_id.id, 'amount': funded, 'payment_type': 'cash'})
             receipt.action_paid()
             contract.allocate_payment(funded, receipt.ids)
         return contract
@@ -143,6 +143,46 @@ class TestOpenContractPos(TransactionCase):
         line = contract.advance_donation_lines
         self.assertEqual((line.paid_amount, line.remaining_amount, line.state), (300, 400, 'partial'))
         self.assertEqual((contract.oc_credit_used, contract.oc_available), (400, 100))
+
+    def test_contracts_kept_for_offline(self):
+        """The POS keeps every usable open contract with its donor, to work offline."""
+        mine = self._contract(funded=500, credit_limit_active=True, credit_limit=200)
+        others = self._contract(funded=300, donor_id=self.other.id)
+        self._contract(funded=0)  # nothing to use: not kept
+        closed = self._contract(funded=300)
+        closed.sudo().is_closed = True
+        Contract = self.env['advance.donation'].with_user(self.cashier)
+        data = Contract.bn_pos_oc_contracts(self.session.id)
+        kept = {c['id']: c for c in data['contracts']}
+        self.assertIn(mine.id, kept)
+        self.assertIn(others.id, kept)
+        self.assertNotIn(closed.id, kept)
+        self.assertFalse([c for c in data['contracts'] if c['donor_id'] == self.donor.id and c['available'] <= 0])
+        # what the POS needs to check an amount offline, as the server does
+        self.assertEqual(
+            (kept[mine.id]['balance'], kept[mine.id]['available'], kept[mine.id]['credit_active'],
+             kept[mine.id]['credit_limit'], kept[mine.id]['credit_used']), (500, 700, True, 200, 0))
+        partners = {p['id']: p for p in data['partners']}
+        self.assertIn(self.donor.id, partners)
+        self.assertIn(self.other.id, partners)
+        self.assertIn('name', partners[self.donor.id])
+        # a cashier without the right: nothing kept, no access error on each POS load
+        self.assertEqual(self.env['advance.donation'].with_user(self.plain_cashier).bn_pos_oc_contracts(
+            self.session.id), {'no_access': True, 'contracts': [], 'partners': []})
+
+    def test_offline_orders_settled_when_sent(self):
+        """Two orders paid offline from the same contract, sent later: both
+        settled; the one beyond what was left is noted, nothing is lost."""
+        contract = self._contract(funded=500)
+        first = self._send([(self.rice, 1, 300)], [(self.ad_method, 300)], contract)
+        self.assertFalse(first.bn_program_issue)
+        second = self._send([(self.oil, 1, 300)], [(self.ad_method, 300)], contract)
+        self.assertEqual(sum(contract.advance_donation_lines.mapped('amount')), 600)
+        self.assertEqual(contract.oc_credit_used, 100, 'what went beyond the balance is owed on credit')
+        self.assertIn('beyond', second.bn_program_issue)
+        # the same order sent twice is settled once
+        second._bn_oc_apply({'id': contract.id})
+        self.assertEqual(sum(contract.advance_donation_lines.mapped('amount')), 600)
 
     def test_problems_are_noted_not_lost(self):
         contract = self._contract(funded=500)

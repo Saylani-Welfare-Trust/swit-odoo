@@ -1,6 +1,6 @@
 {
     'name': 'POS Customization',
-    'version': '17.0.1.3.14',
+    'version': '17.0.1.3.15',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',

@@ -82,7 +82,7 @@ class PosOrder(models.Model):
         vals.pop('id', None)
         try:
             with self.env.cr.savepoint():
-                partner = Partner.browse(Partner.create_from_ui(vals))
+                partner = self._bn_offline_partner_create(vals, info)
                 if ref and not partner.pos_offline_ref:
                     partner.sudo().pos_offline_ref = ref
                 return partner.id
@@ -91,3 +91,10 @@ class PosOrder(models.Model):
             _logger.exception("POS: the donor %r created offline could not be saved; order kept without donor",
                               vals.get('name'))
             return False
+
+    @api.model
+    def _bn_offline_partner_create(self, vals, info):
+        """The contact of a donor created offline, as the POS creates one online
+        (other kinds of contacts, e.g. patients, are created by their modules)."""
+        Partner = self.env['res.partner']
+        return Partner.browse(Partner.create_from_ui(vals))

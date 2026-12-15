@@ -30,6 +30,8 @@ const KEPT_REFRESHES = [
     "bnBoxRefresh", // Donation Box collections
     "bnDdRefreshBanks", // Direct Deposit banks
     "bnRefreshChequeBanks", // cheque banks
+    "bnOcRefresh", // Advance Donation open contracts
+    "bnMhPatientsRefresh", // Medical & Health patients
 ];
 
 patch(PosStore.prototype, {

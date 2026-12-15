@@ -367,6 +367,25 @@ class AdvanceDonationOpenContract(models.Model):
                 if c.currency_id.compare_amounts(c.oc_available, 0.0) > 0]
 
     @api.model
+    def bn_pos_oc_contracts(self, session_id=False):
+        """Every open contract the POS can use, with their donors: kept on the
+        POS, so open contracts still work while the server cannot be reached."""
+        if not self.env.su and not self.env.user.has_group(POS_GROUP):
+            # a cashier without the right gets nothing, without an access error logged on every POS load
+            return {'no_access': True, 'contracts': [], 'partners': []}
+        contracts = self.sudo().search([
+            ('is_pos_open_contract', '=', True), ('state', '=', 'approved'), ('is_closed', '=', False),
+        ], order='approved_date, id').filtered(lambda c: c.currency_id.compare_amounts(c.oc_available, 0.0) > 0)
+        donors = contracts.donor_id
+        session = self.env['pos.session'].browse(session_id).exists()
+        if session:
+            partner_fields = session._loader_params_res_partner()['search_params']['fields']
+        else:
+            partner_fields = ['name', 'mobile', 'phone', 'email']
+        return {'contracts': [c._pos_contract_data() for c in contracts],
+                'partners': donors.read(partner_fields) if donors else []}
+
+    @api.model
     def check_pos_amount(self, contract_id, partner_id, amount):
         """``ok`` / ``warn`` / ``block`` for paying ``amount`` of the donor's
         order from the contract."""

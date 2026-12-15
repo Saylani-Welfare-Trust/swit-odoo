@@ -30,14 +30,16 @@ patch(ActionScreen.prototype, {
         if (!adPaymentMethods(this.pos).length) {
             return error(_t("Open contracts are not ready here: set the Advance Donation Liability Account (Advance Donation > Settings), then close and reopen this session."));
         }
-        let contracts;
+        let contracts, offline;
         try {
-            contracts = await this.orm.call("advance.donation", "get_pos_open_contracts", [donor.id]);
-        } catch {
-            return error(_t("Open contracts can only be used online: check the connection and try again."));
+            ({ contracts, offline } = await this.pos.bnOcContracts(donor.id));
+        } catch (e) {
+            return error(e?.data?.message || e?.message || _t("The open contracts could not be read."));
         }
         if (!contracts.length) {
-            return error(_t("%s has no approved open contract with an amount left to use.", donor.name));
+            return error(offline
+                ? _t("You are offline and no open contract of %s with an amount left is kept on this POS.", donor.name)
+                : _t("%s has no approved open contract with an amount left to use.", donor.name));
         }
         const current = orderContract(order);
         const { confirmed, payload: contract } = await this.popup.add(SelectionPopup, {
@@ -54,7 +56,12 @@ patch(ActionScreen.prototype, {
             return;
         }
         const total = order.get_total_with_tax();
-        const check = await this.orm.call("advance.donation", "check_pos_amount", [contract.id, donor.id, total]);
+        let check;
+        try {
+            check = await this.pos.bnOcCheck(contract, donor.id, total);
+        } catch (e) {
+            return error(e?.data?.message || e?.message || _t("The open contract could not be checked."));
+        }
         if (check.status === "block") {
             const ok = await this.popup.add(ConfirmPopup, {
                 title: _t("Not enough on %s", contract.name),
@@ -71,8 +78,11 @@ patch(ActionScreen.prototype, {
                 return;
             }
         }
-        setOrderContract(order, contract);
-        this.notification.add(_t("%s will pay this order.", contract.name), { type: "info" });
+        // the contract as checked now (offline: the copy kept on this POS, less what it used meanwhile)
+        setOrderContract(order, check.contract ? { ...contract, ...check.contract } : contract);
+        this.notification.add(offline || check.offline
+            ? _t("You are offline: %s will pay this order. The contract is settled when the order is sent.", contract.name)
+            : _t("%s will pay this order.", contract.name), { type: offline || check.offline ? "warning" : "info" });
         this.cancel();
     },
 });

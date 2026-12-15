@@ -17,6 +17,9 @@
                                t-model="state.term" t-on-input="debouncedSearch" t-on-keydown="onSearchKeydown"/>
                     </div>
 
+                    <div t-if="state.offline" class="alert alert-warning py-2 mb-2">
+                        <i class="fa fa-wifi me-1"/>You are offline: these are the patients kept on this counter.
+                    </div>
                     <div t-if="state.searching and !state.patients.length" class="text-muted text-center py-3">
                         <i class="fa fa-spinner fa-spin me-1"/>Searching...
                     </div>
