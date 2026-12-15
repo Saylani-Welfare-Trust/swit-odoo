@@ -156,6 +156,6 @@
         action="donation_in_kind_action"
         web_icon="bn_donation_in_kind,static/description/icon.png"
         groups="bn_donation_in_kind.donation_in_kind_menu_group"
-        sequence="3"/>
+        sequence="6"/>
 
 </odoo>
