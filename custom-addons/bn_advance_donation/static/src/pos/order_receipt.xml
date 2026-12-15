@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="bn_advance_donation.OrderReceipt" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
+        <xpath expr="//div[@name='receipt-payment-method']" position="after">
+            <div name="receipt-open-contract" t-if="props.data.advance_donation_oc">
+                <strong>Open Contract:</strong>
+                <t t-esc="props.data.advance_donation_oc.name"/>
+                (<t t-esc="props.formatCurrency(props.data.advance_donation_oc.amount)"/>)
+            </div>
+        </xpath>
+    </t>
+</templates>

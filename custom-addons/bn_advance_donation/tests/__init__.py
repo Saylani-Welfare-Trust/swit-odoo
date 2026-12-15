@@ -4,3 +4,6 @@ from . import test_journal_setting
 from . import test_bound_actions
 from . import test_pos_action_group
 from . import test_pos_refund
+from . import test_open_contract
+from . import test_open_contract_pos
+from . import test_open_contract_tour

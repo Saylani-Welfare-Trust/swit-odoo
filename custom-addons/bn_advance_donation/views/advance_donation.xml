@@ -24,9 +24,9 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="compute_donation" string="Compute Donation" type="object" class="oe_highlight" invisible="state != 'draft'" groups="bn_advance_donation.group_adv_don_menu"/>
-                    <button name="action_open_payment_wizard" string="Add Payment" type="object" class="btn-primary" invisible="state != 'approved' or not advance_donation_lines or remaining_amount == 0" groups="bn_advance_donation.group_adv_don_menu"/>
-                    <button name="action_cancel_payment" string="Cancel Payment" type="object" class="btn-secondary" confirm="Are you sure you want to cancel payments for non-disbursed lines? This will return the amounts to the receipts." invisible="not advance_donation_lines or paid_amount == 0 or state == 'rejected'" groups="bn_advance_donation.group_adv_don_menu"/>
+                    <button name="compute_donation" string="Compute Donation" type="object" class="oe_highlight" invisible="state != 'draft' or is_pos_open_contract" groups="bn_advance_donation.group_adv_don_menu"/>
+                    <button name="action_open_payment_wizard" string="Add Payment" type="object" class="btn-primary" invisible="state != 'approved' or (is_pos_open_contract and oc_unfunded_amount &lt;= 0) or (not is_pos_open_contract and (not advance_donation_lines or remaining_amount == 0))" groups="bn_advance_donation.group_adv_don_menu"/>
+                    <button name="action_cancel_payment" string="Cancel Payment" type="object" class="btn-secondary" confirm="Are you sure you want to cancel payments for non-disbursed lines? This will return the amounts to the receipts." invisible="state == 'rejected' or (is_pos_open_contract and oc_balance &lt;= 0) or (not is_pos_open_contract and (not advance_donation_lines or paid_amount == 0))" groups="bn_advance_donation.group_adv_don_menu"/>
                     <button name="action_send_for_approval" string="Send for Approval" type="object" class="oe_highlight" invisible="state != 'draft'" groups="bn_advance_donation.group_adv_don_menu"/>
                     <button name="action_approved" invisible="state != 'approval_1'" string="Approve" type="object" class="oe_highlight" groups="bn_advance_donation.group_adv_don_approval_1"/>
                     <button name="action_approved" invisible="state != 'approval_2'" string="Approve" type="object" class="oe_highlight" groups="bn_advance_donation.group_adv_don_approval_2"/>
@@ -34,7 +34,10 @@
                     <button name="action_rejected" invisible="state != 'approval_2'" string="Reject" type="object" groups="bn_advance_donation.group_adv_don_approval_2"/>
                     <button name="action_revert" invisible="state != 'approval_1'" string="Revert" type="object" groups="bn_advance_donation.group_adv_don_approval_1"/>
                     <button name="action_revert" invisible="state != 'approval_2'" string="Revert" type="object" groups="bn_advance_donation.group_adv_don_approval_2"/>
-                    <button name="action_print_non_cash_report" invisible="state != 'approved'" string="Print Non-Cash Donation Report" type="object" class="btn-primary"/>                    
+                    <button name="action_open_oc_close_wizard" string="Close Contract" type="object" class="btn-secondary" invisible="not is_pos_open_contract or state != 'approved' or is_closed" groups="bn_advance_donation.group_adv_don_manager"/>
+                    <button name="action_open_oc_close_wizard" string="Reopen Contract" type="object" class="btn-secondary" invisible="not is_closed" groups="bn_advance_donation.group_adv_don_manager"/>
+                    <button name="%(bn_advance_donation.action_report_open_contract_statement)d" string="Print Statement" type="action" class="btn-secondary" invisible="not is_pos_open_contract or state != 'approved'"/>
+                    <button name="action_print_non_cash_report" invisible="state != 'approved' or is_pos_open_contract" string="Print Non-Cash Donation Report" type="object" class="btn-primary"/>                    
                     
                     <field name="state" widget="statusbar" statusbar_visible="draft,approval_1,approval_2,approved"/>
                 </header>
@@ -42,7 +45,16 @@
                     <field name="product_domain_ids" invisible="1"/>
                     <field name="currency_id" invisible="1"/>
                     <field name="is_revert" invisible="1"/>
+                    <field name="is_pos_open_contract" invisible="1"/>
+                    <field name="is_legacy_open_contract" invisible="1"/>
 
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_pos_orders" type="object" class="oe_stat_button" icon="fa-shopping-basket" invisible="not is_pos_open_contract">
+                            <field name="pos_order_count" widget="statinfo" string="POS Orders"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Closed" bg_color="text-bg-secondary" invisible="not is_closed"/>
+                    <field name="is_closed" invisible="1"/>
                     <div class="oe_title">
                         <h1>
                             <field name="name" readonly="1"/>
@@ -66,10 +78,10 @@
                             <field name="is_fully_disbursed" invisible="1"/>
                         </group>
                         <group>
-                            <field name="product_id" domain="[('id', 'in', product_domain_ids)]" required="1" options="{'no_create': True, 'no_edit': True}" readonly="state != 'draft'"/>
-                            <field name="no_of_product" invisible="contract_type == 'product'" readonly="state != 'draft' or contract_type == 'open_contract'" force_save="1"/>
-                                <label for="amount_percentage"/>
-                            <div>
+                            <field name="product_id" domain="[('id', 'in', product_domain_ids)]" required="not is_pos_open_contract" invisible="is_pos_open_contract" options="{'no_create': True, 'no_edit': True}" readonly="state != 'draft'"/>
+                            <field name="no_of_product" invisible="contract_type == 'product' or is_pos_open_contract" readonly="state != 'draft' or contract_type == 'open_contract'" force_save="1"/>
+                            <label for="amount_percentage" invisible="is_pos_open_contract"/>
+                            <div invisible="is_pos_open_contract">
                                 <field name="amount_percentage" class="oe_inline" readonly="state != 'draft' or contract_type == 'open_contract'" force_save="1"/>
                                 <span class="o_form_label oe_inline">%</span>
                             </div>
@@ -79,7 +91,7 @@
                             <field name="no_of_weeks" readonly="1" force_save="1" invisible="contract_type != 'frequency' or contract_frequency != 'weekly'"/>
                             <field name="total_no_of_product" readonly="contract_type in ['frequency','open_contract'] or state != 'draft'" force_save="1" invisible="contract_type == 'open_contract'"/>                            
                             <field name="total_balance" readonly="1" force_save="1"/>
-                            <field name="service_charges" widget="boolean_toggle" readonly="state != 'draft'"/>
+                            <field name="service_charges" widget="boolean_toggle" readonly="state != 'draft'" invisible="is_pos_open_contract"/>
                             <field name="service_charge_product_id"
                                 invisible="not service_charges"
                                 required="service_charges"
@@ -91,9 +103,28 @@
                             <field name="approved_date" invisible="state != 'approved'" readonly="1"/>
                         </group>
                     </group>
+                    <group string="Open Contract" name="open_contract" invisible="not is_pos_open_contract">
+                        <group>
+                            <field name="credit_limit_active" widget="boolean_toggle" readonly="state not in ('draft', 'approved')"/>
+                            <field name="credit_limit" invisible="not credit_limit_active" required="credit_limit_active" readonly="state not in ('draft', 'approved')"/>
+                            <field name="oc_credit_used" invisible="not oc_credit_used"/>
+                        </group>
+                        <group>
+                            <field name="oc_funded_amount"/>
+                            <field name="oc_used_amount"/>
+                            <field name="oc_balance"/>
+                            <field name="oc_available"/>
+                            <field name="oc_unfunded_amount" invisible="1"/>
+                        </group>
+                        <group invisible="not is_closed">
+                            <field name="closed_date"/>
+                            <field name="closed_by_id"/>
+                            <field name="close_remarks"/>
+                        </group>
+                    </group>
                     <notebook>
                         <page string="Donation Lines">
-                            <field name="advance_donation_lines" force_save="1" widget="one2many_selectable" options="{'print_method': 'action_print_line_non_cash_report', 'print_label': 'Print Selected Non-Cash Reports'}">
+                            <field name="advance_donation_lines" force_save="1" readonly="is_pos_open_contract" widget="one2many_selectable" options="{'print_method': 'action_print_line_non_cash_report', 'print_label': 'Print Selected Non-Cash Reports'}">
                                 <tree editable="bottom">
                                     <field name="serial_no" optional="hide" readonly="1"/>
                                     <field name="product_id" readonly="1"/>
@@ -105,6 +136,7 @@
                                     <field name="paid_amount" readonly="1" />
                                     <field name="remaining_amount" readonly="1"/>
                                     <field name="date" readonly="1" />
+                                    <field name="pos_order_id" optional="show" column_invisible="not parent.is_pos_open_contract"/>
                                     <field name="state" readonly="1" force_save="1" widget="badge" decoration-danger="state == 'unpaid'" decoration-warning="state == 'partial'" decoration-success="state == 'paid'" />
                                     <field name="disbursed_amount" optional="hide" readonly="1"/>
                                     <field name="is_disbursed" optional="hide" readonly="donation_state != 'approved'"/>
@@ -216,6 +248,13 @@
 
                 <separator/>
 
+                <filter name="pos_open_contract" string="Open Contract (POS)" domain="[('is_pos_open_contract', '=', True)]"/>
+                <filter name="legacy_open_contract" string="Open Contract (Legacy)" domain="[('is_legacy_open_contract', '=', True)]"/>
+                <separator/>
+                <filter name="oc_not_closed" string="Not Closed" domain="[('is_pos_open_contract', '=', True), ('is_closed', '=', False)]"/>
+                <filter name="oc_closed" string="Closed" domain="[('is_closed', '=', True)]"/>
+                <filter name="oc_credit_owed" string="Credit to Recover" domain="[('is_pos_open_contract', '=', True), ('oc_credit_used', '&gt;', 0)]"/>
+                <separator/>
                 <filter name="service_charges" string="With Service Charges" domain="[('service_charges', '=', True)]"/>
                 <filter name="without_service_charges" string="Without Service Charges" domain="[('service_charges', '=', False)]"/>
 
@@ -238,4 +277,36 @@
         <field name="view_mode">tree,form</field>
     </record>
 
+
+    <record id="view_advance_donation_oc_close_wizard" model="ir.ui.view">
+        <field name="name">advance.donation.oc.close.wizard.form</field>
+        <field name="model">advance.donation.oc.close.wizard</field>
+        <field name="arch" type="xml">
+            <form>
+                <group>
+                    <field name="advance_donation_id"/>
+                    <field name="mode" invisible="1"/>
+                    <field name="currency_id" invisible="1"/>
+                    <field name="oc_balance" invisible="mode != 'close'"/>
+                    <field name="oc_credit_used" invisible="mode != 'close'"/>
+                    <field name="remarks" placeholder="Why is the contract closed / reopened?"/>
+                </group>
+                <div class="text-muted" invisible="mode != 'close'">
+                    The contract will no longer be offered in the POS. A balance left can be given back with
+                    Cancel Payment; credit still owed is recovered with Add Payment.
+                </div>
+                <footer>
+                    <button name="action_confirm" string="Confirm" type="object" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_advance_donation_credit_recovery" model="ir.actions.act_window">
+        <field name="name">Open Contract Credit to Recover</field>
+        <field name="res_model">advance.donation</field>
+        <field name="view_mode">tree,form</field>
+        <field name="domain">[('is_pos_open_contract', '=', True), ('oc_credit_used', '&gt;', 0)]</field>
+    </record>
 </odoo>

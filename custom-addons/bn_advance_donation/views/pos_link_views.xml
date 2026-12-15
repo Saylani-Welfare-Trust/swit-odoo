@@ -24,4 +24,26 @@
         </field>
     </record>
 
+    <record id="pos_payment_method_view_form_advance_donation" model="ir.ui.view">
+        <field name="name">pos.payment.method.form.advance.donation</field>
+        <field name="model">pos.payment.method</field>
+        <field name="inherit_id" ref="point_of_sale.pos_payment_method_view_form"/>
+        <field name="arch" type="xml">
+            <field name="journal_id" position="after">
+                <field name="is_advance_donation"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="pos_order_view_form_advance_donation" model="ir.ui.view">
+        <field name="name">pos.order.form.advance.donation</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
+        <field name="arch" type="xml">
+            <field name="partner_id" position="after">
+                <field name="advance_donation_id" invisible="not advance_donation_id" options="{'no_create': True}"/>
+            </field>
+        </field>
+    </record>
+
 </odoo>

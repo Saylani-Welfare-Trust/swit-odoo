@@ -4,20 +4,138 @@ from odoo.exceptions import AccessError, UserError
 import logging
 _logger = logging.getLogger(__name__)
 
+# the extra_data key of an order settled against an open contract (see advance_donation_open_contract.py)
+POS_KEY = 'advance_donation_oc'
+
 
 class PosOrder(models.Model):
     _inherit = 'pos.order'
+
+    advance_donation_id = fields.Many2one(
+        'advance.donation', 'Open Contract', readonly=True, copy=False, index='btree_not_null',
+        help='The open contract that paid this order (Advance Donation payment method).')
 
     @api.model
     def _process_order(self, order, draft, existing_order):
         """Cash advance donations get their paid receipt as soon as the POS
         order is saved. Cheque ones get it when the cheque is cleared
-        (pos.cheque.action_clear)."""
+        (pos.cheque.action_clear). An order paid from an open contract makes
+        the contract's lines (also when it is sent later, offline)."""
         order_id = super()._process_order(order, draft, existing_order)
         pos_order = self.browse(order_id)
         if pos_order.state in ('paid', 'done', 'invoiced'):
             pos_order.sudo()._create_cash_advance_donation_receipts()
+            if not draft:
+                data = ((order.get('data') or {}).get('extra_data') or {}).get(POS_KEY) or {}
+                pos_order.sudo()._bn_oc_apply(data)
         return order_id
+
+    # ------------------------------------------------------------------
+    # Open contract settlement
+    # ------------------------------------------------------------------
+    def _bn_oc_amount(self):
+        """What the order paid with the Advance Donation payment method."""
+        self.ensure_one()
+        return sum(self.payment_ids.filtered(lambda p: p.payment_method_id.is_advance_donation).mapped('amount'))
+
+    def _bn_oc_apply(self, data):
+        """Settle the order against its open contract; the order is kept
+        whatever happens (the goods were given): what could not be settled
+        is noted on the order (Program Payment Audit) and on the contract."""
+        self.ensure_one()
+        contract = self.env['advance.donation'].sudo().browse(int((data or {}).get('id') or 0)).exists()
+        amount = self._bn_oc_amount()
+        if not contract and self.currency_id.compare_amounts(amount, 0.0) <= 0:
+            return
+        try:
+            with self.env.cr.savepoint():
+                self._bn_oc_settle(contract, amount)
+        except UserError as error:
+            _logger.warning("POS order %s: open contract not settled: %s", self.name, error)
+            self._bn_program_note(contract, error.args[0])
+            if contract:
+                contract.message_post(body=_('POS order %(order)s (%(amount)s) was not settled: %(why)s') % {
+                    'order': self.name, 'amount': amount, 'why': error.args[0]})
+
+    def _bn_oc_settle(self, contract, amount):
+        self.ensure_one()
+        currency = self.currency_id
+        Line = self.env['advance.donation.lines'].sudo().with_context(ad_oc_pos_settlement=True)
+        if Line.search_count([('pos_order_id', '=', self.id)]):
+            return  # already settled (order sent twice)
+        if currency.compare_amounts(amount, 0.0) <= 0:
+            if contract:
+                self.advance_donation_id = contract
+            return
+        if not contract:
+            raise UserError(_('Paid with the Advance Donation payment method without an open contract.'))
+        # one order at a time on a contract: two counters cannot use the same balance
+        self.env.cr.execute('SELECT id FROM advance_donation WHERE id = %s FOR UPDATE', [contract.id])
+        contract.invalidate_recordset()
+        contract.advance_donation_lines.invalidate_recordset()
+        if not contract.is_pos_open_contract or contract.state != 'approved' or contract.is_closed:
+            raise UserError(_('%s is not an approved, open contract settled in the POS.') % contract.name)
+        if contract.donor_id != self.partner_id:
+            raise UserError(_('%(name)s belongs to %(donor)s, not to the order\'s customer %(customer)s.') % {
+                'name': contract.name, 'donor': contract.donor_id.display_name,
+                'customer': self.partner_id.display_name or '-'})
+        check = contract._oc_check_amount(amount)
+        if check['status'] == 'block':
+            # checked on the POS when it was paid: another order used the amount meanwhile
+            self._bn_program_note(contract, _('Settled beyond what the contract allowed: %s') % check['message'])
+
+        self.advance_donation_id = contract
+        balance = max(contract.oc_balance, 0.0)
+        left = amount
+        serial = len(contract.advance_donation_lines)
+        date = self.date_order.date() if self.date_order else fields.Date.context_today(self)
+        reference = self.pos_reference or self.name
+        for line in self.lines.filtered(lambda l: currency.compare_amounts(l.price_subtotal_incl, 0.0) > 0).sorted('id'):
+            if currency.compare_amounts(left, 0.0) <= 0:
+                break
+            use = min(line.price_subtotal_incl, left)
+            paid = min(balance, use)
+            serial += 1
+            qty = line.qty
+            ad_line = Line.create({
+                'advance_donation_id': contract.id,
+                'serial_no': str(serial),
+                'product_id': line.product_id.id,
+                'quantity': int(qty) if float(qty).is_integer() and qty > 0 else 1,
+                'description': '%s x %s' % (line.full_product_name or line.product_id.display_name,
+                                            ('%g' % qty)),
+                'comment': reference,
+                'amount': use,
+                'paid_amount': paid,
+                'remaining_amount': use - paid,
+                'disbursed_amount': use,
+                'is_disbursed': True,
+                'disbursement_date': date,
+                'date': date,
+                'pos_order_id': self.id,
+                'pos_order_line_id': line.id,
+            })
+            self.env['advance.donation.disbursement.line'].sudo().create({
+                'advance_donation_id': contract.id,
+                'advance_donation_line_id': ad_line.id,
+                'product_id': line.product_id.id,
+                'date': date,
+                'total_amount': line.price_subtotal_incl,
+                'advance_amount': use,
+                'disbursed_amount': use,
+                'disbursed_record': reference,
+                'pos_order_id': self.id,
+            })
+            balance -= paid
+            left -= use
+        if currency.compare_amounts(left, 0.0) > 0:
+            raise UserError(_('The Advance Donation payment (%(amount)s) is more than the order\'s products '
+                              '(%(left)s left over).') % {'amount': amount, 'left': left})
+        # the lines the contract paid are its program lines: a refund gives all of them back, or none
+        settled = Line.search([('pos_order_id', '=', self.id)]).pos_order_line_id
+        settled.filtered(lambda l: not l.bn_program).write({'bn_program': POS_KEY})
+        contract.message_post(body=_('POS order %(order)s settled %(amount)s.') % {
+            'order': reference, 'amount': amount})
 
     def _is_paid_in_cash(self):
         self.ensure_one()
@@ -31,7 +149,8 @@ class PosOrder(models.Model):
             donation_lines = order.lines.filtered(
                 lambda l: l.product_id.is_advance_donation and l.price_subtotal_incl > 0
             )
-            if not donation_lines or not order._is_paid_in_cash():
+            if not donation_lines or not order._is_paid_in_cash() \
+                    or order.payment_ids.payment_method_id.filtered('is_advance_donation'):
                 continue
             # receipts already linked to this order (by link or POS reference)
             if Receipt.search_count(['|', ('pos_order_id', '=', order.id), ('pos_reference', '=', order.pos_reference)]):
@@ -66,10 +185,77 @@ class PosOrder(models.Model):
         _logger.info("Advance donation receipt sync: created %s receipt(s).", len(created))
         return created
 
+    # ------------------------------------------------------------------
+    # Refund of an order settled against an open contract
+    # ------------------------------------------------------------------
+    def action_pos_order_paid(self):
+        for refund in self.filtered(lambda o: o.refunded_order_ids and o.state not in ('paid', 'done', 'invoiced')):
+            refund._bn_oc_check_refund_payment()
+        return super().action_pos_order_paid()
+
+    def _bn_oc_check_refund_payment(self):
+        """A refund gives back with the Advance Donation payment method
+        exactly what the contract paid for the orders it undoes: that amount
+        goes back to the contract, not to the donor's hand."""
+        self.ensure_one()
+        currency = self.currency_id
+        given_back = -self._bn_oc_amount()
+        originals = self.refunded_order_ids.sudo().filtered(lambda o: o.advance_donation_id)
+        if not originals and currency.is_zero(given_back):
+            return
+        undone = self._bn_refund_program_orders() & originals if originals else originals
+        expected = sum(order._bn_oc_amount() for order in undone)
+        if currency.compare_amounts(given_back, expected):
+            contracts = undone.advance_donation_id or originals.advance_donation_id
+            raise UserError(_(
+                'Refund %(refund)s must give back %(expected)s with the Advance Donation payment method (it '
+                'returns to the open contract %(contracts)s), and the rest with the method the customer paid '
+                'with. It gives back %(given)s with Advance Donation.',
+                refund=self.name, expected=expected, given=given_back,
+                contracts=', '.join(contracts.mapped('name')) or '-'))
+
+    def _bn_oc_reverse(self, reason):
+        """The order's Advance Donation payment was given back: its contract
+        lines (and disbursement lines) are removed, so what they used returns
+        to the contract's balance (or credit). A closed contract is reopened
+        by a manager first."""
+        if self.env.context.get('bn_after_bounce'):
+            # a bounced cheque given back: the contract's part of the order stays paid
+            return
+        Line = self.env['advance.donation.lines'].sudo()
+        lines = Line.search([('pos_order_id', 'in', self.ids)])
+        if not lines:
+            return
+        closed = lines.advance_donation_id.filtered('is_closed')
+        if closed:
+            raise UserError(_(
+                'The open contract %s is closed: an Advance Donation manager reopens it before this order can '
+                'be taken back.', ', '.join(closed.mapped('name'))))
+        Disbursement = self.env['advance.donation.disbursement.line'].sudo()
+        for order in self.sudo():
+            order_lines = lines.filtered(lambda l: l.pos_order_id == order)
+            if not order_lines:
+                continue
+            contract = order_lines.advance_donation_id
+            self.env.cr.execute('SELECT id FROM advance_donation WHERE id IN %s FOR UPDATE', [tuple(contract.ids)])
+            amount = sum(order_lines.mapped('amount'))
+            credit = sum(order_lines.mapped('remaining_amount'))
+            Disbursement.search([('pos_order_id', '=', order.id)]).unlink()
+            order_lines.unlink()
+            contract.invalidate_recordset()
+            # what the lines used is free again: first for the lines still on credit
+            contract._oc_settle_credit()
+            contract.message_post(body=_(
+                'POS order %(order)s was taken back (%(reason)s): its lines (%(amount)s, of which %(credit)s '
+                'on credit) were removed and the amount returned to the contract.',
+                order=order.pos_reference or order.name, reason=reason, amount=amount, credit=credit))
+
     def _bn_reverse_programs(self, reason):
-        """Its payment taken back: the cash advance donation receipts it made
-        are cancelled, while no advance donation uses them."""
+        """Its payment taken back: what it settled on an open contract is
+        removed again, and the cash advance donation receipts it made are
+        cancelled, while no advance donation uses them."""
         res = super()._bn_reverse_programs(reason)
+        self._bn_oc_reverse(reason)
         Receipt = self.env['advance.donation.receipt'].sudo()
         receipts = Receipt.search([('pos_order_id', 'in', self.ids), ('payment_type', '=', 'cash'),
                                    ('state', '=', 'paid')])

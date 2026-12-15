@@ -106,5 +106,6 @@ class TestLivestockAdvanceDonation(TransactionCase):
     def test_not_livestock_and_open_contract(self):
         donation, animals = self._approved(self.rice)
         self.assertFalse(animals)
-        open_contract, animals = self._approved(self.goat, 'open_contract', total_product_amount=5000)
+        open_contract, animals = self._approved(self.goat, 'open_contract', total_product_amount=5000,
+                                               is_legacy_open_contract=True)
         self.assertFalse(animals)
