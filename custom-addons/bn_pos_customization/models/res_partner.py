@@ -6,7 +6,7 @@ class ResPartner(models.Model):
 
 
     categories = fields.Char('Categories', compute="_compute_category_names", store=True, tracking=True)
-    pos_offline_ref = fields.Char('POS Offline Reference', index=True, copy=False, readonly=True,
+    pos_offline_ref = fields.Char('POS Offline Reference', index='btree_not_null', copy=False, readonly=True,
                                   help="Given by the POS to a donor created while offline: the orders of that "
                                        "donor find the contact by it when they reach the server.")
 

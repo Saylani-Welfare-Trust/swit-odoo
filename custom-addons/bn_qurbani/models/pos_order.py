@@ -41,7 +41,7 @@ class POSOrder(models.Model):
     favor = fields.Char('Favor')
     qurbani = fields.Boolean('Qurbani', default=False)
     # sold offline and not booked when it arrived: to book by hand or refund
-    qurbani_to_book = fields.Boolean('Qurbani to Book', copy=False, readonly=True, index=True)
+    qurbani_to_book = fields.Boolean('Qurbani to Book', copy=False, readonly=True, index='btree_not_null')
 
     def _order_fields(self, ui_order):
         """To get the value of field in pos session to pos order"""

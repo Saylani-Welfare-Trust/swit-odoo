@@ -53,7 +53,7 @@ class QurbaniOrder(models.Model):
 
     is_sync = fields.Boolean('Is Sync')
     # booked from a POS order sold offline: applied once on this reference
-    pos_offline_ref = fields.Char('POS Offline Reference', copy=False, readonly=True, index=True)
+    pos_offline_ref = fields.Char('POS Offline Reference', copy=False, readonly=True, index='btree_not_null')
 
 
     @api.model_create_multi
