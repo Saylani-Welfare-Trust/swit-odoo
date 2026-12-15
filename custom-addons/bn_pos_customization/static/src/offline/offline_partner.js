@@ -58,8 +58,12 @@ patch(PosStore.prototype, {
         }
     },
 
-    /** Keep a donor on this POS until the server has it. */
-    bnSaveOfflinePartner(changes) {
+    /**
+     * Keep a donor on this POS until the server has it.
+     * ``kind`` "patient" (Medical & Health POS): the server registers a patient instead of a donor,
+     * with ``categories`` its tags on this POS and ``extra`` other fields shown here.
+     */
+    bnSaveOfflinePartner(changes, { kind = false, categories = false, extra = {} } = {}) {
         const pending = this.db.load(STORE_KEY, []);
         const existing = changes.id && pending.find((p) => p.id === changes.id);
         const vals = { ...(existing ? existing.bn_offline_vals : {}), ...changes };
@@ -77,12 +81,14 @@ patch(PosStore.prototype, {
             phone: vals.phone || false,
             email: vals.email || false,
             cnic_no: vals.cnic_no || false,
-            categories: `Donor, ${donorTag}`,
+            categories: categories || (existing && existing.bn_offline_kind ? existing.categories : `Donor, ${donorTag}`),
             country_id: country ? [country.id, country.name] : false,
             address: "",
             write_date: false,
             bn_offline_ref: existing ? existing.bn_offline_ref : newRef(),
             bn_offline_vals: vals,
+            bn_offline_kind: kind || (existing ? existing.bn_offline_kind : false) || false,
+            ...extra,
         };
         const others = pending.filter((p) => p.id !== partner.id);
         this.db.save(STORE_KEY, [...others, partner]);
@@ -176,6 +182,7 @@ patch(Order.prototype, {
             json.bn_offline_partner = {
                 ref: partner.bn_offline_ref,
                 vals: partner.bn_offline_vals,
+                kind: partner.bn_offline_kind || false,
                 record: { ...partner },
             };
         }

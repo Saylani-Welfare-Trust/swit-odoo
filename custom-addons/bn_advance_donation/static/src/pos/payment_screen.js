@@ -42,9 +42,10 @@ patch(PaymentScreen.prototype, {
             const amount = adLines.reduce((sum, l) => sum + l.get_amount(), 0);
             let check;
             try {
-                check = await this.orm.call("advance.donation", "check_pos_amount", [contract.id, partner.id, amount]);
-            } catch {
-                return error(_t("Open contracts can only be used online: check the connection, or pay another way."));
+                // offline: checked on the copy kept on this POS (see oc_offline.js)
+                check = await this.pos.bnOcCheck(contract, partner.id, amount);
+            } catch (e) {
+                return error(e?.data?.message || e?.message || _t("The open contract could not be checked."));
             }
             if (check.status === "block") {
                 return error(check.message);
@@ -57,6 +58,20 @@ patch(PaymentScreen.prototype, {
             }
         }
         return super._isOrderValid(...arguments);
+    },
+
+    /** What the order used from its contract stays counted on this POS until the server has it. */
+    async validateOrder(isForceValidate) {
+        const order = this.currentOrder;
+        const contract = orderContract(order);
+        const result = await super.validateOrder(...arguments);
+        if (contract && order.finalized) {
+            const amount = order.get_paymentlines()
+                .filter((l) => l.payment_method.is_advance_donation)
+                .reduce((sum, l) => sum + l.get_amount(), 0);
+            this.pos.bnOcUsedHere(order, contract.id, amount);
+        }
+        return result;
     },
 });
 
