@@ -5,7 +5,7 @@
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
-    'category': 'BytesNode/Technical',
+    'category': 'BytesNode/Relational Fields Lock',
     'depends': ['web', 'base_setup'],
     'data': [
         'views/res_config_settings.xml',
