@@ -31,6 +31,10 @@ class Microfinance(models.Model):
     @api.model
     def bn_pos_mf_loans(self, session_id=False):
         """The loans of this cashier (their record rules) a payment can be taken for."""
+        if not self.env.user.has_group(POS_GROUP):
+            # kept for offline use when the POS loads: a cashier without the right
+            # gets nothing, without an access error logged on every POS load
+            return {'no_access': True, 'loans': [], 'partners': []}
         self._bn_pos_check()
         loans = self.search([
             '|', '|',

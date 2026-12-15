@@ -40,6 +40,12 @@ patch(PosStore.prototype, {
         try {
             const data = await this.env.services.orm.silent.call(
                 "welfare", "bn_pos_wf_requests", [], { session_id: this.pos_session.id });
+            if (data.no_access) {
+                // no POS access for this program: nothing to keep
+                this._wfCache = false;
+                this.bnKeptStop("bnWfRefresh");
+                return;
+            }
             this._bnWfKeepPartners(data.partners);
             this.db.save(STORE_KEY, { requests: data.requests, partners: data.partners, at: new Date().toISOString() });
         } catch (error) {

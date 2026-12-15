@@ -3,7 +3,6 @@
 settle gets a note instead of an error that would leave it stuck on the POS);
 a re-deposit made offline is applied once."""
 from odoo import fields
-from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase, tagged
 from odoo.tools import mute_logger
 
@@ -90,8 +89,9 @@ class TestPosChequeOffline(TransactionCase):
         self.assertIn(self.donor.id, [p['id'] for p in data['partners']])
 
     def test_access(self):
-        with self.assertRaises(AccessError):
-            self.env['pos.order'].with_user(self.plain).bn_pos_cheque_orders(self.config.id)
+        # no POS Cheques right: an empty answer, no access error logged on each POS load
+        self.assertEqual(self.env['pos.order'].with_user(self.plain).bn_pos_cheque_orders(self.config.id),
+                         {'no_access': True, 'orders': [], 'partners': []})
 
     # -- settle -----------------------------------------------------------------
 

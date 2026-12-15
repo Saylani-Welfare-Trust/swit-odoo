@@ -35,6 +35,10 @@ class Welfare(models.Model):
     def bn_pos_wf_requests(self, session_id=False):
         """The requests of this cashier (their record rules) with a line to
         pay this month or next, or a Marfat line to take back."""
+        if not self.env.user.has_group(POS_GROUP):
+            # kept for offline use when the POS loads: a cashier without the right
+            # gets nothing, without an access error logged on every POS load
+            return {'no_access': True, 'requests': [], 'partners': []}
         self._bn_pos_check_access()
         start = fields.Date.today().replace(day=1)
         window = [('collection_date', '>=', start), ('collection_date', '<', start + relativedelta(months=2))]

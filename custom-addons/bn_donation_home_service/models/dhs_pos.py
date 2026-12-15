@@ -35,6 +35,10 @@ class DonationHomeService(models.Model):
     @api.model
     def bn_pos_dhs_requests(self, session_id=False):
         """The Home Services of this cashier (their record rules) to settle."""
+        if not self.env.user.has_group(POS_GROUP):
+            # kept for offline use when the POS loads: a cashier without the right
+            # gets nothing, without an access error logged on every POS load
+            return {'no_access': True, 'requests': [], 'partners': []}
         self._bn_pos_check_access()
         return self.search([('state', 'in', SETTLE_STATES)])._bn_pos_entries(session_id)
 

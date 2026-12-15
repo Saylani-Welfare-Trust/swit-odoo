@@ -84,8 +84,9 @@ class TestDonationHomeServicePosOffline(TransactionCase):
     def test_orders_kept_on_the_pos(self):
         gate_in, draft, paid = self._record('gate_in'), self._record('draft'), self._record('paid')
         DHS = self.env['donation.home.service']
-        with self.assertRaises(AccessError):
-            DHS.with_user(self.no_pos).bn_pos_dhs_requests(self.session.id)
+        # no Home Service POS right: an empty answer, no access error logged on each POS load
+        self.assertEqual(DHS.with_user(self.no_pos).bn_pos_dhs_requests(self.session.id),
+                         {'no_access': True, 'requests': [], 'partners': []})
         data = DHS.with_user(self.cashier).bn_pos_dhs_requests(self.session.id)
         ids = [r['id'] for r in data['requests']]
         self.assertIn(gate_in.id, ids)
