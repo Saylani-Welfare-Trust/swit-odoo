@@ -17,7 +17,7 @@
                 <field name="location_id" readonly="1" />
                 <field name="analytical_account_id" string="Branch" />
                 <field name="quantity" optional="hide" readonly="1" />
-                <field name="customer_note" optional="show" />
+                <field name="customer_note" invisible="1" />
                 <field name="state" widget="badge" decoration-warning="state == 'draft'" decoration-success="state in ['approval']" decoration-danger="state == 'cancel'" readonly="1" />
 
             </tree>
@@ -67,7 +67,7 @@
                         <group>
                             <field name="donor_id" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                             <field name="favor" readonly="1" invisible="not favor" />
-                            <field name="customer_note" />
+                            <field name="customer_note" invisible="1" />
                             <field name="product_id" readonly="1" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                             <field name="product_uom_id" options="{'no_open': True}" />
                             <field name="picking_type_id" domain="[('program_type', '=', 'donation_in_kind')]" style="pointer-events: none;" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
