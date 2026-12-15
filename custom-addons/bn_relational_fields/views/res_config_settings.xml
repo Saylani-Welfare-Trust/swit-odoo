@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form_relational_lock" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.bn.relational.fields</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base_setup.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@name='integration']" position="before">
+                <block title="Relational Fields" name="relational_fields">
+                    <setting id="relational_allow_create_open"
+                             help="Off: many2one / many2many fields only select existing records (no Create, Create and Edit, or Open). Reload the page after saving.">
+                        <field name="relational_allow_create_open"/>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+</odoo>
