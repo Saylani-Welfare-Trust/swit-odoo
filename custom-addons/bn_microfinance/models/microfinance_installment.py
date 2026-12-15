@@ -20,7 +20,9 @@ state_selection = [
     ('draft', 'Draft'),
     ('pending', 'Pending'),
     ('paid', 'Paid'),
-    ('bounced', 'Bounced')
+    ('bounced', 'Bounced'),
+    # paid by a cheque cancelled before it was deposited (pos.cheque)
+    ('cancel', 'Cancelled'),
 ]
 
 
@@ -145,41 +147,4 @@ class MicrofinanceInstallment(models.Model):
             'donee_id': microfinance_request.donee_id.id,
             'deposit_id': deposit.id,
             'message': f"Security deposit {deposit.name} received",
-        }
-    @api.model
-    def get_microfinance_security_deposit(self, data):
-        microfinance_request = self.env['microfinance'].search([
-            '|',
-            ('name', '=', data['microfinance_request_no']),
-            ('old_system_record', '=', data['microfinance_request_no'])
-        ], limit=1)
-
-        if not microfinance_request:
-            return {
-                'status': "error",
-                'body': "No request found against enter number."
-            }
-
-        security_deposit = self.search([('microfinance_id', '=', microfinance_request.id), ('payment_type', '=', 'security')],
-                                       order='id desc', limit=1)
-        
-        if security_deposit:
-            return {
-                'status': "success",
-                'id': microfinance_request.id,
-                'donee_id': microfinance_request.donee_id.id,
-                'deposit_id': security_deposit.id,
-                'amount': security_deposit.amount,
-                'state': security_deposit.state,
-                'deposit_exists': True
-            }
-        
-        # Return microfinance info even if no deposit exists, so POS can create it
-        return {
-            'status': "success",
-            'id': microfinance_request.id,
-            'donee_id': microfinance_request.donee_id.id,
-            'deposit_id': False,
-            'amount': microfinance_request.security_deposit,
-            'deposit_exists': False
         }

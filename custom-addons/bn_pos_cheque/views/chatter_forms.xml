@@ -7,6 +7,9 @@
         <field name="model">pos.cheque</field>
         <field name="arch" type="xml">
             <form string="POS Cheque" create="0" edit="1" delete="0">
+                <header>
+                    <button string="Cancel Cheque" name="action_open_cancel_wizard" type="object" groups="bn_pos_cheque.pos_cheque_menu_group,point_of_sale.group_pos_manager" invisible="state != 'draft'"/>
+                </header>
                 <sheet>
                     <group>
                         <field name="order_reference" readonly="1"/>

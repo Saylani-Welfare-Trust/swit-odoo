@@ -11,7 +11,7 @@ from odoo import api, fields, models
 # document fields whose change moves the plan lines of its program lines
 PARENT_KEYS = {'state', 'order_type', 'delivery_date', 'donee_id', 'donor_id', 'product_id', 'product_amount',
                'warehouse_location_id', 'recovered_location_id', 'pos_config_id', 'pos_session_id',
-               'microfinance_scheme_line_id', 'name', 'approved_date', 'node_id'}
+               'microfinance_scheme_line_id', 'name', 'approved_date', 'node_id', 'warehouse_id'}
 
 
 def _relevant(vals):
@@ -318,6 +318,8 @@ class MedicalEquipmentLinePlanning(models.Model):
         state = request.state
         goods = ('tentative' if state in MEDICAL_TENTATIVE else 'planned' if state in MEDICAL_PLANNED else 'done')
         common = {'program': 'medical_equipment', 'source_node_id': request.node_id, 'partner_id': request.donee_id,
+                  # the request's Ship From warehouse (its branch may run several)
+                  'source_warehouse_id': request.warehouse_id,
                   'source_name': '%s · %s' % (request.name, self.product_id.display_name or '')}
         # no date of its own: the day the request is approved (kept afterwards)
         values = [dict(common, source_role='main', date=_existing_date(self) or fields.Date.context_today(self),

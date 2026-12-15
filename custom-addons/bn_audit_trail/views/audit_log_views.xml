@@ -43,7 +43,9 @@
                             <field name="parent_id" invisible="not parent_id"/>
                         </group>
                     </group>
-                    <field name="summary"/>
+                    <group>
+                        <field name="summary"/>
+                    </group>
                     <notebook>
                         <page string="Field Changes (Before / After)" name="changes"
                               invisible="method not in ('create', 'write')">

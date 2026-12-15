@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_report_open_contract_statement" model="ir.actions.report">
+        <field name="name">Open Contract Statement</field>
+        <field name="model">advance.donation</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">bn_advance_donation.report_open_contract_statement</field>
+        <field name="report_file">bn_advance_donation.report_open_contract_statement</field>
+        <field name="binding_model_id" eval="False"/>
+        <field name="print_report_name">'Open Contract Statement - %s' % (object.name)</field>
+    </record>
+
+    <template id="report_open_contract_statement">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="web.external_layout">
+                    <div class="page" style="font-size: 12px;">
+                        <h3 class="text-center mb-1"><b>Open Contract Statement</b></h3>
+                        <div class="text-center mb-3">
+                            <b><t t-esc="o.name"/></b>
+                            <t t-if="o.is_closed"> · <span class="text-danger">Closed</span></t>
+                        </div>
+                        <table class="table table-sm mb-3">
+                            <tr>
+                                <td><b>Donor:</b> <t t-esc="o.donor_id.name"/></td>
+                                <td><b>Category:</b> <t t-esc="o.category_id.name"/></td>
+                                <td><b>Approved On:</b> <span t-field="o.approved_date"/></td>
+                            </tr>
+                            <tr>
+                                <td><b>Contract Amount:</b> <span t-field="o.total_product_amount"/></td>
+                                <td><b>Credit:</b>
+                                    <t t-if="o.credit_limit_active">up to <span t-field="o.credit_limit"/></t>
+                                    <t t-else="">not allowed</t>
+                                </td>
+                                <td><b>Printed On:</b> <t t-esc="context_timestamp(datetime.datetime.now()).strftime('%d-%m-%Y %H:%M')"/></td>
+                            </tr>
+                            <tr t-if="o.is_closed">
+                                <td><b>Closed On:</b> <span t-field="o.closed_date"/></td>
+                                <td><b>Closed By:</b> <t t-esc="o.closed_by_id.name"/></td>
+                                <td><b>Remarks:</b> <t t-esc="o.close_remarks"/></td>
+                            </tr>
+                        </table>
+
+                        <table class="table table-sm mb-3">
+                            <thead style="background:#808080;color:#fff;">
+                                <tr>
+                                    <th class="text-end">Funded</th>
+                                    <th class="text-end">Used</th>
+                                    <th class="text-end">Balance</th>
+                                    <th class="text-end">Credit Used</th>
+                                    <th class="text-end">Available</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td class="text-end"><span t-field="o.oc_funded_amount"/></td>
+                                    <td class="text-end"><span t-field="o.oc_used_amount"/></td>
+                                    <td class="text-end"><span t-field="o.oc_balance"/></td>
+                                    <td class="text-end"><span t-field="o.oc_credit_used"/></td>
+                                    <td class="text-end"><span t-field="o.oc_available"/></td>
+                                </tr>
+                            </tbody>
+                        </table>
+
+                        <h5>Funding (donor receipts)</h5>
+                        <table class="table table-sm table-bordered mb-3">
+                            <thead>
+                                <tr><th>Receipt</th><th>Receipt Date</th><th>Used On</th><th class="text-end">Amount</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="o.donation_slip_usage_lines.sorted('id')" t-as="u">
+                                    <td><t t-esc="u.donation_slip_id.name"/></td>
+                                    <td><span t-field="u.donation_slip_id.date"/></td>
+                                    <td><span t-field="u.receipt_date"/></td>
+                                    <td class="text-end"><span t-field="u.usage_amount"/></td>
+                                </tr>
+                                <tr t-if="not o.donation_slip_usage_lines"><td colspan="4" class="text-center text-muted">No receipts yet</td></tr>
+                            </tbody>
+                        </table>
+
+                        <h5>Settled in the POS</h5>
+                        <table class="table table-sm table-bordered">
+                            <thead>
+                                <tr>
+                                    <th>Date</th><th>POS Order</th><th>Product</th>
+                                    <th class="text-end">Amount</th><th class="text-end">From Balance</th><th class="text-end">On Credit</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="o.advance_donation_lines.sorted(lambda l: (l.date or o.create_date.date(), l.id))" t-as="l">
+                                    <td><span t-field="l.date"/></td>
+                                    <td><t t-esc="l.comment or l.pos_order_id.name or ''"/></td>
+                                    <td><t t-esc="l.description or l.product_id.display_name"/></td>
+                                    <td class="text-end"><span t-field="l.amount"/></td>
+                                    <td class="text-end"><span t-field="l.paid_amount"/></td>
+                                    <td class="text-end"><span t-field="l.remaining_amount"/></td>
+                                </tr>
+                                <tr t-if="not o.advance_donation_lines"><td colspan="6" class="text-center text-muted">Nothing settled yet</td></tr>
+                                <tr t-if="o.advance_donation_lines" style="font-weight: bold;">
+                                    <td colspan="3" class="text-end">Totals</td>
+                                    <td class="text-end"><t t-esc="sum(o.advance_donation_lines.mapped('amount'))" t-options="{'widget': 'monetary', 'display_currency': o.currency_id}"/></td>
+                                    <td class="text-end"><t t-esc="sum(o.advance_donation_lines.mapped('paid_amount'))" t-options="{'widget': 'monetary', 'display_currency': o.currency_id}"/></td>
+                                    <td class="text-end"><t t-esc="sum(o.advance_donation_lines.mapped('remaining_amount'))" t-options="{'widget': 'monetary', 'display_currency': o.currency_id}"/></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p class="text-muted small">Orders refunded are no longer listed: their amount went back to the contract.</p>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

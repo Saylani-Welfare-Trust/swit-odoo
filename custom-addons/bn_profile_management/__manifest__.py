@@ -1,6 +1,6 @@
 {
     'name': 'Profile Management',
-    'version': '17.0.1.9.4',
+    'version': '17.0.1.9.7',
     'summary': 'Layer above Contacts',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
@@ -19,6 +19,7 @@
         'security/group.xml',
         'security/access_right.xml',
         'security/ir.model.access.csv',
+        'data/server_action.xml',
         'views/res_partner.xml',
         'views/account_move.xml',
         'views/res_company.xml',

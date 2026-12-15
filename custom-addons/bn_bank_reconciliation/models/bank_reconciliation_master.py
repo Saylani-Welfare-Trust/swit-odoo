@@ -274,7 +274,8 @@ class BankReconciliationMaster(models.Model):
             record.total_debit = total_debit
             record.total_credit = total_credit
             record.total_amount = total_amount
-            record.closing_balance = record.opening_balance + total_debit - total_credit
+            # On the statement Credit is money in, Debit money out
+            record.closing_balance = record.opening_balance - total_debit + total_credit
 
     def _get_candidate_move_line_domain(self, transaction=None):
         """Journal items a statement line can be compared with: the items of the
@@ -456,10 +457,10 @@ class BankReconciliationMaster(models.Model):
         self.reconciled_ids.write({'active': False})
         self.transaction_ids._release_move_lines()
         # Entries created for statement lines with no entry in Odoo are not needed any more
-        self.env['account.move'].search([
+        self.env['bank.reconciliation.reconciled']._undo_created_moves(self.env['account.move'].search([
             ('bank_reconciliation_created_id', '=', self.id),
-            ('state', '=', 'draft'),
-        ]).button_cancel()
+            ('state', 'in', ('draft', 'posted')),
+        ]), _('reconciliation %s cancelled') % self.name)
         
         self.transaction_ids.write({
             'state': 'draft',

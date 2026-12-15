@@ -85,7 +85,7 @@ class TestMicrofinanceScheme(TransactionCase):
         self.scheme.write({'monthly_recovery_days': 0, 'daily_recovery_days': 15})
         loan.invalidate_recordset(['can_send_to_recovery'])
         self.assertFalse(loan.can_send_to_recovery, 'daily days do not apply to a monthly loan')
-        with self.assertRaises(Exception):
+        with self.assertRaises(Exception), mute_logger('odoo.sql_db'):
             with self.env.cr.savepoint():
                 self.scheme.daily_recovery_days = -1
                 self.scheme.flush_recordset()

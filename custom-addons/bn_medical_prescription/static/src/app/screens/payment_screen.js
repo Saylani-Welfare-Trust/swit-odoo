@@ -2,7 +2,8 @@
 
 import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment_screen";
 import { ErrorPopup } from "@point_of_sale/app/errors/popups/error_popup";
-import { ConnectionLostError, RPCError } from "@web/core/network/rpc_service";
+import { RPCError } from "@web/core/network/rpc_service";
+import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
 import { patch } from "@web/core/utils/patch";
 import { _t } from "@web/core/l10n/translation";
 
@@ -19,7 +20,7 @@ patch(PaymentScreen.prototype, {
                 ]);
             } catch (error) {
                 // offline, the order is billed when it syncs
-                if (!(error instanceof ConnectionLostError)) {
+                if (!isConnectionLost(error)) {
                     await this.popup.add(ErrorPopup, {
                         title: _t("Prescription can't be billed"),
                         body: error instanceof RPCError ? error.data.message : String(error),
@@ -28,7 +29,11 @@ patch(PaymentScreen.prototype, {
                 }
             }
         }
-        return super.validateOrder(...arguments);
+        const result = await super.validateOrder(...arguments);
+        if (order?.medical_prescription_id && order.finalized) {
+            this.pos.bnMedicalBilledHere(order.medical_prescription_id);
+        }
+        return result;
     },
 
     /** The paid till made its draft prescription on the server: print its number */

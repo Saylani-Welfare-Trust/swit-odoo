@@ -168,6 +168,10 @@ class ResPartnerCategory(models.Model):
         for tag in self.sudo():
             show = bool(tag.registration_program_code and tag.registration_program_active)
             menus = tag.with_context(active_test=False).program_menu_ids
+            if not self.env.registry.ready:
+                # module upgrade: a menu an administrator changed stays as set
+                kept = self.env['ir.model.data']._bn_kept_ids(menus)
+                menus = menus.filtered(lambda m: m.id not in kept)
             changed = menus.filtered(lambda m: m.active != show)
             if changed:
                 changed.write({'active': show})
@@ -441,8 +445,11 @@ class ResPartnerCategory(models.Model):
         """Create/update/hide the dedicated Profile Management menu for this tag."""
         self.ensure_one()
         MasterView = self.env.ref
+        # module upgrade: a menu an administrator changed stays as set
+        menu_kept = bool(self.profile_menu_id) and not self.env.registry.ready and bool(
+            self.env['ir.model.data']._bn_kept_ids(self.profile_menu_id))
         if not self.is_profile_type:
-            if self.profile_menu_id:
+            if self.profile_menu_id and not menu_kept:
                 self.profile_menu_id.active = False
             return
 
@@ -488,7 +495,8 @@ class ResPartnerCategory(models.Model):
             self.profile_action_id = action.id
 
         if self.profile_menu_id:
-            self.profile_menu_id.write({'name': self.name, 'active': True})
+            if not menu_kept:
+                self.profile_menu_id.write({'name': self.name, 'active': True})
         else:
             menu = self.env['ir.ui.menu'].create({
                 'name': self.name,

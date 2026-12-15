@@ -11,6 +11,24 @@
             </xpath>
             <xpath expr="//field[@name='fiscal_position_id']" position="after">
                 <field name="qurbani" readonly="1" />
+                <field name="qurbani_to_book" readonly="1" invisible="not qurbani_to_book"/>
+            </xpath>
+            <xpath expr="//header" position="inside">
+                <button name="action_qurbani_booked" type="object" string="Qurbani Booked by Hand"
+                        invisible="not qurbani_to_book" groups="point_of_sale.group_pos_manager"
+                        confirm="The Qurbani of this order is booked by hand (or the order refunded)?"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- sold offline, not booked when it arrived: book by hand or refund -->
+    <record id="view_pos_order_filter_inherit_bn_qurbani" model="ir.ui.view">
+        <field name="name">pos.order.search.inherit.bn.qurbani</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_order_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[1]" position="before">
+                <filter name="qurbani_to_book" string="Qurbani to Book" domain="[('qurbani_to_book', '=', True)]"/>
             </xpath>
         </field>
     </record>

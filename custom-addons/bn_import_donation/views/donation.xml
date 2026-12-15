@@ -65,8 +65,9 @@
                             <field name="is_fee" invisible="1" />
                             <field name="donor_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="state == 'posted'" />
                             <label for="product_id" string="Product" invisible="is_fee" />
-                            <label for="product_id" string="Course" invisible="not is_fee" />
+                            <label for="product_id" string="Fee Product" invisible="not is_fee" />
                             <field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" readonly="state == 'posted'" nolabel="1" />
+                            <field name="course" readonly="1" invisible="not is_fee" />
                             <field name="transaction_id" readonly="state == 'posted'" />
                         </group>
                         <group name="donation_col_2">

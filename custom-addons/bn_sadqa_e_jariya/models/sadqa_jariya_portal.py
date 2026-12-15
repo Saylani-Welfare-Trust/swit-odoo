@@ -11,6 +11,7 @@ from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 
 from .sadqa_jariya import FORM_KINDS
+from odoo.addons.bn_master_setup import portal_http
 
 # a completed inquiry is reopened before the Final Approval
 REOPEN_STATES = ('inquiry', 'hod_approve', 'committee_approval')
@@ -61,7 +62,8 @@ class SadqaJariya(models.Model):
         # payload is not logged, it may hold the donee's password
         _logger.info("Sadqa e Jariya portal call %s", operation)
         try:
-            response = requests.post(url, headers=headers, json=body, timeout=30)
+            # one kept-alive connection for every page and acknowledgement of a sync
+            response = portal_http.session().post(url, headers=headers, json=body, timeout=30)
         except requests.exceptions.RequestException as e:
             raise UserError(_("Portal %s failed: %s") % (operation, e))
         try:
@@ -289,7 +291,6 @@ class SadqaJariya(models.Model):
             raise UserError(_("Donee %s has no portal login yet, use Send Form.") % donee.name)
         password = self._generate_portal_password()
         self._portal_call('resetDoneePassword', {'doneeOdooId': donee.id, 'password': password})
-        # kept as soon as the portal has it; sudo: the field is the Portal Password group's
         donee.sudo().sadqa_portal_password = password
         if not self._portal_login_channel():
             self.message_post(body=_("🔑 Portal password reset, login %s given to the donee by hand "
@@ -297,13 +298,14 @@ class SadqaJariya(models.Model):
             return self._portal_login_by_hand(_('Reset Portal Password'), donee.sadqa_portal_login, password)
         channel, errors = self._send_portal_login(donee.sadqa_portal_login, password)
         if not channel:
-            # a warning, not an error: an error would undo the kept password while the portal already has it
-            self.message_post(body=_("⚠️ Portal password reset (login %s) but it could not be sent to the donee (%s). "
-                                     "The new password is on the donee's profile for the Portal Password group, "
-                                     "or reset it again.") % (donee.sadqa_portal_login, '; '.join(errors)))
+            # not an error: that would undo the kept password while the portal already has it
+            error = '; '.join(errors)
+            self.message_post(body=_("⚠️ Portal password reset (login %s) but it could not be sent: %s. The new password is on "
+                                     "the donee's profile for the Portal Password group, or reset it again.") % (
+                                         donee.sadqa_portal_login, error))
             return self._show_notification(_('Reset Portal Password'), _(
-                "Password changed on the portal, but it could not be sent to the donee (%s). It is on the donee's "
-                "profile for the Portal Password group, or reset it again.") % '; '.join(errors), 'warning')
+                "Password changed on the portal, but it could not be sent (%s). It is on the donee's profile "
+                "for the Portal Password group, or reset it again.") % error, 'warning')
         sent = self._portal_login_sent_note(channel, errors)
         self.message_post(body=_("🔑 Portal password reset, login %s sent %s to %s.") % (donee.sadqa_portal_login, sent, donee.mobile))
         return self._show_notification(_('Reset Portal Password'), _('New password sent to the donee %s.') % sent,

@@ -27,34 +27,36 @@ class DonationHomeServiceLine(models.Model):
         compute='_compute_on_hand_qty', compute_sudo=True
     )
     
-    @api.model
     def _source_location(self):
-        """Where Medical Equipment is shipped from: the source of the Medical
-        Equipment operation type of the user's warehouse (as Validate uses it)."""
+        """Where the line's equipment is shipped from: the request's Ship From
+        warehouse, else every warehouse of its Branch / Site (as Validate uses them)."""
+        request = self[:1].medical_equipment_id
+        if request:
+            return request._me_source_locations()
         picking_type = self.env['stock.warehouse']._get_program_type('medical_equipment')
         return picking_type.default_location_src_id
 
     @api.model
     def _lots_on_hand_domain(self, product, location):
         return [('product_id', '=', product.id), ('lot_consume', '=', False),
-                ('quant_ids', 'any', [('location_id', 'child_of', location.id), ('quantity', '>', 0)])]
+                ('quant_ids', 'any', [('location_id', 'child_of', location.ids), ('quantity', '>', 0)])]
 
-    @api.depends('product_id')
+    @api.depends('product_id', 'medical_equipment_id.warehouse_id', 'medical_equipment_id.service_node_id', 'medical_equipment_id.source_location_id')
     def _compute_on_hand_qty(self):
-        location = self._source_location()
         for rec in self:
+            location = rec._source_location() if rec.product_id else False
             # stock levels as superuser: approvers and auditors have no Inventory rights
             # (qty_available also reads the product's kits / bills of materials)
-            rec.on_hand_qty = rec.product_id.sudo().with_context(location=location.id).qty_available \
-                if rec.product_id and location else 0.0
+            rec.on_hand_qty = rec.product_id.sudo().with_context(location=location.ids).qty_available \
+                if location else 0.0
 
-    @api.depends('product_id')
+    @api.depends('product_id', 'medical_equipment_id.warehouse_id', 'medical_equipment_id.service_node_id', 'medical_equipment_id.source_location_id')
     def _compute_allowed_lot_ids(self):
-        location = self._source_location()
         Lot = self.env['stock.lot']
         for rec in self:
+            location = rec._source_location() if rec.product_id else False
             rec.allowed_lot_ids = Lot.search(self._lots_on_hand_domain(rec.product_id, location)) \
-                if rec.product_id and location else Lot
+                if location else Lot
     actual_deposit_percentage = fields.Float(
         string='Actual Deposit Percentage (%)',
         related='medical_equipment_id.actual_deposit_percentage',
@@ -110,14 +112,13 @@ class DonationHomeServiceLine(models.Model):
             source_location = self._source_location()
 
             if source_location:
-                # Get available quantity for the product at source location
-                qty_available = self.env['stock.quant']._get_available_quantity(
-                    self.product_id, source_location
-                )
+                # Get available quantity for the product at source location(s)
+                qty_available = sum(self.env['stock.quant']._get_available_quantity(
+                    self.product_id, location) for location in source_location)
 
                 # Validate quantity
                 if self.quantity > qty_available:
                     raise ValidationError(_(
                         "You have entered a quantity greater than the available quantity "
                         "in %s (Available: %s, Entered: %s)"
-                    ) % (source_location.display_name, qty_available, self.quantity))
+                    ) % (', '.join(source_location.mapped('display_name')), qty_available, self.quantity))

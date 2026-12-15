@@ -13,8 +13,8 @@ class TestPosLocation(TransactionCase):
         env = cls.env
         cls.warehouse = env['stock.warehouse'].create({'name': 'DIN Counter WH', 'code': 'DINC'})
         cls.donor = env['res.partner'].create({'name': 'DIN Donor'})
-        cls.product = env['product.product'].create({
-            'name': 'DIN Rice', 'detailed_type': 'product', 'standard_price': 100, 'is_donation_in_kind': True})
+        cls.product = env['product.template'].create({
+            'name': 'DIN Rice', 'detailed_type': 'product', 'standard_price': 100, 'is_donation_in_kind': True}).product_variant_id
         env['donation.in.kind.config'].search([]).unlink()
 
     def _create(self, warehouse):
@@ -67,15 +67,31 @@ class TestPosLocation(TransactionCase):
         self.assertTrue(self.env['donation.in.kind'].with_user(cashier)._check_din_pos_access() is None)
 
     def test_draft_transfer(self):
-        """A Draft donation moves on by its Transfer: a button on the form, and the
-        Action menu entry (which was called on no record and always refused)."""
+        """A Draft donation moves on by its Transfer, from the POS > Donation In
+        Kind list only: no Transfer button on the form, no Action menu entry."""
         din = self.env['donation.in.kind'].browse(self._create(self.warehouse)['id'])
         self.assertEqual(din.state, 'draft')
         self.env.user.groups_id |= self.env.ref('bn_donation_in_kind.donation_in_kind_user_group')
+        Location = self.env['stock.location']
+        sdc = Location.create({
+            'name': 'SDC', 'usage': 'view',
+            'location_id': self.env.ref('stock.stock_location_locations').id,
+        })
+        karachi = Location.create({'name': 'Karachi', 'usage': 'view', 'location_id': sdc.id})
+        logistics = Location.create({'name': 'Highway Hub Logistics', 'usage': 'view', 'location_id': karachi.id})
+        target = Location.create({'name': 'Donation in Kind', 'usage': 'internal', 'location_id': logistics.id})
+        self.assertEqual(target.location_id.location_id.location_id.name, 'SDC')
+
         arch = din.get_views([(False, 'form')])['views']['form']['arch']
-        self.assertIn('action_open_transfer_wizard', arch)
-        server_action = self.env.ref('bn_donation_in_kind.transfer_din_records_server_action')
-        action = server_action.with_context(active_model='donation.in.kind', active_ids=din.ids,
-                                            active_id=din.id).run()
+        self.assertNotIn('action_open_transfer_wizard', arch, 'no Transfer button on the form')
+        self.assertFalse(self.env.ref('bn_donation_in_kind.transfer_din_records_server_action',
+                                      raise_if_not_found=False), 'no Transfer server action')
+        self.assertFalse(self.env['ir.actions.server'].search([
+            ('binding_model_id.model', '=', 'donation.in.kind')]), 'nothing in the Action menu')
+        pos_list = self.env.ref('bn_donation_in_kind.pos_donation_in_kind_tree_view')
+        self.assertIn('action_open_transfer_wizard', pos_list.arch, 'the POS list keeps Transfer')
+        action = din.with_context(active_model='donation.in.kind', active_ids=din.ids,
+                                  active_id=din.id).action_open_transfer_wizard()
         self.assertEqual(action['res_model'], 'donation.in.kind.transfer.wizard')
         self.assertEqual(action['context']['active_ids'], din.ids)
+        self.assertEqual(action['context']['default_location_id'], target.id)

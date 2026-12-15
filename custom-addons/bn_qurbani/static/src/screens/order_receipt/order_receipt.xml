@@ -116,14 +116,7 @@
             <t t-else="">
                 <div name="custom-details" class="row mb-2" style="font-size: 11px;">
                     <div class="col-6">
-                        <div>
-                            <strong>DN #:</strong>
-                            <t t-set="city_code" t-value="order.branch_code or 'UNK'"/>
-                            <t t-set="counter" t-value="order.counter or '0'"/>
-                            <t t-set="current_year" t-value="new Date(order.date).getFullYear()"/>
-                            <t t-set="pos_order_seq" t-value="order.pos_order_seq or '0000'"/>
-                            <span class="fw-medium"><t t-esc="city_code"/>-C<t t-esc="counter"/>-<t t-esc="current_year"/>-<t t-esc="pos_order_seq"/></span>
-                        </div>
+                        <t t-call="bn_pos_customization.ReceiptDnNumber"/>
                         <!-- name kept: other modules (Medical & Health) extend this line -->
                         <div name="footer-custom-donor">
                             <strong>Donor Name:</strong>

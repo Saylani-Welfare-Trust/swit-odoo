@@ -40,11 +40,8 @@ patch(PosStore.prototype, {
     },
 
     async fetchMedicalPrescriptions({ partnerId = false, term = "" } = {}) {
-        return await this.orm.call("pos.session", "pos_get_medical_prescriptions", [
-            [this.pos_session.id],
-            partnerId,
-            term,
-        ]);
+        // offline: from the copy kept on this POS (offline/medical_offline.js)
+        return await this.bnMedicalPrescriptions({ partnerId, term });
     },
 
     async offerMedicalPrescriptions(partner) {
@@ -90,7 +87,12 @@ patch(PosStore.prototype, {
             ...new Set(prescription.lines.map((line) => line.product_id)),
         ].filter((id) => !this.db.get_product_by_id(id));
         if (missingIds.length) {
-            await this._addProducts(missingIds, false);
+            try {
+                await this._addProducts(missingIds, false);
+            } catch (error) {
+                // offline: only the products already loaded can be billed
+                console.warn("Medical & Health: products not loaded", error);
+            }
         }
         const unavailable = prescription.lines.filter((line) => !this.db.get_product_by_id(line.product_id));
         if (unavailable.length) {
@@ -171,10 +173,7 @@ patch(PosStore.prototype, {
         }
 
         const products = [...new Set(lines.map((line) => line.get_product()))];
-        const doctors = await this.orm.call("pos.session", "pos_get_medical_doctors", [
-            [this.pos_session.id],
-            products.map((product) => product.id),
-        ]);
+        const doctors = await this.bnMedicalDoctors(products.map((product) => product.id));
         if (!doctors.length) {
             await this.popup.add(ErrorPopup, {
                 title: _t("No doctor for these products"),

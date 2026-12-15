@@ -80,3 +80,25 @@ class TestOneContactPerPerson(ProfileCase):
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             other.sudo().write({'primary_registration_id': 'REG-T-0001'})
         self.assertEqual(self.Partner._find_person(registration_id='REG-T-0001'), self.person)
+
+    def test_pos_customers_are_donors_only(self):
+        """The till loads and searches donors only; a donee's contact reaches it
+        only as the customer of an order it already has (lookup by id)."""
+        donor = self.Partner.create({'name': 'Till Donor', 'mobile': '3001500020',
+                                     'category_id': [(6, 0, [self.donor.id, self.individual.id])]})
+        config = self.env['pos.config'].create({'name': 'Donor Till'})
+        loaded = [row[0] for row in config.get_limited_partners_loading()]
+        self.assertNotIn(self.person.id, loaded, 'a donee is not loaded')
+        tagged_donors = self.Partner.search_count([('category_id', 'in', self.donor.ids)])
+        self.assertTrue(donor.id in loaded or tagged_donors > 100)
+        Session = self.env['pos.session']
+        found = Session.get_pos_ui_res_partner_by_params({'domain': [('name', 'ilike', 'Existing Person')]})
+        self.assertFalse(found, 'searching does not bring a donee to the till')
+        found = Session.get_pos_ui_res_partner_by_params({'domain': [('name', 'ilike', 'Till Donor')]})
+        self.assertEqual([p['id'] for p in found], donor.ids)
+        found = Session.get_pos_ui_res_partner_by_params({'domain': [('id', 'in', self.person.ids)]})
+        self.assertEqual([p['id'] for p in found], self.person.ids, 'customer of an existing order')
+        # the donee who also donates becomes a POS customer by getting the tag
+        self.person._add_person_tags(self.donor)
+        found = Session.get_pos_ui_res_partner_by_params({'domain': [('name', 'ilike', 'Existing Person')]})
+        self.assertEqual([p['id'] for p in found], self.person.ids)

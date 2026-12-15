@@ -6,6 +6,11 @@ import { useService } from "@web/core/utils/hooks";
 import { debounce } from "@web/core/utils/timing";
 import { _t } from "@web/core/l10n/translation";
 import { onMounted, useRef, useState } from "@odoo/owl";
+import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
+import { isMedicalPatient } from "@bn_medical_pos/app/utils";
+
+// patients shown by a search
+const SEARCH_LIMIT = 20;
 
 /**
  * Search the registered patients (donees tagged Medical) or register a new one.
@@ -42,6 +47,7 @@ export class PatientPopup extends AbstractAwaitablePopup {
             searching: false,
             saving: false,
             error: "",
+            offline: false,
             form: { name: "", mobile: "", cnic_no: "", date_of_birth: "" },
         });
 
@@ -65,16 +71,23 @@ export class PatientPopup extends AbstractAwaitablePopup {
         this.state.searching = true;
         this.state.error = "";
         try {
-            const patients = await this.orm.call(
+            const patients = await this.orm.silent.call(
                 "pos.session",
                 "mh_search_patients",
-                [[this.pos.pos_session.id], this.state.term, 20]
+                [[this.pos.pos_session.id], this.state.term, SEARCH_LIMIT]
             );
             if (request === this.searchRequest) {
                 this.state.patients = patients;
+                this.state.offline = false;
             }
         } catch (error) {
-            if (request === this.searchRequest) {
+            if (isConnectionLost(error)) {
+                // offline: the patients kept on this counter
+                if (request === this.searchRequest) {
+                    this.state.patients = this.localPatients(this.state.term);
+                    this.state.offline = true;
+                }
+            } else if (request === this.searchRequest) {
                 this.state.patients = [];
                 this.state.error = this.errorMessage(error);
             }
@@ -83,6 +96,15 @@ export class PatientPopup extends AbstractAwaitablePopup {
                 this.state.searching = false;
             }
         }
+    }
+
+    /** Patients kept on this counter matching the term (name, mobile, CNIC, registration ID). */
+    localPatients(term) {
+        const db = this.pos.db;
+        term = (term || "").trim();
+        return (term ? db.search_partner(term) : db.get_partners_sorted(1000))
+            .filter(isMedicalPatient)
+            .slice(0, SEARCH_LIMIT);
     }
 
     onSearchKeydown(ev) {
@@ -179,17 +201,41 @@ export class PatientPopup extends AbstractAwaitablePopup {
         }
         this.state.saving = true;
         this.state.error = "";
+        const vals = { ...form, name: form.name.trim() };
         try {
-            const result = await this.orm.call(
+            const result = await this.orm.silent.call(
                 "pos.session",
                 "mh_register_patient",
-                [[this.pos.pos_session.id], { ...form, name: form.name.trim() }]
+                [[this.pos.pos_session.id], vals]
             );
             this.props.close({ confirmed: true, payload: result });
         } catch (error) {
+            if (isConnectionLost(error)) {
+                this.props.close({ confirmed: true, payload: this.registerOffline(vals) });
+                return;
+            }
             this.state.error = this.errorMessage(error);
             this.state.saving = false;
         }
+    }
+
+    /**
+     * Offline: the patient with this CNIC kept on this counter, else a patient
+     * kept here until the server registers it with its first order.
+     */
+    registerOffline(vals) {
+        const known = Object.values(this.pos.db.partner_by_id || {}).find(
+            (partner) => isMedicalPatient(partner) && partner.cnic_no === vals.cnic_no
+        );
+        if (known) {
+            return { partner: known, existing: true, offline: true };
+        }
+        const partner = this.pos.bnSaveOfflinePartner(vals, {
+            kind: "patient",
+            categories: "Donee, Individual, Medical",
+            extra: { date_of_birth: vals.date_of_birth, primary_registration_id: false },
+        });
+        return { partner, offline: true };
     }
 
     errorMessage(error) {

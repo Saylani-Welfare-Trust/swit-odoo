@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates id="template" xml:space="preserve">
+
+    <!-- Laid out like the Donation Home Service receipt of the server; the POS receipt styles apply -->
+    <t t-name="bn_donation_home_service.DonationHomeServiceReceipt">
+        <t t-set="d" t-value="props.data"/>
+        <div class="pos-receipt bn-dhs-receipt">
+            <div class="row mb-2">
+                <div class="col-6"><h1>Provisional Receipt</h1></div>
+                <div class="col-6 text-end">
+                    <h1 style="font-size: 12px;">
+                        <t t-esc="d.company"/>
+                        <t t-if="d.branch"><br/>(<t t-esc="d.branch"/>)</t>
+                    </h1>
+                </div>
+            </div>
+
+            <hr/>
+
+            <div class="row mb-2" style="font-size: 11px;">
+                <div class="col-6">
+                    <div><strong>DHS #:</strong> Pending (saved offline)</div>
+                    <div><strong>Ref #:</strong> <t t-esc="d.ref"/></div>
+                    <div><strong>Donor Name:</strong> <t t-esc="d.donor"/></div>
+                    <div><strong>CNIC No.:</strong> <t t-esc="d.cnic"/></div>
+                    <div><strong>Address:</strong> <t t-esc="d.address"/></div>
+                    <div>
+                        <strong>Remarks:</strong>
+                        <t t-set="count" t-value="1"/>
+                        <t t-foreach="d.lines" t-as="line" t-key="line_index">
+                            <t t-if="line.remarks">
+                                <t t-esc="count"/>. <t t-esc="line.remarks"/><br/>
+                                <t t-set="count" t-value="count + 1"/>
+                            </t>
+                        </t>
+                        <t t-if="count === 1">-</t>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div><strong>Date:</strong> <t t-esc="d.date"/></div>
+                    <div><strong>Contact No.:</strong> <t t-esc="d.mobile"/></div>
+                    <div><strong>Total Amount:</strong> <t t-esc="d.total"/></div>
+                </div>
+            </div>
+
+            <!-- in the middle of the receipt, behind it -->
+            <div class="pos-receipt-watermark-anchor">
+                <div class="pos-receipt-watermark">Provisional</div>
+            </div>
+
+            <table class="table table-bordered">
+                <thead>
+                    <tr><th>Product</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">Amount</th></tr>
+                </thead>
+                <tbody>
+                    <tr t-foreach="d.lines" t-as="line" t-key="line_index">
+                        <td><t t-esc="line.name"/></td>
+                        <td class="text-end"><t t-esc="line.qty"/></td>
+                        <td class="text-end"><t t-esc="line.rate"/></td>
+                        <td class="text-end"><t t-esc="line.amount"/></td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <hr/>
+
+            <div style="margin-top: 10px; font-size: 10px;">Entered by: <strong><t t-esc="d.cashier"/></strong></div>
+            <div style="margin-top: 10px; font-size: 10px; display: flex; justify-content: space-between;">
+                <span>Service Charges: <strong>Rs <t t-esc="d.service_charges"/></strong></span>
+                <span>Total Amount: <strong>Rs <t t-esc="d.total"/></strong></span>
+            </div>
+
+            <hr style="border-top: solid 5px;"/>
+
+            <div class="row mb-2" style="font-size: 11px;">
+                <div class="col-6">
+                    <div><strong>DHS #:</strong> Pending</div>
+                    <div><strong>Ref #:</strong> <t t-esc="d.ref"/></div>
+                    <div><strong>Donor Name:</strong> <t t-esc="d.donor"/></div>
+                    <div>
+                        <strong>Products:</strong>
+                        <div t-foreach="d.lines" t-as="line" t-key="line_index">
+                            <t t-esc="line_index + 1"/>. <t t-esc="line.name"/> - <t t-esc="line.qty"/>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div><strong>Date &amp; Time:</strong> <t t-esc="d.date"/></div>
+                    <div><strong>Entered by:</strong> <t t-esc="d.cashier"/></div>
+                </div>
+            </div>
+
+            <div style="text-align: center; font-size: 12px;">Powered by BytesNode</div>
+        </div>
+    </t>
+
+</templates>

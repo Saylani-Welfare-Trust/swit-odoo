@@ -1,4 +1,5 @@
-from odoo import api, models
+from odoo import _, api, models
+from odoo.exceptions import UserError
 
 
 class DonationHomeService(models.Model):
@@ -26,6 +27,20 @@ class DonationHomeService(models.Model):
                 # line.amount is the unit price
                 slaughter_obj._create_for_source(
                     'dhs_line_id', line, line.quantity, line.amount * line.quantity, vals)
+
+    def _bn_undo_pos_payment(self, order, reason):
+        """The animals made when it was Paid are removed with the payment,
+        while none of them was slaughtered yet."""
+        records = self.env['livestock.slaugther'].sudo().search(
+            [('dhs_line_id', 'in', self.sudo().donation_home_service_line_ids.ids)])
+        started = records.filtered(lambda r: r.state != 'not_received')
+        if started:
+            raise UserError(_(
+                'The payment of %(services)s cannot be undone: its animals are already in livestock '
+                '(%(records)s).', services=', '.join(self.mapped('name')),
+                records=', '.join(started.mapped('name'))))
+        records.unlink()
+        return super()._bn_undo_pos_payment(order, reason)
 
     @api.model_create_multi
     def create(self, vals_list):

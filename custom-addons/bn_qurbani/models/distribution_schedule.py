@@ -31,6 +31,18 @@ class DistributionSchedule(models.Model):
     # DISTRIBUTION DETAILS API
     # --------------------------------
     @api.model
+    def bn_pos_qurbani_offline(self, product_ids):
+        """What a POS keeps to sell Qurbani offline: the slots offered for each
+        of its Qurbani products and the Qurbani days with their dates."""
+        slots = {str(product_id): self.get_distribution_details(int(product_id)) for product_id in product_ids or []}
+        days = self.env['qurbani.day'].sudo().search([])
+        return {
+            'slots': slots,
+            'days': [{'id': day.id, 'name': day.name, 'date': fields.Date.to_string(day.date) if day.date else False}
+                     for day in days],
+        }
+
+    @api.model
     def get_distribution_details(self, product_id):
         # POS booking: every city's slots, whatever locations the cashier has
         if not self.env.user.has_group('point_of_sale.group_pos_user'):

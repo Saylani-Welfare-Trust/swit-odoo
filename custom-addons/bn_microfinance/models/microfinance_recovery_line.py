@@ -38,7 +38,7 @@ class MicrofinanceRecoveryLine(models.Model):
                 vals['name'] = self.env['ir.sequence'].next_by_code('microfinance_recovery_line') or ('New')
         return super().create(vals_list)
     
-    @api.depends('due_date', 'paid_amount')
+    @api.depends('amount', 'paid_amount')
     def _compute_remaining_amount(self):
         for rec in self:
             rec.remaining_amount = rec.amount - rec.paid_amount

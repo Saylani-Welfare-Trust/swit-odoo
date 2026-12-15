@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Order tracking: orders that the POS could not confirm but the server
+         did save are marked saved; saved orders gone from the database are
+         marked deleted -->
+    <record id="ir_cron_check_pos_order_traces" model="ir.cron">
+        <field name="name">POS: check order tracking</field>
+        <field name="model_id" ref="model_bn_pos_order_trace"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_check_traces()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+        <field name="numbercall">-1</field>
+        <field name="doall" eval="False"/>
+    </record>
+</odoo>

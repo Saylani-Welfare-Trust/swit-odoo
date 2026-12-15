@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="bn_donation_in_kind.DonationInKindFormPopup">
+        <div class="popup bn-din-form" style="max-width: 900px; width: 95%;">
+            <div class="modal-header">
+                <h4 class="modal-title">Donation In Kind</h4>
+                <span class="badge rounded-pill text-bg-warning ms-2">Draft</span>
+            </div>
+            <main class="modal-body text-start">
+                <div class="row mb-2">
+                    <div class="col-3 fw-semibold">Donor</div>
+                    <div class="col-9">
+                        <t t-if="donor"><t t-esc="donor.name"/></t>
+                        <span t-else="" class="text-danger">Select the donor first (Customer button).</span>
+                    </div>
+                </div>
+                <div class="row mb-2">
+                    <div class="col-3 fw-semibold">Register Name</div>
+                    <div class="col-9">
+                        <input type="text" class="form-control form-control-sm" placeholder="Printed on the receipt instead of the donor's name"
+                               t-model="state.favor"/>
+                    </div>
+                </div>
+                <div class="row mb-3">
+                    <div class="col-3 fw-semibold">Location</div>
+                    <div class="col-9 text-muted">This counter's warehouse (Donation In Kind location)</div>
+                </div>
+
+                <table class="table table-sm align-middle mb-1">
+                    <thead>
+                        <tr>
+                            <th style="width: 40%">Product</th>
+                            <th style="width: 14%" class="text-end">Quantity</th>
+                            <th style="width: 10%">Unit</th>
+                            <th>Remarks</th>
+                            <th style="width: 4%"/>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr t-foreach="state.lines" t-as="line" t-key="line.key" class="bn-din-line" style="position: relative;">
+                            <td class="position-relative">
+                                <input type="text" class="form-control form-control-sm bn-din-product-search"
+                                       placeholder="Search a product..." autocomplete="off"
+                                       t-att-value="line.query"
+                                       t-att-class="{'is-valid': line.product_id}"
+                                       t-on-input="(ev) => this.onSearchInput(line, ev)"
+                                       t-on-focus="() => this.onSearchFocus(line)"
+                                       t-on-blur="() => this.onSearchBlur(line)"
+                                       t-on-keydown="(ev) => this.onSearchKeydown(line, ev)"/>
+                                <t t-if="line.open">
+                                    <t t-set="results" t-value="matches(line)"/>
+                                    <ul class="list-group position-absolute w-100 shadow bn-din-results"
+                                        style="z-index: 1100; max-height: 220px; overflow-y: auto;">
+                                        <li t-foreach="results" t-as="product" t-key="product.id"
+                                            class="list-group-item list-group-item-action py-1 bn-din-result"
+                                            t-att-class="{'active': product_index === line.active}"
+                                            t-on-mousedown.prevent="() => this.selectProduct(line, product)">
+                                            <t t-esc="product.name"/>
+                                            <small class="ms-1 text-muted" t-esc="product.uom"/>
+                                        </li>
+                                        <li t-if="!results.length" class="list-group-item py-1 text-muted">No product found</li>
+                                    </ul>
+                                </t>
+                            </td>
+                            <td>
+                                <input type="number" min="0" step="any" class="form-control form-control-sm text-end bn-din-qty"
+                                       t-model="line.quantity"/>
+                            </td>
+                            <td><t t-esc="productOf(line)?.uom or ''"/></td>
+                            <td>
+                                <input type="text" class="form-control form-control-sm bn-din-remarks" placeholder="e.g. 2 bags, sealed"
+                                       t-model="line.remarks"/>
+                            </td>
+                            <td class="text-end">
+                                <button class="btn btn-link text-danger p-0" title="Remove" t-on-click="() => this.removeLine(line)">
+                                    <i class="fa fa-trash"/>
+                                </button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="d-flex justify-content-between">
+                    <button class="btn btn-link p-0 bn-din-add" t-on-click="addLine">Add a line</button>
+                    <span class="text-muted">Total quantity: <t t-esc="totalQuantity"/></span>
+                </div>
+                <div t-if="!state.products.length" class="text-danger mt-2">
+                    No Donation In Kind product is available at this POS.
+                </div>
+            </main>
+            <footer class="footer modal-footer justify-content-end">
+                <div class="button cancel btn btn-lg btn-secondary" t-on-click="cancel">
+                    <t t-esc="props.cancelText"/>
+                </div>
+                <div class="button confirm btn btn-lg btn-primary bn-din-save" t-att-class="{'disabled': state.saving}" t-on-click="confirm">
+                    <t t-esc="props.confirmText"/>
+                </div>
+            </footer>
+        </div>
+    </t>
+
+</templates>

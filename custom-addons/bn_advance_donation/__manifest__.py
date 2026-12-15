@@ -1,6 +1,6 @@
 {
     'name': 'Advance Donation',
-    'version': '17.0.1.4.23',
+    'version': '17.0.1.5.3',
     'description': "",
     'author': 'Muhammad Abdullah',
     'website': 'http://bytesnode.com',
@@ -26,6 +26,7 @@
         'reports/non_cash_disbursement_report.xml',
         'reports/report_advance_donation_receipt.xml',
         'reports/advance_donation_statement_report.xml',
+        'reports/open_contract_statement_report.xml',
         
         
         'views/advance_donation.xml',
@@ -47,6 +48,12 @@
         'security/node_rules.xml',
     ],
     'assets': {
+        'point_of_sale._assets_pos': [
+            'bn_advance_donation/static/src/pos/**/*',
+        ],
+        'web.assets_tests': [
+            'bn_advance_donation/static/tests/tours/**/*',
+        ],
         'web.assets_backend': [
             'bn_advance_donation/static/src/js/advance_donation_statement.js',
             'bn_advance_donation/static/src/xml/advance_donation_statement.xml',

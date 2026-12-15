@@ -57,7 +57,7 @@
                            <field name="welfare_donee_required_fields" invisible="1" />
                            <field name="welfare_donee_female_required" invisible="1" />
 
-                            <field name="martial_status"  invisible="',martial_status,' not in profile_visible_form_field_names"/>
+                            <field name="martial_status" string="Marital Status" invisible="',martial_status,' not in profile_visible_form_field_names"/>
                             <field name="spouse_name" invisible="(martial_status == 'un_married') or ',spouse_name,' not in profile_visible_form_field_names" required="(donee_required_fields and martial_status == 'married') and ',spouse_name,' in profile_visible_form_field_names" />
                             <field name="has_cnic"  invisible="',has_cnic,' not in profile_visible_form_field_names"/>
                             <field name="cnic_no" invisible="(has_cnic == 'no') or ',cnic_no,' not in profile_visible_form_field_names" required="(donee_required_fields and has_cnic == 'yes') and ',cnic_no,' in profile_visible_form_field_names" />
@@ -99,7 +99,7 @@
 
             <xpath expr="//field[@name='mobile']" position="replace">
                 <div style="display: flex;">
-                    <field options="{'no_create': True, 'no_edit': True, 'no_open': True}" style="width: 30% !important;" name="country_code_id" nolabel="1" /> 
+                    <field options="{'no_create': True, 'no_edit': True, 'no_open': True}" style="width: 30% !important;" name="country_code_id" context="{'bn_phone_code': True}" nolabel="1" /> 
                     <field style="width: 70% !important;" name="mobile" nolabel="1" />
                 </div>
             </xpath>

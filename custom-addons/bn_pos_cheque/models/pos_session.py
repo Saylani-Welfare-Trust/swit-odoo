@@ -32,7 +32,8 @@ class POSSession(models.Model):
     def get_auto_slip_lines(self):
         """One deposit slip line per cheque taken in the session, with its
         number and amount (split by category as the totals are): the cashier
-        only chooses the bank each cheque is deposited to."""
+        only chooses the bank each cheque is deposited to. A cancelled cheque
+        has none: its refund in the session nets it to nothing."""
         lines = super().get_auto_slip_lines()
         currency = self.currency_id
         company = self.company_id
@@ -42,6 +43,15 @@ class POSSession(models.Model):
         slip_methods = self._slip_methods()
         payments = self._get_closed_orders().payment_ids.filtered(
             lambda p: p.payment_method_id in slip_methods and p.pos_order_id.sudo().pos_cheque_id)
+        # a cheque cancelled before deposit is refunded in this session (its
+        # order and its refund both carry it): it nets to nothing, nothing of
+        # it goes to the bank
+        netted = {}
+        for payment in payments:
+            key = (payment.pos_order_id.sudo().pos_cheque_id, payment.payment_method_id)
+            netted[key] = netted.get(key, 0.0) + payment.amount
+        payments = payments.filtered(lambda p: not currency.is_zero(
+            netted[(p.pos_order_id.sudo().pos_cheque_id, p.payment_method_id)]))
         for payment in payments:
             # read as superuser: POS users have no rights on pos.cheque
             cheque = payment.pos_order_id.sudo().pos_cheque_id

@@ -1,7 +1,11 @@
+import logging
+
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from .pos_cheque import POS_GROUP
+
+_logger = logging.getLogger(__name__)
 
 
 class POSOrder(models.Model):
@@ -87,23 +91,13 @@ class POSOrder(models.Model):
             if reason:
                 raise UserError(reason)
 
-    @api.model
-    def check_cheque_refund(self, order_ids):
-        """POS Refund button: the reason the selected order cannot be
-        refunded, or False."""
-        for order in self.browse(order_ids).exists():
-            reason = order._cheque_refund_block()
-            if reason:
-                return reason
-        return False
-
     def _check_cheque_settle(self, return_reference=None):
         """A "Settle Order" return gives back this bounced cheque order, once."""
         self.ensure_one()
         cheque = self.sudo().pos_cheque_id
         if not cheque:
             raise UserError(_('%s was not paid by cheque: there is nothing to settle.') % self.name)
-        cheque._check_can_settle()
+        # an earlier return first: it names where the money went
         domain = [('pos_cheque_order_id', '=', self.id), ('state', 'not in', ('draft', 'cancel'))]
         if return_reference:
             domain.append(('pos_reference', '!=', return_reference))
@@ -111,6 +105,7 @@ class POSOrder(models.Model):
         if done:
             raise UserError(_('Cheque %(cheque)s of %(order)s was already settled by %(return)s.',
                               cheque=cheque.name, order=self.name, **{'return': done.name}))
+        cheque._check_can_settle()
 
     @api.model
     def check_cheque_settle(self, orderid):
@@ -125,26 +120,90 @@ class POSOrder(models.Model):
     @api.model
     def _process_order(self, order, draft, existing_order):
         data = order.get('data') or {}
-        settled = False
+        settled = self.browse()
+        settle_problem = False
         if not draft:
-            refunded_line_ids = [line[2].get('refunded_orderline_id') for line in data.get('lines') or []
-                                 if len(line) > 2 and isinstance(line[2], dict) and line[2].get('refunded_orderline_id')]
-            if refunded_line_ids:
-                self.env['pos.order.line'].sudo().browse(refunded_line_ids).order_id._check_cheque_refund()
             if data.get('pos_cheque_order_id'):
+                # The money of a "Settle Order" return is already given back at
+                # the counter (maybe offline, at two counters): the return is
+                # always kept, and what is wrong goes on the cheque order.
                 settled = self.sudo().browse(data['pos_cheque_order_id']).exists()
                 if not settled:
-                    raise UserError(_('The cheque order this return settles does not exist anymore.'))
-                settled._check_cheque_settle(return_reference=data.get('name'))
+                    settle_problem = _('the cheque order it settles (id %s) does not exist anymore') % data['pos_cheque_order_id']
+                else:
+                    try:
+                        settled._check_cheque_settle(return_reference=data.get('name'))
+                    except UserError as error:
+                        settle_problem = error.args[0]
         order_id = super()._process_order(order, draft, existing_order)
-        if settled and settled.pos_cheque_id.state == 'bounce':
+        if settle_problem:
+            self.browse(order_id)._cheque_settle_problem(settled, settle_problem)
+        elif settled and settled.pos_cheque_id.state == 'bounce':
             # the cheque is given back with the return, in the same save
             settled.pos_cheque_id.sudo().action_cancel()
         return order_id
 
+    def _cheque_settle_problem(self, settled, reason):
+        """A cheque return that should not have been made: kept, with a note
+        on its cheque's chatter and on the return itself, to recover the money."""
+        self.ensure_one()
+        _logger.warning("POS order %s: cheque return kept with a problem: %s", self.name, reason)
+        body = _("Cheque return %(order)s (%(amount)s) was saved, but %(reason)s. "
+                 "The money may have been given back twice: recover it or adjust.",
+                 order=self.pos_reference or self.name, amount=self.amount_total, reason=reason)
+        cheque = settled.sudo().pos_cheque_id
+        if cheque:
+            cheque.message_post(body=body)
+        # orders have no chatter: the return keeps it in its internal note
+        self.sudo().note = ('%s\n%s' % (self.note or '', body)).strip()
+
     def refund(self):
         self._check_cheque_refund()
         return super().refund()
+
+    def action_cancel_cheque(self):
+        """Order form: cancel its pending cheque (refunds the order)."""
+        self.ensure_one()
+        cheque = self.sudo().pos_cheque_id
+        if not cheque:
+            raise UserError(_('%s was not paid by cheque.') % self.name)
+        return cheque.with_env(self.env).action_open_cancel_wizard()
+
+    def _bn_cheque_cancel_refund(self, cheque, reason):
+        """Refund this order, paid by the pending ``cheque`` now cancelled,
+        in its own session (still open: the cheque is in the till). Each
+        payment is given back by its own method, so the session takes
+        nothing for the order and makes no deposit slip for the cheque.
+        No CFO approval: cancelling the cheque is the decision. The refund
+        carries the cheque (Cancelled) and the order it gives back."""
+        self.ensure_one()
+        order = self.sudo()
+        refund = order.copy(order._prepare_refund_values(order.session_id))
+        Lot = self.env['pos.pack.operation.lot'].sudo()
+        for line in order.lines:
+            lots = Lot
+            for pack_lot in line.pack_lot_ids:
+                lots |= pack_lot.copy()
+            line.copy(line._prepare_refund_data(refund, lots))._onchange_amount_line_all()
+        refund._onchange_amount_all()
+        refund.write({
+            'pos_cheque_id': cheque.id,
+            'pos_cheque_order_id': order.id,
+            'note': _('Cheque %(cheque)s cancelled before deposit: %(reason)s', cheque=cheque.name, reason=reason),
+        })
+        now = fields.Datetime.now()
+        for payment in order.payment_ids:
+            refund.add_payment({
+                'pos_order_id': refund.id,
+                'amount': -payment.amount,
+                'payment_method_id': payment.payment_method_id.id,
+                'payment_date': now,
+                'name': _('Cheque %s cancelled') % cheque.name,
+            })
+        # what the order paid on its programs is undone by the cheque cancel, with its reason
+        refund.with_context(bn_skip_program_undo=True).action_pos_order_paid()
+        order.state = 'refund'
+        return refund
 
     def _prepare_pos_cheque_vals(self, ui_order, vals):
         """Hook: program modules (bn_welfare, bn_medical_equipment ...) link
@@ -217,10 +276,56 @@ class POSOrder(models.Model):
         return order
 
     @api.model
-    def redeposite_cheque(self, orderid, shop=None):
-        order = self._get_pos_cheque_order(orderid, shop)
-        order.pos_cheque_id.action_redeposit()
+    def redeposite_cheque(self, orderid, shop=None, offline_ref=False):
+        """POS Cheques > Re-Deposit. Made offline, it is sent with its own
+        reference when the connection is back: sent twice, applied once, and
+        the reason is returned (not raised) when it can no longer be done."""
+        try:
+            order = self._get_pos_cheque_order(orderid, shop)
+            cheque = order.pos_cheque_id.sudo()
+            refs = (cheque.pos_redeposit_refs or '').split()
+            if offline_ref and offline_ref in refs:
+                return {"status": "success", "already": True}
+            cheque.action_redeposit()
+            if offline_ref:
+                cheque.pos_redeposit_refs = ' '.join(refs + [offline_ref])
+                cheque.message_post(body=_('Re-deposited at the POS while offline (%s).') % offline_ref)
+        except UserError as error:
+            if not offline_ref:
+                raise
+            return {"status": "error", "body": error.args[0]}
         return {"status": "success"}
+
+    @api.model
+    def bn_pos_cheque_orders(self, shop, session_id=False):
+        """What the POS keeps to work offline: the open cheques of this shop
+        (pending and bounced) with their lines, cheque details and donors, and
+        the orders of this shop that cannot be refunded (cheque not cleared)."""
+        if not self.env.user.has_group(POS_GROUP):
+            # kept for offline use when the POS loads: a cashier without the right
+            # gets nothing, without an access error logged on every POS load
+            return {'no_access': True, 'orders': [], 'partners': []}
+        self._check_pos_cheque_access()
+        Order = self.sudo()
+        orders = Order.search(self._cheque_order_domain(shop))
+        entries = self._cheque_order_data(orders)
+        for entry, order in zip(entries, orders):
+            entry.update({
+                'state': order.cheque_state,
+                'cheque_date': order.cheque_date,
+                'lines': [{'product_id': line.product_id.id, 'qty': line.qty,
+                           'price_subtotal_incl': line.price_subtotal_incl} for line in order.lines],
+            })
+        partners = orders.partner_id
+        session = self.env['pos.session'].browse(session_id).exists() if session_id else False
+        if session:
+            partner_fields = session._loader_params_res_partner()['search_params']['fields']
+        else:
+            partner_fields = ['name', 'mobile', 'phone', 'email']
+        return {
+            'orders': entries,
+            'partners': partners.read(partner_fields) if partners else [],
+        }
 
     @api.model
     def settle_cheque_order(self, orderid):

@@ -268,7 +268,8 @@
         <field name="model">qurbani.order</field>
         <field name="inherit_id" ref="bn_qurbani.qurbani_order_view_form"/>
         <field name="arch" type="xml">
-            <xpath expr="(//sheet//field[@name='currency_id'])[1]" position="after">
+            <!-- under the donor (the first currency_id of the sheet is a hidden one, outside any group) -->
+            <xpath expr="(//sheet//field[@name='donor_id'])[1]" position="after">
                 <field name="node_id"/>
             </xpath>
         </field>

@@ -77,7 +77,7 @@ class ResPartner(models.Model):
 
     gender = fields.Selection(selection=gender_selection, string="Gender", tracking=True)
     religion = fields.Selection(selection=religion_selection, string="Religion", tracking=True)
-    martial_status = fields.Selection(selection=martial_status_selection, string="Marital Status", tracking=True)
+    martial_status = fields.Selection(selection=martial_status_selection, string="Marital Status (Profile)", tracking=True)
     has_cnic = fields.Selection(selection=general_selection, string="Has CNIC", default='yes', tracking=True)
     state = fields.Selection(selection=state_selection, string='Status', default='draft', tracking=True)
     
@@ -611,6 +611,26 @@ class ResPartner(models.Model):
         for rec in self:
             rec._register_one()
         return True
+
+    def action_register_donees(self):
+        """Action menu > Register Donee (server action, list and form): the
+        list Register, for donees only. Nothing is registered if one of the
+        selected contacts cannot be."""
+        not_donees = self.filtered(lambda p: 'Donee' not in p.category_id.mapped('name'))
+        if not_donees:
+            raise UserError(_('"Register Donee" registers donees only. Not a donee: %s')
+                            % ', '.join(not_donees.mapped('display_name')))
+        self.action_bulk_register_donee()
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'type': 'success',
+                'message': _('Donees registered: %s') % len(self),
+                # closing reloads the list / form, which then shows the new status
+                'next': {'type': 'ir.actions.act_window_close'},
+            },
+        }
 
     def _check_can_register(self):
         """Draft / Change Request, or Registered with a newly added tag that

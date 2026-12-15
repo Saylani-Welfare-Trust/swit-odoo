@@ -32,11 +32,21 @@ class TestRfqCreation(TransactionCase):
             active_id=request.id, active_model='purchase.requisition',
             default_source_requisition_id=request.id).create({'vendor_ids': [(6, 0, self.vendor.ids)]})
 
+    def _ticked(self, request):
+        """The wizard with the request's own lines ticked, as the user does."""
+        wizard = self._wizard(request)
+        wizard.source_line_ids.write({'selected': True})
+        return wizard
+
     def test_first_batch_in_procurement_approval(self):
         request = self._request('procurement_approval')
         self.assertTrue(request._can_create_rfqs())
         wizard = self._wizard(request)
         self.assertTrue(wizard.source_line_ids)
+        # nothing is selected until the user ticks it
+        self.assertFalse(wizard.source_line_ids.filtered('selected'))
+        with self.assertRaises(ValidationError):
+            wizard.action_create_rfqs()
         wizard.source_line_ids.write({'selected': True})
         wizard.action_create_rfqs()
         self.assertTrue(request.purchase_ids.filtered(lambda po: po.partner_id == self.vendor))
@@ -81,7 +91,7 @@ class TestRfqCreation(TransactionCase):
         self.assertEqual(request.with_context(active_test=False).assigned_user_ids,
                          self.env.user | self.other_officer.user_id)
         self.assertEqual(request.assigned_by_id, self.env.user)
-        wizard = self._wizard(request)
+        wizard = self._ticked(request)
         wizard.action_create_rfqs()
         self.assertTrue(request.purchase_ids)
 
@@ -118,7 +128,7 @@ class TestRfqCreation(TransactionCase):
         other = self._request('procurement_approval')
         other.line_ids.filtered(lambda l: l.product_id == self.rice).write(
             {'product_uom_id': unit.id, 'product_qty': 6})
-        wizard = self._wizard(request)
+        wizard = self._ticked(request)
         wizard.procurement_line_ids.filtered(
             lambda e: e.requisition_id == other and e.product_id == self.rice).write({'selected': True})
         wizard.action_create_rfqs()
@@ -128,13 +138,13 @@ class TestRfqCreation(TransactionCase):
         request2 = self._request('procurement_approval')
         request2.line_ids.filtered(lambda l: l.product_id == self.rice).write(
             {'product_uom_id': dozen.id, 'product_qty': 2})
-        self._wizard(request2).action_create_rfqs()
+        self._ticked(request2).action_create_rfqs()
         rfq_line = request2.purchase_ids.order_line.filtered(lambda l: l.product_id == self.rice)
         self.assertEqual((rfq_line.product_qty, rfq_line.product_uom), (2, dozen))
 
     def test_nothing_left_to_order(self):
         request = self._request('procurement_approval')
-        self._wizard(request).action_create_rfqs()
+        self._ticked(request).action_create_rfqs()
         self.assertEqual(request.state, 'rfq_sent')
         request.state = 'procurement_approval'
         with self.assertRaises(ValidationError):

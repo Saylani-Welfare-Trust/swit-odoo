@@ -32,6 +32,12 @@ state_selection = [
 # a payment voucher is printed once the application is approved
 PAYMENT_VOUCHER_STATES = ('approve', 'recurring', 'disbursed')
 
+
+def is_wedding_type(application_type):
+    """Application types In Kind Support Wedding / Monetary Support Wedding: by name (types are made
+    in master setup), any case. These lines need the Marriage Date."""
+    return 'wedding' in (application_type.name or '').lower()
+
 recurring_duration_selection = [
     ('3_M', '3 Months'),
     ('4_M', '4 Months'),
@@ -88,15 +94,14 @@ class WelfareLine(models.Model):
 
     on_hand_qty = fields.Float(
         string='On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
-        help="On hand in the warehouse of the line's Branch / Site.")
+        help="On hand at the line's Source Location (else in its Branch / Site's warehouses).")
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 
-    @api.depends('product_id', 'node_id')
+    @api.depends('product_id', 'node_id', 'source_location_id')
     def _compute_on_hand_qty(self):
-        # in the warehouse of the line's Branch / Site
-        Warehouse = self.env['stock.warehouse']
+        # at the line's Source Location, else in its Branch / Site's warehouses
         for rec in self:
-            rec.on_hand_qty = Warehouse._on_hand_for_branch(rec.product_id, rec.node_id)
+            rec.on_hand_qty = rec._bn_on_hand(rec.product_id)
     
     company_id = fields.Many2one(
         'res.company',
@@ -109,7 +114,9 @@ class WelfareLine(models.Model):
     show_deliver_button = fields.Boolean(string="Show Deliver Button", compute='_compute_show_deliver_button', store=False)
     is_collection_point_readonly = fields.Boolean(string="Is Collection Point Readonly", compute='_compute_is_collection_point_readonly', store=False)
 
-    marriage_date = fields.Date('Marriage Date', default=fields.Date.context_today)
+    # no default: required for the wedding application types, a date of today would pass unchecked
+    marriage_date = fields.Date('Marriage Date')
+    is_wedding_type = fields.Boolean('Is Wedding Application Type', compute='_compute_is_wedding_type')
     collection_date = fields.Date('Collection Date', default=fields.Date.context_today)
     quantity = fields.Float('Quantity', default=1.0)
     amount = fields.Float(
@@ -309,6 +316,19 @@ class WelfareLine(models.Model):
         for rec in self:
             rec.is_cash_category = rec.disbursement_category_id.name == "Cash"
 
+    @api.depends('disbursement_application_type_id.name')
+    def _compute_is_wedding_type(self):
+        for rec in self:
+            rec.is_wedding_type = is_wedding_type(rec.disbursement_application_type_id)
+
+    @api.constrains('disbursement_application_type_id', 'marriage_date')
+    def _check_marriage_date(self):
+        """The Marriage Date goes to the inquiry officer on the portal"""
+        for line in self:
+            if line.state != 'cancel' and line.is_wedding_type and not line.marriage_date:
+                raise ValidationError(_("Marriage Date is required for %s.")
+                                      % line.disbursement_application_type_id.name)
+
     @api.depends('disbursement_category_id')
     def _compute_is_collection_point_readonly(self):
         for rec in self:
@@ -390,6 +410,9 @@ class WelfareLine(models.Model):
         """Take the category set on the application type in master setup"""
         if self.disbursement_application_type_id.disbursement_category_id:
             self.disbursement_category_id = self.disbursement_application_type_id.disbursement_category_id
+        # only the wedding application types have a Marriage Date: don't keep a hidden one
+        if not is_wedding_type(self.disbursement_application_type_id):
+            self.marriage_date = False
 
     @api.onchange('disbursement_category_id')
     def _onchange_disbursement_category_id(self):
@@ -455,14 +478,6 @@ class WelfareLine(models.Model):
         lines.write({'state': 'cancel'})
         return True
 
-    def _get_delivery_locations(self, branch=None):
-        """The Welfare Delivery operation type of the warehouse of the line's
-        branch (else the user's), with its source and customer locations."""
-        picking_type = self.env['stock.warehouse']._get_program_type('welfare', branch=branch)
-        location_src = picking_type.default_location_src_id or picking_type.warehouse_id.lot_stock_id
-        location_dest = picking_type.default_location_dest_id or self.env.ref('stock.stock_location_customers')
-        return picking_type, location_src, location_dest
-
     def action_delivered(self):
         for line in self:
             line._action_delivered_one()
@@ -477,8 +492,9 @@ class WelfareLine(models.Model):
                 StockMove = self.env['stock.move']
                 StockMoveLine = self.env['stock.move.line']
                 
-                picking_type, location_src, location_dest = self._get_delivery_locations(
-                    self.pos_analytic_account_id or self.analytic_account_id)
+                # the line's Source / Destination Location (default: the branch
+                # warehouse holding the goods); its warehouse gives the operation type
+                picking_type, location_src, location_dest = self._bn_route()
 
                 picking_vals = {
                     'partner_id': self.welfare_id.donee_id.id,
@@ -571,54 +587,8 @@ class WelfareLine(models.Model):
             raise ValidationError(_("Failed to process return: %s" % str(e)))
 
     def _create_return_receipt(self):
-        """
-        Create a journal entry for money returned from Donee
-        This INCREASES company cash (money coming IN)
-        """
-        # the configured Welfare Return Journal and its own account
-        journal = (self.company_id or self.env.company)._get_welfare_return_journal()
-        cash_account = journal.default_account_id
-        if not cash_account:
-            raise ValidationError(_("The Welfare Return Journal %s has no default account.") % journal.display_name)
-        
-        # Find expense/income account for the product
-        expense_account = self.product_id.property_account_expense_id or \
-                        self.product_id.categ_id.property_account_expense_categ_id
-        
-        if not expense_account:
-            raise UserError(_('Set an expense account on %s or its category.') % self.product_id.display_name)
-        
-        move_vals = {
-            'move_type': 'entry',
-            'journal_id': journal.id,
-            'date': fields.Date.today(),
-            'ref': f"WELFARE-RETURN-{self.welfare_id.name}",
-            'line_ids': [
-                (0, 0, {
-                    'name': f'Return from {self.welfare_id.donee_id.name}',
-                    'account_id': cash_account.id,
-                    'debit': self.total_amount,  # Money IN - Cash increases
-                    'analytic_distribution': {str(self.analytic_account_id.id): 100} if self.analytic_account_id else False,
-                    'credit': 0,
-                    'partner_id': self.welfare_id.donee_id.id,
-                }),
-                (0, 0, {
-                    'name': f'Welfare Return - {self.product_id.name}',
-                    'account_id': expense_account.id,
-                    'debit': 0,
-                    'credit': self.total_amount,  # Reduce expense/record return
-                    'analytic_distribution': {str(self.analytic_account_id.id): 100} if self.analytic_account_id else False,
-                    'partner_id': self.welfare_id.donee_id.id,
-                }),
-            ]
-        }
-        
-        move = self.env['account.move'].with_context(default_source_record_ref='%s,%s' % (self[:1]._name, self[:1].id)).create(move_vals)
-        move.action_post()
-        
-        _logger.info(f"Created return journal entry {move.name} for amount {self.total_amount}")
-        
-        return move
+        """Journal entry for money returned by the donee (cash comes IN)."""
+        return create_return_receipt(self, self.total_amount, self.company_id)
 
     def _check_payment_voucher(self):
         blocked = self.filtered(lambda l: l.welfare_id.state not in PAYMENT_VOUCHER_STATES or l.state == 'cancel')
@@ -646,3 +616,36 @@ class WelfareLine(models.Model):
             'type': 'ir.actions.client',
             'tag': 'reload',
         }
+
+
+def create_return_receipt(line, amount, company=False):
+    """Journal entry for money a donee returns at the POS (one-time or
+    recurring Marfat line): cash in, against the product's expense."""
+    journal = (company or line.env.company)._get_welfare_return_journal()
+    cash_account = journal.default_account_id
+    if not cash_account:
+        raise ValidationError(_("The Welfare Return Journal %s has no default account.") % journal.display_name)
+    expense_account = line.product_id.property_account_expense_id or \
+        line.product_id.categ_id.property_account_expense_categ_id
+    if not expense_account:
+        raise UserError(_('Set an expense account on %s or its category.') % line.product_id.display_name)
+    analytic = {str(line.analytic_account_id.id): 100} if line.analytic_account_id else False
+    donee = line.welfare_id.donee_id
+    move = line.env['account.move'].with_context(
+        default_source_record_ref='%s,%s' % (line._name, line.id)).create({
+            'move_type': 'entry',
+            'journal_id': journal.id,
+            'date': fields.Date.today(),
+            'ref': f"WELFARE-RETURN-{line.welfare_id.name}",
+            'line_ids': [
+                (0, 0, {'name': f'Return from {donee.name}', 'account_id': cash_account.id,
+                        'debit': amount, 'credit': 0, 'analytic_distribution': analytic,
+                        'partner_id': donee.id}),
+                (0, 0, {'name': f'Welfare Return - {line.product_id.name}', 'account_id': expense_account.id,
+                        'debit': 0, 'credit': amount, 'analytic_distribution': analytic,
+                        'partner_id': donee.id}),
+            ],
+        })
+    move.action_post()
+    _logger.info("Created return journal entry %s for amount %s", move.name, amount)
+    return move

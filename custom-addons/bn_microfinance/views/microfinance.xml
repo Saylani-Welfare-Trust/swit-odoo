@@ -124,7 +124,8 @@
                             <field name="delivery_date" required="state == 'wfd'" readonly="state not in ['approve', 'wfd', 'right_of_approval_2']" invisible="state not in ['approve', 'wfd', 'done', 'in_recovery', 'recover', 'right_of_approval_2']" />
                             <field name="show_warehouse_location" invisible="1"/>
                             <field name="require_warehouse_location" invisible="1"/>
-                            <field name="warehouse_location_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" required="require_warehouse_location" domain="[('usage', '=', 'internal'),('replenish_location', '=', True)]" invisible="not show_warehouse_location" readonly="state == 'done'" />
+                            <field name="allowed_warehouse_location_ids" invisible="1"/>
+                            <field name="warehouse_location_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" required="require_warehouse_location"  invisible="not show_warehouse_location" readonly="state == 'done'" />
                             <field name="recovered_location_id" readonly="1" invisible="not in_recovery" />
                             <field name="asset_availability" readonly="1" />
                             <field name="application_form_name" invisible="1"/>

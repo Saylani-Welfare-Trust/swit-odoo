@@ -11,12 +11,14 @@
             <search string="Donation In Kind">
                 <field name="name"/>
                 <field name="pos_reference"/>
+                <field name="pos_offline_ref"/>
                 <field name="pos_config_id"/>
                 <field name="donor_id"/>
                 <field name="product_id"/>
                 <field name="location_id"/>
                 <field name="previous_location_id"/>
                 <field name="analytical_account_id"/>
+                <field name="customer_note"/>
                 <field name="donation_in_kind_line_ids" string="Line Product" filter_domain="['|', ('donation_in_kind_line_ids.product_id', 'ilike', self), ('valuation_committee_line_ids.product_id', 'ilike', self)]"/>
                 <separator/>
                 <filter name="filter_state_draft" string="Draft" domain="[('state', '=', 'draft')]"/>

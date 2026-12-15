@@ -36,8 +36,12 @@
                     <group>
                         <group name="branch_kitchen_request_col_1">
                             <field name="type" />
+                            <field name="allowed_kitchen_location_ids" invisible="1"/>
+                            <field name="allowed_ingredient_location_ids" invisible="1"/>
                             <field name="kitchen_location_id" options="{'no_create': True, 'no_edit': True}"
                                    readonly="state == 'done'" required="state == 'approve'"/>
+                            <field name="ingredient_location_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"
+                                   readonly="state == 'done'" invisible="not kitchen_location_id"/>
                         </group>
                         <group name="branch_kitchen_request_col_2">
                             <field name="month" invisible="type != 'monthly'" />

@@ -64,7 +64,7 @@ class TestBillStates(TransactionCase):
         })
 
     def _pay(self, bill):
-        # a Purchase Order bill is paid in full (its amount cannot be changed)
+        # paid for the whole amount due (the default amount of the wizard)
         self.env['account.payment.register'].with_user(self.finance).with_context(
             active_model='account.move', active_ids=bill.ids).create({})._create_payments()
 

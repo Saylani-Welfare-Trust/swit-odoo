@@ -6,6 +6,7 @@ import { PosDB } from "@point_of_sale/app/store/db";
 import { usePos } from "@point_of_sale/app/store/pos_hook";
 import { PatientPopup } from "@bn_medical_pos/app/patient_popup/patient_popup";
 import { isMedicalPatient } from "@bn_medical_pos/app/utils";
+import { isConnectionLost } from "@bn_pos_customization/offline/offline_partner";
 import { useService } from "@web/core/utils/hooks";
 import { patch } from "@web/core/utils/patch";
 import { sprintf } from "@web/core/utils/strings";
@@ -47,12 +48,30 @@ patch(PartnerListScreen.prototype, {
         if (!this.isMedicalPos) {
             return super.getNewPartners(...arguments);
         }
-        return await this.orm.silent.call("pos.session", "mh_search_patients", [
-            [this.pos.pos_session.id],
-            this.state.query || "",
-            30,
-            this.state.currentOffset,
-        ]);
+        try {
+            return await this.orm.silent.call("pos.session", "mh_search_patients", [
+                [this.pos.pos_session.id],
+                this.state.query || "",
+                30,
+                this.state.currentOffset,
+            ]);
+        } catch (error) {
+            if (!isConnectionLost(error)) {
+                throw error;
+            }
+            // offline: the list shows the patients kept on this counter (said once the search is over)
+            this._bnSearchedOffline = true;
+            return [];
+        }
+    },
+
+    async _onPressEnterKey() {
+        this._bnSearchedOffline = false;
+        await super._onPressEnterKey(...arguments);
+        if (this._bnSearchedOffline) {
+            // instead of "No more customer found"
+            this.notification.add(_t("You are offline: only the patients kept on this counter are shown."), 4000);
+        }
     },
 
     async createPartner() {
@@ -67,10 +86,19 @@ patch(PartnerListScreen.prototype, {
         if (!confirmed || !payload?.partner) {
             return;
         }
-        const { partner: partnerData, selected, existing } = payload;
-        this.pos.addPartners([partnerData]);
+        const { partner: partnerData, selected, existing, offline } = payload;
+        if (!offline) {
+            this.pos.addPartners([partnerData]);
+        }
         const partner = this.pos.db.get_partner_by_id(partnerData.id) || partnerData;
-        if (!selected) {
+        if (offline) {
+            this.notification.add(
+                existing
+                    ? sprintf(_t("You are offline: %s is already a patient on this counter."), partner.name)
+                    : sprintf(_t("You are offline: patient %s is kept on this counter and registered when the connection is back."), partner.name),
+                5000
+            );
+        } else if (!selected) {
             const regId = partnerData.primary_registration_id || "";
             this.notification.add(
                 existing

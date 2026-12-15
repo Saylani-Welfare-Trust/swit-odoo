@@ -50,7 +50,8 @@ class DonationReceipt(models.Model):
         ('draft', 'Draft'),
         ('pending', 'Pending'),
         ('paid', 'Paid'),
-        ('bounced', 'Bounced')],
+        ('bounced', 'Bounced'),
+        ('cancel', 'Cancelled')],
         string='Status',
         default='draft')
     bank_id = fields.Many2one('bank', string='Bank')

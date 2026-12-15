@@ -10,6 +10,7 @@
                     <field name="state" widget="statusbar" statusbar_visible="donation_not_collected, donation_collected, donation_submit, paid" />
                 </header>
                 <sheet>
+                    <field name="node_id" invisible="1"/>  <!-- read by the pickers' context -->
                     <div class="oe_title">
                         <label for="rider_id" />
                         <h1><field name="rider_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}" string="Rider" context="{'employee_node': node_id}" /></h1>

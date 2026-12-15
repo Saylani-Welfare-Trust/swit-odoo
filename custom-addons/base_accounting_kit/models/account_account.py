@@ -62,6 +62,8 @@ class AccountCommonReport(models.Model):
     company_id = fields.Many2one('res.company', string='Company',
                                  required=True, readonly=True,
                                  default=lambda self: self.env.company)
+    # the standard Boolean of account.report is also labelled "Journals"
+    filter_journals = fields.Boolean(string='Journals Filter')
     journal_ids = fields.Many2many(
         comodel_name='account.journal',
         string='Journals',
