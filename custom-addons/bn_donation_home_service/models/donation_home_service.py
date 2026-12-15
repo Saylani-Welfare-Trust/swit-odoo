@@ -41,7 +41,7 @@ class DonationHomeService(models.Model):
     service_charges = fields.Monetary('Service Charges', currency_field='currency_id')
 
     tag_number = fields.Char('Tag Number')
-    pos_offline_ref = fields.Char('POS Offline Reference', index=True, copy=False, readonly=True,
+    pos_offline_ref = fields.Char('POS Offline Reference', index='btree_not_null', copy=False, readonly=True,
                                   help="Reference of an order created at the POS while offline (on its provisional receipt).")
 
     donation_home_service_line_ids = fields.One2many('donation.home.service.line', 'donation_home_service_id', string="Donation Home Service Lines")

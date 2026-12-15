@@ -122,7 +122,7 @@ class DonationInKind(models.Model):
     quantity = fields.Float('Quantity', compute='_compute_header_from_lines', store=True, readonly=False, precompute=True)
     products_summary = fields.Char('Products', compute='_compute_products_summary')
     # the reference a POS gave the form saved while offline: sent again, it finds this record
-    pos_offline_ref = fields.Char('POS Offline Reference', index=True, copy=False, readonly=True)
+    pos_offline_ref = fields.Char('POS Offline Reference', index='btree_not_null', copy=False, readonly=True)
     truk_number = fields.Char('Truck Number')
     warehouse_name = fields.Char(string='Warehouse', compute='_compute_warehouse_name')
     is_sync = fields.Boolean('Is Sync', default=False)

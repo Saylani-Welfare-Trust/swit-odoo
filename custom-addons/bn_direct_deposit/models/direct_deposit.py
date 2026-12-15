@@ -41,7 +41,7 @@ class DirectDeposit(models.Model):
     address = fields.Char('Address')
     name = fields.Char('Name', default="New")
     transaction_ref = fields.Char('Transaction Reference')
-    pos_offline_ref = fields.Char('POS Offline Reference', index=True, copy=False, readonly=True,
+    pos_offline_ref = fields.Char('POS Offline Reference', index='btree_not_null', copy=False, readonly=True,
                                   help="Given by the POS to a deposit recorded while offline: "
                                        "sent again, the same deposit is returned.")
     payment_type = fields.Selection([
