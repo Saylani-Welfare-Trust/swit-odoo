@@ -186,6 +186,36 @@ class TestProfileManagement(ProfileCase):
         result = call_kw(model, 'web_search_read', [], {'domain': [('id', '=', partner.id)], 'specification': {'state': {}, 'age': {}}})
         self.assertEqual(result['records'][0]['age'], partner.age)
 
+    def test_register_donee_server_action(self):
+        """Action > Register Donee registers the selected donees, with the
+        checks of the list Register."""
+        self.env['res.partner.category'].search([('is_profile_type', '=', True)]).write(
+            {'profile_form_field_ids': [(6, 0, self.env['ir.model.fields'].search(
+                [('model', '=', 'res.partner'), ('name', 'in', ('name', 'mobile'))]).ids)]})
+        first = self._donee('Action Donee 1', mobile='3001000021', cnic_no='42101-1000021-1')
+        second = self._donee('Action Donee 2', mobile='3001000022', cnic_no='42101-1000022-1')
+        donor = self.Partner.create({'name': 'Action Donor', 'mobile': '3001000023',
+                                     'category_id': [(6, 0, [self.donor.id, self.individual.id])]})
+        server_action = self.env.ref('bn_profile_management.register_donee_server_action').with_user(self.clerk)
+
+        def run(partners):
+            return server_action.with_context(
+                active_model='res.partner', active_ids=partners.ids, active_id=partners[:1].id).run()
+
+        # a donor in the selection: nothing is registered
+        with self.assertRaises(UserError):
+            run(first | donor)
+        self.assertEqual(first.state, 'draft')
+
+        result = run(first | second)
+        self.assertEqual((first | second).mapped('state'), ['register', 'register'])
+        self.assertTrue(first.primary_registration_id and second.primary_registration_id)
+        self.assertEqual(result['tag'], 'display_notification')
+
+        # already registered: refused, as by the list Register
+        with self.assertRaises(UserError):
+            run(first)
+
 
 @tagged('post_install', '-at_install')
 class TestProfileRegistrationIds(ProfileCase):
