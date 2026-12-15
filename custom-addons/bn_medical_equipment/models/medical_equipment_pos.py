@@ -38,6 +38,10 @@ class MedicalEquipment(models.Model):
     @api.model
     def bn_pos_me_requests(self, session_id=False):
         """The requests of this cashier (their record rules) a payment can be taken for."""
+        if not self.env.user.has_group(POS_GROUP):
+            # kept for offline use when the POS loads: a cashier without the right
+            # gets nothing, without an access error logged on every POS load
+            return {'no_access': True, 'requests': [], 'partners': []}
         states = self._bn_pos_states()
         requests = self.search([('state', 'in', states)]) if states else self.browse()
         return requests._bn_pos_entries(session_id)

@@ -63,6 +63,12 @@ patch(PosStore.prototype, {
         try {
             const data = await this.env.services.orm.silent.call(
                 "pos.order", "bn_pos_cheque_orders", [this.config.id], { session_id: this.pos_session.id });
+            if (data.no_access) {
+                // no POS access for this program: nothing to keep
+                this._bnChequeNoAccess = true;
+                this.bnKeptStop("bnChequeRefresh");
+                return false;
+            }
             // what this POS did offline and the server does not know yet
             const kept = this.bnChequeKept();
             const settledHere = (kept.settled_here || []).filter((id) => data.orders.some((o) => o.id === id));

@@ -1,7 +1,6 @@
 from datetime import timedelta
 
 from odoo import fields
-from odoo.exceptions import AccessError
 from odoo.tests import tagged
 from odoo.tools import mute_logger
 
@@ -79,8 +78,9 @@ class TestMicrofinancePosOffline(test_microfinance.TestMicrofinance):
 
     def test_loans_kept_on_the_pos(self):
         approved, done = self._approved(), self._done()
-        with self.assertRaises(AccessError):
-            self.env['microfinance'].with_user(self.user).bn_pos_mf_loans(self.session.id)
+        # no Microfinance POS right: an empty answer, no access error logged on each POS load
+        self.assertEqual(self.env['microfinance'].with_user(self.user).bn_pos_mf_loans(self.session.id),
+                         {'no_access': True, 'loans': [], 'partners': []})
         data = self.env['microfinance'].with_user(self.cashier).bn_pos_mf_loans(self.session.id)
         loans = {loan['id']: loan for loan in data['loans']}
         self.assertIn(approved.id, loans)

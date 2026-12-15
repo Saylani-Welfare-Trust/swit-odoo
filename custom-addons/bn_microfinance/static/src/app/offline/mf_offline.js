@@ -43,6 +43,12 @@ patch(PosStore.prototype, {
         try {
             const data = await this.env.services.orm.silent.call(
                 "microfinance", "bn_pos_mf_loans", [], { session_id: this.pos_session.id });
+            if (data.no_access) {
+                // no POS access for this program: nothing to keep
+                this._microFinanceCache = false;
+                this.bnKeptStop("bnMfRefresh");
+                return;
+            }
             this._bnMfKeepPartners(data.partners);
             this.db.save(STORE_KEY, { loans: data.loans, partners: data.partners, at: new Date().toISOString() });
         } catch (error) {

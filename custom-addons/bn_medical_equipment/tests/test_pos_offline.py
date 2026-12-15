@@ -1,5 +1,5 @@
 from odoo import fields
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 from odoo.tools import mute_logger
 
@@ -84,8 +84,9 @@ class TestMedicalEquipmentPosOffline(TransactionCase):
     def test_requests_kept_on_the_pos(self):
         approved, received, draft = self._request('cfo_approval'), self._request('sd_received'), self._request('draft')
         Equipment = self.env['medical.equipment']
-        with self.assertRaises(AccessError):
-            Equipment.with_user(self.no_pos).bn_pos_me_requests(self.session.id)
+        # no Medical Equipment POS right: an empty answer, no access error logged on each POS load
+        self.assertEqual(Equipment.with_user(self.no_pos).bn_pos_me_requests(self.session.id),
+                         {'no_access': True, 'requests': [], 'partners': []})
         data = Equipment.with_user(self.cashier).bn_pos_me_requests(self.session.id)
         ids = [r['id'] for r in data['requests']]
         self.assertIn(approved.id, ids)

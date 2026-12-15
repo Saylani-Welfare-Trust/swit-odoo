@@ -73,6 +73,12 @@ patch(PosStore.prototype, {
         try {
             const data = await this.env.services.orm.silent.call(
                 "donation.home.service", "bn_pos_dhs_requests", [], { session_id: this.pos_session.id });
+            if (data.no_access) {
+                // no POS access for this program: nothing to keep
+                this._dhsCache = false;
+                this.bnKeptStop("bnDhsRefresh");
+                return;
+            }
             this._bnDhsKeepPartners(data.partners);
             this.db.save(STORE_KEY, { requests: data.requests, partners: data.partners, at: new Date().toISOString() });
         } catch (error) {

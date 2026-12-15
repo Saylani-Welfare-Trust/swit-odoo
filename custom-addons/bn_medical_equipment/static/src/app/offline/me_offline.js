@@ -40,6 +40,12 @@ patch(PosStore.prototype, {
         try {
             const data = await this.env.services.orm.silent.call(
                 "medical.equipment", "bn_pos_me_requests", [], { session_id: this.pos_session.id });
+            if (data.no_access) {
+                // no POS access for this program: nothing to keep
+                this._meCache = false;
+                this.bnKeptStop("bnMeRefresh");
+                return;
+            }
             this._bnMeKeepPartners(data.partners);
             this.db.save(STORE_KEY, { requests: data.requests, partners: data.partners, at: new Date().toISOString() });
         } catch (error) {

@@ -301,6 +301,10 @@ class POSOrder(models.Model):
         """What the POS keeps to work offline: the open cheques of this shop
         (pending and bounced) with their lines, cheque details and donors, and
         the orders of this shop that cannot be refunded (cheque not cleared)."""
+        if not self.env.user.has_group(POS_GROUP):
+            # kept for offline use when the POS loads: a cashier without the right
+            # gets nothing, without an access error logged on every POS load
+            return {'no_access': True, 'orders': [], 'partners': []}
         self._check_pos_cheque_access()
         Order = self.sudo()
         orders = Order.search(self._cheque_order_domain(shop))

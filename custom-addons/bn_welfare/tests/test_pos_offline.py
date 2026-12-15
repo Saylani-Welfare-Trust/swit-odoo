@@ -1,5 +1,4 @@
 from odoo import fields
-from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase, tagged
 from odoo.tools import mute_logger
 
@@ -90,8 +89,9 @@ class TestWelfarePosOffline(TransactionCase):
         marfat, mline = self._request('disbursed', line_state='pending', payment_type='assigned_officer')
         draft, _line = self._request('draft')
         Welfare = self.env['welfare']
-        with self.assertRaises(AccessError):
-            Welfare.with_user(self.no_pos).bn_pos_wf_requests(self.session.id)
+        # no Welfare POS right: an empty answer, no access error logged on each POS load
+        self.assertEqual(Welfare.with_user(self.no_pos).bn_pos_wf_requests(self.session.id),
+                         {'no_access': True, 'requests': [], 'partners': []})
         data = Welfare.with_user(self.cashier).bn_pos_wf_requests(self.session.id)
         kept = {r['id']: r for r in data['requests']}
         self.assertIn(approved.id, kept)
