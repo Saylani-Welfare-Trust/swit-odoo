@@ -35,4 +35,6 @@ class POSCheque(models.Model):
         res = super().action_clear()
         for rec in self:
             rec._create_advance_donation_receipts()
+            # a deposit to an open contract paid by cheque is added once the cheque is cleared
+            rec._get_pos_order().sudo()._bn_oc_deposit_apply()
         return res

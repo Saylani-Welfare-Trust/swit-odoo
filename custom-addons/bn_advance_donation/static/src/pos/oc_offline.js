@@ -72,25 +72,42 @@ patch(PosStore.prototype, {
         this.db.save(STORE_KEY, kept);
     },
 
-    /** The contract as this POS sees it: the kept copy less what orders not sent yet used. */
+    /**
+     * The contract as this POS sees it: the kept copy less what orders not
+     * sent yet used, plus the cash deposits not sent yet (negative amounts),
+     * which pay the credit first, as on the server.
+     */
     bnOcLocal(contract) {
-        const used = (this.bnOcKept().used_here || [])
-            .filter((u) => u.contract_id === contract.id)
-            .reduce((sum, u) => sum + u.amount, 0);
-        if (!used) {
+        const moves = (this.bnOcKept().used_here || []).filter((u) => u.contract_id === contract.id);
+        if (!moves.length) {
             return { ...contract };
         }
-        const balance = Math.max(contract.balance - used, 0);
-        const creditUsed = (contract.credit_used || 0) + Math.max(used - contract.balance, 0);
+        let balance = contract.balance;
+        let creditUsed = contract.credit_used || 0;
+        for (const { amount } of moves) {
+            if (amount > 0) {
+                const fromBalance = Math.min(balance, amount);
+                balance -= fromBalance;
+                creditUsed += amount - fromBalance;
+            } else {
+                const deposit = -amount;
+                const toCredit = Math.min(creditUsed, deposit);
+                creditUsed -= toCredit;
+                balance += deposit - toCredit;
+            }
+        }
         const creditLeft = contract.credit_active ? Math.max((contract.credit_limit || 0) - creditUsed, 0) : 0;
         return { ...contract, balance, credit_used: creditUsed, available: balance + creditLeft };
     },
 
-    /** The donor's open contracts: from the server, else (offline) from this POS. */
-    async bnOcContracts(donorId) {
+    /**
+     * The donor's open contracts: from the server, else (offline) from this
+     * POS. To pay: those with something left; for a deposit: all of them.
+     */
+    async bnOcContracts(donorId, { deposit = false } = {}) {
         try {
             const contracts = await this.env.services.orm.silent.call(
-                "advance.donation", "get_pos_open_contracts", [donorId]);
+                "advance.donation", "get_pos_open_contracts", [donorId], { deposit });
             this._bnOcStore(contracts, donorId);
             return { contracts, offline: false };
         } catch (error) {
@@ -101,7 +118,7 @@ patch(PosStore.prototype, {
             const contracts = this.bnOcKept().contracts
                 .filter((c) => c.donor_id === donorId)
                 .map((c) => this.bnOcLocal(c))
-                .filter((c) => c.available > half);
+                .filter((c) => deposit || c.available > half);
             return { contracts, offline: true };
         }
     },
@@ -161,9 +178,12 @@ patch(PosStore.prototype, {
         };
     },
 
-    /** What a paid order used from its contract, kept until the server has the order. */
+    /**
+     * What a paid order used from its contract (or, negative, the cash it
+     * deposited to it), kept until the server has the order.
+     */
     bnOcUsedHere(order, contractId, amount) {
-        if (!contractId || !(amount > 0)) {
+        if (!contractId || !amount) {
             return;
         }
         const kept = this.bnOcKept();

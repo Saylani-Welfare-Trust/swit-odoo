@@ -7,6 +7,10 @@
                 <t t-esc="props.data.advance_donation_oc.name"/>
                 (<t t-esc="props.formatCurrency(props.data.advance_donation_oc.amount)"/>)
             </div>
+            <div name="receipt-open-contract-deposit" t-if="props.data.advance_donation_oc_deposit">
+                <strong>Deposited to Open Contract:</strong>
+                <t t-esc="props.data.advance_donation_oc_deposit.name"/>
+            </div>
         </xpath>
     </t>
 </templates>

@@ -225,6 +225,54 @@ class AdvanceDonationOpenContract(models.Model):
         self._oc_settle_credit()
         return True
 
+    def _oc_pos_deposit(self, receipts, reference):
+        """Money the donor gave at the POS for this contract (paid receipts of
+        the deposit order): it is added to the contract, paying its credit
+        first. A deposit beyond the contract amount raises the amount."""
+        self.ensure_one()
+        self.env.cr.execute('SELECT id FROM advance_donation WHERE id = %s FOR UPDATE', [self.id])
+        self.invalidate_recordset()
+        if not self.is_pos_open_contract or self.state != 'approved' or self.is_closed:
+            raise UserError(_('%s is not an approved, open contract settled in the POS.') % self.name)
+        for receipt in receipts:
+            receipt._compute_amount()
+        currency = self.currency_id
+        amount = sum(receipts.mapped('remaining_amount'))
+        if currency.compare_amounts(amount, 0.0) <= 0:
+            return
+        beyond = amount - self.oc_unfunded_amount
+        if currency.compare_amounts(beyond, 0.0) > 0:
+            old = self.total_product_amount
+            self.sudo().write({'total_product_amount': old + beyond})
+            self.message_post(body=_('Contract amount raised from %(old)s to %(new)s by the POS deposit %(ref)s.') % {
+                'old': old, 'new': old + beyond, 'ref': reference})
+        self.allocate_payment(amount, receipts.ids)
+        self.message_post(body=_('POS deposit %(ref)s added %(amount)s (receipts %(receipts)s).') % {
+            'ref': reference, 'amount': amount, 'receipts': ', '.join(receipts.mapped('name'))})
+
+    def _oc_pos_deposit_release(self, receipts, reason):
+        """The POS deposit is taken back: its receipts leave the contract,
+        only while the contract has not used that money."""
+        self.ensure_one()
+        self.env.cr.execute('SELECT id FROM advance_donation WHERE id = %s FOR UPDATE', [self.id])
+        self.invalidate_recordset()
+        usages = self.donation_slip_usage_lines.filtered(lambda u: u.donation_slip_id in receipts)
+        amount = sum(usages.mapped('usage_amount'))
+        if not usages:
+            return
+        if self.currency_id.compare_amounts(amount, self.oc_balance) > 0:
+            raise UserError(_(
+                'The deposit (%(amount)s) cannot be taken back: %(name)s has already used it (balance %(balance)s).',
+                amount=amount, name=self.name, balance=max(self.oc_balance, 0.0)))
+        usages.unlink()
+        gone = receipts & self.donation_slip_ids
+        if gone:
+            self.write({'donation_slip_ids': [(3, r.id) for r in gone]})
+        for receipt in receipts:
+            receipt._compute_amount()
+        self.message_post(body=_('POS deposit taken back (%(reason)s): %(amount)s removed from the contract.') % {
+            'reason': reason, 'amount': amount})
+
     def _oc_settle_credit(self):
         """Pay the lines settled on credit (oldest first) from the balance."""
         for rec in self:
@@ -359,12 +407,13 @@ class AdvanceDonationOpenContract(models.Model):
         }
 
     @api.model
-    def get_pos_open_contracts(self, partner_id):
-        """The donor's approved, open contracts that can still pay something."""
+    def get_pos_open_contracts(self, partner_id, deposit=False):
+        """The donor's approved, open contracts that can still pay something;
+        for a deposit, all of them (an empty contract can take money)."""
         self._check_pos_access()
         contracts = self.sudo().search(self._pos_contract_domain(partner_id), order='approved_date, id')
         return [c._pos_contract_data() for c in contracts
-                if c.currency_id.compare_amounts(c.oc_available, 0.0) > 0]
+                if deposit or c.currency_id.compare_amounts(c.oc_available, 0.0) > 0]
 
     @api.model
     def bn_pos_oc_contracts(self, session_id=False):
@@ -373,9 +422,10 @@ class AdvanceDonationOpenContract(models.Model):
         if not self.env.su and not self.env.user.has_group(POS_GROUP):
             # a cashier without the right gets nothing, without an access error logged on every POS load
             return {'no_access': True, 'contracts': [], 'partners': []}
+        # all of them, also the empty ones: a deposit can be taken offline too
         contracts = self.sudo().search([
             ('is_pos_open_contract', '=', True), ('state', '=', 'approved'), ('is_closed', '=', False),
-        ], order='approved_date, id').filtered(lambda c: c.currency_id.compare_amounts(c.oc_available, 0.0) > 0)
+        ], order='approved_date, id')
         donors = contracts.donor_id
         session = self.env['pos.session'].browse(session_id).exists()
         if session:
