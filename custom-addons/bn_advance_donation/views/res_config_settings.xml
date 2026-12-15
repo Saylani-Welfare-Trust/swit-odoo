@@ -14,6 +14,10 @@
                                  help="Cheque deposit entries and refund payments of cancelled amounts are posted in this journal.">
                             <field name="advance_donation_journal_id" options="{'no_create': True}"/>
                         </setting>
+                        <setting string="Advance Donation Liability Account"
+                                 help="Open contract sales in the POS are paid from this account. Leave empty to use the income account of the Advance Donation products. The POS payment method is made by the system.">
+                            <field name="advance_donation_account_id" options="{'no_create': True}"/>
+                        </setting>
                     </block>
                 </app>
             </xpath>

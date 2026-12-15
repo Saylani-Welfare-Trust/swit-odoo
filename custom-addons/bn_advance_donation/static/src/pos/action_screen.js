@@ -28,7 +28,7 @@ patch(ActionScreen.prototype, {
             return error(_t("Add the products to give first."));
         }
         if (!adPaymentMethods(this.pos).length) {
-            return error(_t("This Point of Sale has no Advance Donation payment method."));
+            return error(_t("Open contracts are not ready here: set the Advance Donation Liability Account (Advance Donation > Settings), then close and reopen this session."));
         }
         let contracts;
         try {

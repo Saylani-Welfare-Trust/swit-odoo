@@ -7,3 +7,4 @@ from . import test_pos_refund
 from . import test_open_contract
 from . import test_open_contract_pos
 from . import test_open_contract_tour
+from . import test_auto_payment_method

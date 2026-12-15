@@ -16,3 +16,4 @@ from . import res_partner
 from . import res_partner_category
 from . import res_company
 from . import node
+from . import pos_config
