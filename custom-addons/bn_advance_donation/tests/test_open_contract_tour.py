@@ -6,8 +6,9 @@ from odoo.tests import HttpCase, tagged
 @tagged('post_install', '-at_install')
 class TestOpenContractTour(HttpCase):
     """The cashier's whole flow in the POS screen: Actions > Advance
-    Donation, pick the donor's contract, pay, validate; the server makes the
-    contract's lines and the receipt names the contract."""
+    Donation opens the Open Contract form; two products, a Register Name,
+    Save, pay, validate; the server makes the contract's lines and the
+    receipt names the contract."""
 
     def test_open_contract_in_pos(self):
         env = self.env
@@ -55,6 +56,9 @@ class TestOpenContractTour(HttpCase):
         self.assertEqual(order.payment_ids.payment_method_id, ad_method)
         lines = contract.advance_donation_lines
         self.assertEqual(sorted(lines.mapped('amount')), [400, 600])
+        self.assertEqual(set(lines.mapped('register_name')), {'Ali Khan'})
+        self.assertEqual(order.advance_donation_register_name, 'Ali Khan')
+        self.assertIn('Ward 3', lines.filtered(lambda l: l.amount == 600).description)
         self.assertEqual(lines.pos_order_id, order)
         self.assertEqual((contract.oc_balance, contract.oc_used_amount), (2000, 1000))
         self.assertTrue(products)

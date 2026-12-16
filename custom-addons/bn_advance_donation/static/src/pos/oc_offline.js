@@ -41,7 +41,7 @@ patch(PosStore.prototype, {
     /** The open contracts this POS can use, kept here. */
     async bnOcRefresh() {
         // orders waiting for the server before the call: what they used is not in the answer
-        const pending = new Set(this.db.get_orders().map((o) => o.id));
+        const pending = this._bnOcPending();
         try {
             const data = await this.env.services.orm.silent.call(
                 "advance.donation", "bn_pos_oc_contracts", [], { session_id: this.pos_session.id });
@@ -63,12 +63,25 @@ patch(PosStore.prototype, {
         }
     },
 
-    _bnOcStore(contracts, donorId = false) {
+    /** The ids of the orders still waiting for the server. */
+    _bnOcPending() {
+        return new Set(this.db.get_orders().map((o) => o.id));
+    },
+
+    /**
+     * Fresh copies of ``contracts`` from the server. What orders already sent
+     * used from them is in these copies: it is no longer counted here (only
+     * orders that were still waiting when the server was asked stay counted).
+     */
+    _bnOcStore(contracts, donorId = false, pending = null) {
         const kept = this.bnOcKept();
         const ids = new Set(contracts.map((c) => c.id));
         kept.contracts = kept.contracts
             .filter((c) => !ids.has(c.id) && (!donorId || c.donor_id !== donorId))
             .concat(contracts);
+        if (pending) {
+            kept.used_here = (kept.used_here || []).filter((u) => !ids.has(u.contract_id) || pending.has(u.uid));
+        }
         this.db.save(STORE_KEY, kept);
     },
 
@@ -105,11 +118,13 @@ patch(PosStore.prototype, {
      * POS. To pay: those with something left; for a deposit: all of them.
      */
     async bnOcContracts(donorId, { deposit = false } = {}) {
+        const pending = this._bnOcPending();
         try {
             const contracts = await this.env.services.orm.silent.call(
                 "advance.donation", "get_pos_open_contracts", [donorId], { deposit });
-            this._bnOcStore(contracts, donorId);
-            return { contracts, offline: false };
+            this._bnOcStore(contracts, donorId, pending);
+            // still waiting for the server: what those orders used is not in its answer
+            return { contracts: contracts.map((c) => this.bnOcLocal(c)), offline: false };
         } catch (error) {
             if (!isConnectionLost(error)) {
                 throw error;
@@ -128,11 +143,12 @@ patch(PosStore.prototype, {
      * contract: the server's answer, else (offline) the same rule on the copy kept here.
      */
     async bnOcCheck(contract, donorId, amount) {
+        const pending = this._bnOcPending();
         try {
             const check = await this.env.services.orm.silent.call(
                 "advance.donation", "check_pos_amount", [contract.id, donorId, amount]);
             if (check.contract) {
-                this._bnOcStore([check.contract]);
+                this._bnOcStore([check.contract], false, pending);
             }
             return { ...check, offline: false };
         } catch (error) {
