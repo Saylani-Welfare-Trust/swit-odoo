@@ -1,6 +1,6 @@
 {
     'name': 'Planning',
-    'version': '17.0.3.1.0',
+    'version': '17.0.3.2.0',
     'summary': 'Goods plans per location from the program forecast, consolidated per program, '
                'approved by the Manager and the HOD, transferred to the locations; cash forecast',
     'author': 'Syed Owais Noor',

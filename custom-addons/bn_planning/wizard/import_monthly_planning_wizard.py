@@ -98,6 +98,10 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
         mp = self.monthly_planning_id
         if mp.plan_kind != 'location' or mp.state != 'draft':
             raise ValidationError(_('Quantities are imported into a Location Plan in Draft.'))
+        if mp.program_id.planning_mode == 'auto':
+            raise ValidationError(_('%s is planned automatically from its program records: nothing is imported. '
+                                    'Set its Planning Mode to Manual or Both to import quantities.',
+                                    mp.program_id.name))
 
         try:
             raw = base64.b64decode(self.file_data)

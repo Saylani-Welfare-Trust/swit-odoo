@@ -1,12 +1,18 @@
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
 PERIODS = [('daily', 'Daily'), ('weekly', 'Weekly'), ('monthly', 'Monthly')]
+MODES = [
+    ('auto', 'Automatic'),
+    ('manual', 'Manual'),
+    ('both', 'Both'),
+]
 
 
 class PlanningProgram(models.Model):
-    """A program the plans cover: an automatic one (its lines come from the
-    program's own documents) or a manual one (planners enter its lines)."""
+    """A program the plans cover. Whether it has records of its own to plan
+    from (kind) is fixed; how its plans are filled (planning_mode) and the
+    periods it is planned on are set by the user."""
     _name = 'planning.program'
     _description = 'Planning Program'
     _order = 'sequence, id'
@@ -14,12 +20,25 @@ class PlanningProgram(models.Model):
     name = fields.Char(required=True, translate=True)
     code = fields.Char(required=True, readonly=True,
                        help='Technical key: the source of the automatic lines and the sheet of the Excel import.')
-    kind = fields.Selection([('auto', 'Automatic (from the program)'), ('manual', 'Manual (entered by planners)')],
-                            required=True, readonly=True, default='manual')
+    kind = fields.Selection([('auto', 'Has program records'), ('manual', 'No program records')],
+                            string='Program Records', required=True, readonly=True, default='manual',
+                            help='Whether the program has documents of its own (applications, requests) the '
+                                 'plans can be filled from.')
+    planning_mode = fields.Selection(
+        MODES, string='Planning Mode', compute='_compute_planning_mode', store=True, readonly=False,
+        precompute=True, required=True,
+        help='Automatic: the plan lines come from the program records only; planners change the quantities. '
+             'Manual: the plan lines come from the average of the last plans; planners add products and '
+             'quantities. Both: the program records, plus the average of the last plans for the other '
+             'products; planners add products. A program without records is Manual.')
+    allow_daily = fields.Boolean('Daily', default=True, help='Plans of one day can be made for this program.')
+    allow_weekly = fields.Boolean('Weekly', default=True, help='Plans of one week can be made for this program.')
+    allow_monthly = fields.Boolean('Monthly', default=True,
+                                   help='Plans of one month can be made for this program.')
     sequence = fields.Integer(default=10)
     default_period = fields.Selection(
         PERIODS, string='Usual Period', default='monthly', required=True,
-        help='The period proposed for a new plan limited to this program.')
+        help='The period proposed for a new plan of this program: one of its allowed periods.')
     active = fields.Boolean(default=True)
     source_location_id = fields.Many2one(
         'stock.location', string='Supplied From', domain="[('usage', '=', 'internal')]",
@@ -34,6 +53,36 @@ class PlanningProgram(models.Model):
 
     _sql_constraints = [('code_unique', 'unique(code)', 'A program code is used once.')]
 
+    @api.depends('kind')
+    def _compute_planning_mode(self):
+        for program in self:
+            if program.kind != 'auto':
+                program.planning_mode = 'manual'
+            elif not program.planning_mode:
+                program.planning_mode = 'auto'
+
+    @api.constrains('kind', 'planning_mode', 'allow_daily', 'allow_weekly', 'allow_monthly', 'default_period')
+    def _check_planning_setup(self):
+        for program in self:
+            if program.kind != 'auto' and program.planning_mode != 'manual':
+                raise ValidationError(_('%s has no program records to plan from: it is planned manually.',
+                                        program.name))
+            allowed = program._allowed_periods()
+            if not allowed:
+                raise ValidationError(_('%s needs at least one period (Daily, Weekly or Monthly).', program.name))
+            if program.default_period not in allowed:
+                raise ValidationError(_('The usual period of %(program)s must be one of its allowed periods '
+                                        '(%(allowed)s).', program=program.name,
+                                        allowed=program._allowed_period_names()))
+
+    def _allowed_periods(self):
+        self.ensure_one()
+        return [period for period, _label in PERIODS if self['allow_%s' % period]]
+
+    def _allowed_period_names(self):
+        labels = dict(PERIODS)
+        return ', '.join(labels[p] for p in self._allowed_periods())
+
     def _compute_counts(self):
         Line = self.env['planning.line']
         lines = dict(Line._read_group([('program_id', 'in', self.ids)], ['program_id'], ['__count']))
@@ -46,21 +95,32 @@ class PlanningProgram(models.Model):
             program.schedule_count = Schedule.search_count(
                 ['|', ('program_ids', '=', False), ('program_ids', 'in', program.ids)])
 
-    @api.depends('kind', 'name', 'default_period')
+    @api.depends('kind', 'name', 'default_period', 'planning_mode', 'allow_daily', 'allow_weekly',
+                 'allow_monthly')
     def _compute_how_it_works(self):
         for program in self:
-            if program.kind == 'auto':
-                program.how_it_works = _(
+            if program.planning_mode == 'auto':
+                text = _(
                     'Automatic: every %(name)s document of a Branch / Site makes its own program lines, on the '
-                    'date it is due. A location plan of %(name)s forecasts its products from them: approved '
+                    'date it is due. A location plan of %(name)s lists the products of those lines: approved '
                     'lines due in its period, those waiting for approval, and approved lines of earlier periods '
-                    'not given out yet; less the stock on hand at its location. Cash lines are not planned: '
-                    'they are in the Cash Forecast.', name=program.name)
+                    'not given out yet; less the stock on hand at its location. Planners change the quantities '
+                    'but do not add other products.', name=program.name)
+            elif program.planning_mode == 'both':
+                text = _(
+                    'Both: a location plan of %(name)s takes the products of the %(name)s documents (as in '
+                    'Automatic) and, for the other products, the average transferred in its last 3 plans of the '
+                    'same period. Planners add products and change the quantities.', name=program.name)
             else:
-                program.how_it_works = _(
+                text = _(
                     'Manual: a location plan of %(name)s forecasts each product from the average transferred '
                     'in its last 3 plans of the same period; the location adds products and types the '
                     'quantities, or imports them from Excel.', name=program.name)
+            program.how_it_works = '%s\n%s' % (text, _(
+                'Planned %(periods)s; new plans start as %(usual)s. Cash lines are not planned: they are in the '
+                'Cash Forecast. A change here applies to new plans and to Draft plans when they are refreshed.',
+                periods=program._allowed_period_names() or '-',
+                usual=dict(PERIODS).get(program.default_period, '-')))
 
     def action_view_lines(self):
         self.ensure_one()
