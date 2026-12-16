@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Odoo's own rights on the analytic set-up become read-only, again at
+         each upgrade: only the Analytical Account Enhancement groups change it. -->
+    <function model="ir.model.access" name="_bn_lock_standard_analytic_access"/>
+</odoo>

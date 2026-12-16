@@ -80,3 +80,5 @@ access_disbursement_application_type_manager_delete,disbursement.application.typ
 access_disbursement_category_manager_delete,disbursement.category manager delete (with remarks),model_disbursement_category,bn_welfare.group_bn_welfare_manager,0,0,0,1
 access_welfare_manager_delete,welfare manager delete (with remarks),model_welfare,bn_welfare.group_bn_welfare_manager,0,0,0,1
 access_welfare_approval_limit_manager_delete,welfare.approval.limit manager delete (with remarks),model_welfare_approval_limit,bn_welfare.group_bn_welfare_manager,0,0,0,1
+access_disbursement_application_type_welfare_manager,disbursement.application.type welfare manager,model_disbursement_application_type,bn_welfare.group_bn_welfare_manager,1,1,1,0
+access_disbursement_category_welfare_manager,disbursement.category welfare manager,model_disbursement_category,bn_welfare.group_bn_welfare_manager,1,1,1,0
