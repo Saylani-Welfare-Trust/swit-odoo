@@ -468,18 +468,6 @@ class TestOutputs(PlanningCase):
             groups = Line.read_group(domain, ['cash_out:sum'], ['date:%s' % interval])
             self.assertAlmostEqual(sum(g['cash_out'] for g in groups), sum(lines.mapped('cash_out')))
 
-    def test_dashboard(self):
-        draft = self._plan()
-        self._request(draft, 3)
-        submitted = self._plan(warehouse=self.wh_lahore)
-        self._request(submitted, 4)
-        submitted.with_user(self.planner).action_submit()
-        dash = self.env['planning.dashboard'].with_user(self.head).create({})
-        self.assertGreaterEqual(dash.draft_plan_count, 1)
-        self.assertGreaterEqual(dash.manager_wait_count, 1)
-        action = dash.action_open_manager_wait()
-        self.assertIn(submitted.consolidated_id, self.env['monthly.planning'].search(action['domain']))
-
     def test_excel_import(self):
         import openpyxl
         plan = self._plan(period='weekly')
@@ -874,3 +862,113 @@ class TestSchedules(PlanningCase):
         self.assertEqual((schedule.period, schedule.program_ids, schedule.periods_ahead),
                          ('daily', self.p_kitchen, 7))
         self.assertEqual(self.p_kitchen.schedule_count, 1)
+
+
+@tagged('post_install', '-at_install')
+class TestDashboard(PlanningCase):
+    """The Planning Dashboard screen's figures (planning.dashboard)."""
+
+    def _data(self, user=None, **filters):
+        filters = dict({'date_from': fields.Date.to_string(self.d(-40)),
+                        'date_to': fields.Date.to_string(self.d(40))}, **filters)
+        return self.env['planning.dashboard'].with_user(user or self.head).get_dashboard_data(filters)
+
+    @staticmethod
+    def _card(data, key):
+        cards = data['cards']['plans'] + data['cards']['lines'] + data['cards']['money']
+        return next(card for card in cards if card['key'] == key)
+
+    def test_steps_and_drill_down(self):
+        draft = self._plan()
+        self._request(draft, 3)
+        submitted = self._plan(warehouse=self.wh_lahore)
+        self._request(submitted, 4)
+        submitted.with_user(self.planner).action_submit()
+        data = self._data()
+        Plan = self.env['monthly.planning'].with_user(self.head)
+        for key, plan in (('draft', draft), ('manager', submitted.consolidated_id)):
+            card = self._card(data, key)
+            self.assertGreaterEqual(card['count'], 1)
+            self.assertIn(plan, Plan.search(card['domain']))
+            self.assertEqual(card['count'], Plan.search_count(card['domain']))
+        self.assertNotIn(draft, Plan.search(self._card(data, 'manager')['domain']))
+        recent = {row['id'] for row in data['recent_plans']}
+        self.assertTrue({draft.id, submitted.id, submitted.consolidated_id.id} <= recent)
+        # dates outside the plans: nothing
+        empty = self._data(date_from=fields.Date.to_string(self.d(200)),
+                           date_to=fields.Date.to_string(self.d(230)))
+        self.assertEqual(self._card(empty, 'draft')['count'], 0)
+        self.assertFalse(empty['recent_plans'])
+
+    def test_values_per_program_and_location(self):
+        """Approved 750 of 1500 (rice at 100): 250 each; 200 transferred to
+        Gulshan shows in the program chart, the transfer chart once done and
+        the still-to-transfer table."""
+        self._stock(self.rice, self.store, 1000)
+        cons, plans = self._approved([(self.wh_gulshan, 500), (self.wh_johar, 500), (self.wh_lahore, 500)], 750)
+        gulshan = plans.filtered(lambda p: p.node_id == self.gulshan)
+        self._line(gulshan).with_user(self.planner).transfer_qty = 200
+        gulshan.with_user(self.planner).action_transfer()
+        picking = self._line(gulshan).move_ids.picking_id
+        picking.move_ids.quantity = 200
+        picking.move_ids.picked = True
+        picking.sudo().button_validate()
+
+        data = self._data(program_id=self.p_kitchen.id)
+        by_program = data['by_program']
+        i = by_program['labels'].index(self.p_kitchen.name)
+        self.assertEqual((by_program['requested'][i], by_program['approved'][i], by_program['transferred'][i]),
+                         (150000, 75000, 20000))
+        self.assertEqual(sum(data['transfers']['values']), 20000)
+        rows = {row['node_id']: row for row in data['top_locations']}
+        self.assertEqual((rows[self.gulshan.id]['remaining'], rows[self.gulshan.id]['progress']), (5000, 80.0))
+        self.assertEqual(rows[self.johar.id]['remaining'], 25000)
+        self.assertEqual(rows[self.gulshan.id]['plan_ids'], gulshan.ids)
+        self.assertEqual(self._card(data, 'transfer')['count'], 3)
+        states = {s['state']: s['count'] for s in data['by_state']}
+        self.assertEqual(states.get('approved'), 3)
+
+        # filtered on Karachi: Gulshan and Johar, not Lahore; the consolidated plan follows its locations
+        karachi = self._data(program_id=self.p_kitchen.id, province_id=self.karachi.id)
+        self.assertEqual({row['node_id'] for row in karachi['top_locations']}, {self.gulshan.id, self.johar.id})
+        self.assertIn(cons.id, {row['id'] for row in karachi['recent_plans']})
+        lahore = self._data(program_id=self.p_kitchen.id, branch_id=self.lahore.id, plan_kind='location')
+        self.assertEqual({row['id'] for row in lahore['recent_plans']}, set(plans.filtered(
+            lambda p: p.node_id == self.lahore).ids))
+
+    def test_branch_user_sees_own_branch(self):
+        self._plan()
+        self._plan(warehouse=self.wh_lahore, user=self.planner)
+        data = self._data(user=self.branch_planner)
+        nodes = {self.env['monthly.planning'].browse(row['id']).node_id for row in data['recent_plans']}
+        self.assertEqual(nodes, {self.gulshan})
+        options = self.env['planning.dashboard'].with_user(self.branch_planner).get_filter_options()
+        ids = {o['id'] for o in options['provinces'] + options['cities'] + options['branches']}
+        self.assertIn(self.gulshan.id, ids)
+        # their own top node stays a Province (it is not the only top node of the tree)
+        self.assertIn(self.karachi.id, {o['id'] for o in options['provinces']})
+        self.assertNotIn(self.lahore.id, ids)
+        self.assertNotIn(self.johar.id, ids)
+
+    def test_lines_and_cash(self):
+        self._demand(self.rice, 5, day=-2)
+        self._demand(self.rice, 5, day=3)
+        self._demand(self.rice, 5, day=4, status='tentative')
+        self._welfare(self.d(5), amount=700).state = 'approve'
+        data = self._data(date_from=fields.Date.to_string(self.d(-30)), date_to=fields.Date.to_string(self.d(30)))
+        for key in ('overdue', 'next7', 'tentative'):
+            self.assertGreaterEqual(self._card(data, key)['count'], 1, key)
+        Line = self.env['planning.line'].with_user(self.head)
+        overdue = Line.search(self._card(data, 'overdue')['domain'])
+        self.assertTrue(overdue and all(line.date < self.today for line in overdue))
+        cash = Line.search(self._card(data, 'cash_out')['domain'])
+        self.assertAlmostEqual(self._card(data, 'cash_out')['amount'], sum(cash.mapped('cash_out')))
+        self.assertGreaterEqual(self._card(data, 'cash_out')['amount'], 700)
+        self.assertAlmostEqual(sum(data['cash']['cash_out']), self._card(data, 'cash_out')['amount'])
+        self.assertAlmostEqual(self._card(data, 'net')['amount'],
+                               self._card(data, 'cash_in')['amount'] - self._card(data, 'cash_out')['amount'])
+        # the chart steps per day up to two months, per month beyond
+        self.assertEqual(len(data['cash']['labels']), 61)
+        year = self._data(date_from=fields.Date.to_string(self.today.replace(month=1, day=1)),
+                          date_to=fields.Date.to_string(self.today.replace(month=12, day=31)))
+        self.assertEqual(len(year['cash']['labels']), 12)
