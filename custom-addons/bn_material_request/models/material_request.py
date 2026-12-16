@@ -441,12 +441,13 @@ class MemberApproval(models.Model):
         self.ensure_one()
         if self.state != 'pending':
             raise ValidationError(_('Only a request waiting for delivery can transfer its remaining products.'))
-        free = self._source_quantities()
-        quantities = {line: min(line.remaining_qty, line._to_line_uom(free[line.product_id]))
-                      for line in self.line_ids if line.remaining_qty > 0}
-        if not any(quantity > 0 for quantity in quantities.values()):
-            raise ValidationError(_('The remaining products are still not available at %s.',
-                                    self.source_location_id.display_name))
+        quantities = {line: line.remaining_qty for line in self.line_ids if line.remaining_qty > 0}
+        # free = self._source_quantities()
+        # quantities = {line: min(line.remaining_qty, line._to_line_uom(free[line.product_id]))
+        #               for line in self.line_ids if line.remaining_qty > 0}
+        # if not any(quantity > 0 for quantity in quantities.values()):
+        #     raise ValidationError(_('The remaining products are still not available at %s.',
+        #                             self.source_location_id.display_name))
         picking = self._create_transfer_for(quantities, _('%s (remaining)', self.name))
         self.message_post(body=_('Remaining products transferred: %s', picking._get_html_link()))
         return self.action_view_transfers()
