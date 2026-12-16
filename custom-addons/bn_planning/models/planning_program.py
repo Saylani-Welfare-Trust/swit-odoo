@@ -21,6 +21,10 @@ class PlanningProgram(models.Model):
         PERIODS, string='Usual Period', default='monthly', required=True,
         help='The period proposed for a new plan limited to this program.')
     active = fields.Boolean(default=True)
+    source_location_id = fields.Many2one(
+        'stock.location', string='Supplied From', domain="[('usage', '=', 'internal')]",
+        help='The central store the consolidated plans of this program send their goods from. Empty: the '
+             'stock of the warehouse of the first location plan.')
 
     line_count = fields.Integer('Plan Lines', compute='_compute_counts')
     schedule_count = fields.Integer('Schedules', compute='_compute_counts')
@@ -47,15 +51,16 @@ class PlanningProgram(models.Model):
         for program in self:
             if program.kind == 'auto':
                 program.how_it_works = _(
-                    'Automatic: every %(name)s document of a Branch / Site makes its own plan lines, on the '
-                    'date it is due. Each line goes to the shortest open plan of that Branch / Site covering '
-                    'its date (daily, then weekly, then monthly). Without such a plan the line waits, '
-                    'unassigned, until a plan is created: a Plan Schedule creates them for you.',
-                    name=program.name)
+                    'Automatic: every %(name)s document of a Branch / Site makes its own program lines, on the '
+                    'date it is due. A location plan of %(name)s forecasts its products from them: approved '
+                    'lines due in its period, those waiting for approval, and approved lines of earlier periods '
+                    'not given out yet; less the stock on hand at its location. Cash lines are not planned: '
+                    'they are in the Cash Forecast.', name=program.name)
             else:
                 program.how_it_works = _(
-                    'Manual: planners enter the lines of %(name)s in a plan, or import them from Excel. '
-                    'A Plan Schedule can create the empty plans every period.', name=program.name)
+                    'Manual: a location plan of %(name)s forecasts each product from the average transferred '
+                    'in its last 3 plans of the same period; the location adds products and types the '
+                    'quantities, or imports them from Excel.', name=program.name)
 
     def action_view_lines(self):
         self.ensure_one()
@@ -66,7 +71,7 @@ class PlanningProgram(models.Model):
     def _waiting_domain(self):
         # open program lines (not done or cancelled) no plan covers yet
         return [('program_id', 'in', self.ids), ('plan_id', '=', False), ('is_auto', '=', True),
-                ('status', 'in', ('tentative', 'planned'))]
+                ('kind', '=', 'goods'), ('status', 'in', ('tentative', 'planned'))]
 
     def action_view_waiting(self):
         self.ensure_one()

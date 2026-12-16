@@ -209,7 +209,7 @@ class PlanningLine(models.Model):
     @api.depends('plan_id.state', 'frozen', 'status')
     def _compute_added_after_approval(self):
         for line in self:
-            line.added_after_approval = (line.plan_id.state in ('approved', 'closed') and not line.frozen
+            line.added_after_approval = (line.plan_id.state in ('approved', 'done', 'closed') and not line.frozen
                                          and line.status in COUNTED)
 
     @api.depends('status', 'quantity', 'amount', 'planned_qty', 'planned_amount', 'direction', 'kind',
@@ -220,7 +220,7 @@ class PlanningLine(models.Model):
             line.counted_qty = line.quantity if counted else 0.0
             line.counted_amount = line.amount if counted else 0.0
             # a variance exists once the plan's figures are frozen (approved)
-            approved = line.plan_id.state in ('approved', 'closed')
+            approved = line.plan_id.state in ('approved', 'done', 'closed')
             line.variance_qty = line.counted_qty - line.planned_qty if approved else 0.0
             line.variance_amount = line.counted_amount - line.planned_amount if approved else 0.0
             line.done_amount = line.amount if line.status == 'done' else 0.0
@@ -335,20 +335,9 @@ class PlanningLine(models.Model):
     def create(self, vals_list):
         sync = self.env.context.get('planning_sync') or self.env.context.get('planning_migration')
         if not sync:
-            today = fields.Date.context_today(self)
-            Plan = self.env['monthly.planning']
-            for vals in vals_list:
-                if vals.get('source_model'):
-                    raise UserError(_('Automatic lines are created by their program, not by hand.'))
-                plan = Plan.browse(vals.get('plan_id'))
-                if plan and plan.state not in ('draft', 'submitted'):
-                    raise UserError(_('Lines are added to a plan in Draft or Submitted: %s is not.',
-                                      plan.display_name))
-                date = fields.Date.to_date(vals.get('date')) if vals.get('date') else None
-                if date and date < today:
-                    raise ValidationError(_('A planned line cannot be in the past (%s).', date))
-                if plan and not vals.get('location_id') and plan.location_dest_id:
-                    vals['location_id'] = plan.location_dest_id.id
+            if any(vals.get('source_model') for vals in vals_list):
+                raise UserError(_('Automatic lines are created by their program, not by hand.'))
+            raise UserError(_('Plans list their products on the Products tab: add the product there.'))
         return super().create(vals_list)
 
     def write(self, vals):
@@ -410,8 +399,12 @@ class PlanningLine(models.Model):
         self.ensure_one()
         if not self.node_id or not self.date:
             return self.env['monthly.planning']
+        if self.kind != 'goods':
+            # money is not planned: cash lines are in the Cash Forecast only
+            return self.env['monthly.planning']
         plans = self.env['monthly.planning'].sudo().search([
             ('node_id', '=', self.node_id.id), ('from_date', '<=', self.date), ('to_date', '>=', self.date),
+            ('plan_kind', '=', 'location'), ('legacy', '=', False),
             ('state', '!=', 'closed'), '|', ('program_ids', '=', False), ('program_ids', 'in', self.program_id.ids),
         ])
         return plans.sorted(lambda p: (PERIOD_RANK.get(p.period, 9), -p.from_date.toordinal(), p.id))[:1]
@@ -425,6 +418,10 @@ class PlanningLine(models.Model):
             if not line.is_auto or not line.active:
                 continue
             current = line.plan_id
+            if line.kind != 'goods':
+                if current:
+                    line.write({'plan_id': False, 'frozen': False, 'planned_qty': 0.0, 'planned_amount': 0.0})
+                continue
             if current and current.state not in ('draft', 'submitted') and line._plan_covers(current):
                 continue
             best = line._best_plan()

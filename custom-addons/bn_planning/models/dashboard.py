@@ -33,6 +33,11 @@ class PlanningDashboard(models.TransientModel):
     qurbani_count = fields.Integer('Qurbani bookings', compute='_compute_cards')
     has_qurbani = fields.Boolean(compute='_compute_cards')
     summary_html = fields.Html('Planned vs actual', compute='_compute_cards', sanitize=False)
+    draft_plan_count = fields.Integer('Location plans to confirm', compute='_compute_plan_steps')
+    manager_wait_count = fields.Integer('Waiting for the Manager', compute='_compute_plan_steps')
+    hod_wait_count = fields.Integer('Waiting for the HOD', compute='_compute_plan_steps')
+    transfer_wait_count = fields.Integer('Approved, to transfer', compute='_compute_plan_steps')
+    plans_html = fields.Html('Location plans', compute='_compute_plan_steps', sanitize=False)
     currency_id = fields.Many2one('res.currency', default=lambda self: self.env.company.currency_id)
 
     # ── domains ────────────────────────────────────────────────────────────
@@ -54,8 +59,8 @@ class PlanningDashboard(models.TransientModel):
             'next30': base + [('status', '=', 'planned'), ('date', '>=', today),
                               ('date', '<=', today + timedelta(days=30))],
             'tentative': base + [('status', '=', 'tentative'), ('date', '>=', today)],
-            'unassigned': base + [('plan_id', '=', False), ('status', 'in', COUNTED + ('tentative',)),
-                                  ('date', '>=', today)],
+            'unassigned': base + [('plan_id', '=', False), ('kind', '=', 'goods'),
+                                  ('status', 'in', COUNTED + ('tentative',)), ('date', '>=', today)],
         }
 
     @api.depends('node_id', 'program_id', 'date_from', 'date_to')
@@ -106,6 +111,83 @@ class PlanningDashboard(models.TransientModel):
             _('Variance'))
         return Markup('<table class="table table-sm table-striped o_planning_summary">%s<tbody>%s</tbody></table>') % (
             head, Markup('').join(rows))
+
+    # ── plan steps ─────────────────────────────────────────────────────────
+    def _plan_domains(self):
+        location = [('plan_kind', '=', 'location'), ('legacy', '=', False)]
+        consolidated = [('plan_kind', '=', 'consolidated')]
+        if self.node_id:
+            location.append(('node_id', '=', self.node_id.id))
+        if self.program_id:
+            location.append(('program_id', '=', self.program_id.id))
+            consolidated.append(('program_id', '=', self.program_id.id))
+        return {
+            'draft': location + [('state', '=', 'draft')],
+            'manager': consolidated + [('state', '=', 'submitted')],
+            'hod': consolidated + [('state', '=', 'manager')],
+            'transfer': location + [('state', '=', 'approved')],
+        }
+
+    @api.depends('node_id', 'program_id', 'date_from', 'date_to')
+    def _compute_plan_steps(self):
+        Plan = self.env['monthly.planning']
+        for dash in self:
+            domains = dash._plan_domains()
+            dash.draft_plan_count = Plan.search_count(domains['draft'])
+            dash.manager_wait_count = Plan.search_count(domains['manager'])
+            dash.hod_wait_count = Plan.search_count(domains['hod'])
+            dash.transfer_wait_count = Plan.search_count(domains['transfer'])
+            dash.plans_html = dash._plans_html()
+
+    def _plans_html(self):
+        """Location plans starting in the dates: requested, approved and
+        transferred, valued at cost, per program and Branch / Site."""
+        domain = [('plan_kind', '=', 'location'), ('plan_id.legacy', '=', False)]
+        if self.node_id:
+            domain.append(('node_id', '=', self.node_id.id))
+        if self.program_id:
+            domain.append(('program_id', '=', self.program_id.id))
+        if self.date_from:
+            domain.append(('plan_id.from_date', '>=', self.date_from))
+        if self.date_to:
+            domain.append(('plan_id.from_date', '<=', self.date_to))
+        totals = {}
+        for line in self.env['monthly.planning.product'].search(domain):
+            key = (line.program_id.name or '', line.node_id.name or '')
+            row = totals.setdefault(key, [0.0, 0.0, 0.0])
+            cost = line.product_id.standard_price
+            row[0] += line.requested_qty * cost
+            row[1] += line.approved_qty * cost
+            row[2] += line.transferred_qty * cost
+        if not totals:
+            return Markup('<p class="text-muted">%s</p>') % _('No location plans in these dates.')
+        currency = self.currency_id or self.env.company.currency_id
+        rows = [Markup('<tr><td>%s</td><td>%s</td><td class="text-end">%s</td><td class="text-end">%s</td>'
+                       '<td class="text-end">%s</td></tr>') % (
+            program, node, *[escape(currency.format(v)) for v in values])
+            for (program, node), values in sorted(totals.items())]
+        head = Markup('<thead><tr><th>%s</th><th>%s</th><th class="text-end">%s</th><th class="text-end">%s</th>'
+                      '<th class="text-end">%s</th></tr></thead>') % (
+            _('Program'), _('Branch / Site'), _('Requested (at cost)'), _('Approved'), _('Transferred'))
+        return Markup('<table class="table table-sm table-striped o_planning_plans">%s<tbody>%s</tbody></table>') % (
+            head, Markup('').join(rows))
+
+    def _open_plans(self, key, title):
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'name': title, 'res_model': 'monthly.planning',
+                'view_mode': 'tree,form', 'domain': self._plan_domains()[key], 'context': {'create': False}}
+
+    def action_open_draft_plans(self):
+        return self._open_plans('draft', _('Location plans to confirm'))
+
+    def action_open_manager_wait(self):
+        return self._open_plans('manager', _('Waiting for the Manager'))
+
+    def action_open_hod_wait(self):
+        return self._open_plans('hod', _('Waiting for the HOD'))
+
+    def action_open_transfer_wait(self):
+        return self._open_plans('transfer', _('Approved, to transfer'))
 
     # ── buttons ────────────────────────────────────────────────────────────
     def _open_lines(self, key, title):

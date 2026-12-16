@@ -20,9 +20,9 @@ MAX_AHEAD = {'daily': 31, 'weekly': 8, 'monthly': 3}
 
 class PlanningSchedule(models.Model):
     """A standing order for plans: "a weekly Welfare plan for these Branches /
-    Sites, starting on Mondays". Each day it creates the plans of the coming
-    periods that do not exist yet, so the program lines (Welfare, Microfinance,
-    ...) always find their daily, weekly or monthly plan."""
+    Sites, starting on Mondays". Each day it creates the location plans of the
+    coming periods that do not exist yet (one per warehouse and program), with
+    their forecast filled, ready for the locations to confirm."""
     _name = 'planning.schedule'
     _inherit = ['mail.thread']
     _description = 'Plan Schedule'
@@ -43,7 +43,7 @@ class PlanningSchedule(models.Model):
                                        help='Fills the programs.')
     program_ids = fields.Many2many('planning.program', 'planning_schedule_program_rel', 'schedule_id',
                                    'program_id', string='Programs', tracking=True,
-                                   help='The programs of the plans. Empty: all programs.')
+                                   help='One location plan per program. Empty: every program.')
     weekday = fields.Selection(WEEKDAYS, string='Week Starts On', default='0', tracking=True,
                                help='The first day of each weekly plan.')
     month_day = fields.Integer(string='Month Starts On Day', default=1, tracking=True,
@@ -149,16 +149,21 @@ class PlanningSchedule(models.Model):
         return starts
 
     # ── plan creation ──────────────────────────────────────────────────────
-    def _clashing_plan(self, warehouse, start):
-        """A plan of the same Branch / Site and period on these days with a
-        shared program (the overlap rule of plans), or False."""
+    def _programs(self):
+        """The programs of the plans: those chosen, else every active one."""
+        self.ensure_one()
+        return self.program_ids or self.env['planning.program'].sudo().search([])
+
+    def _clashing_plan(self, warehouse, start, program):
+        """A location plan of the same Branch / Site, period and program on
+        these days (the overlap rule of plans), or False."""
         self.ensure_one()
         Plan = self.env['monthly.planning'].sudo()
         end = period_end(self.period, start)
         plans = Plan.search([('node_id', '=', warehouse.node_id.id), ('period', '=', self.period),
+                             ('plan_kind', '=', 'location'), ('legacy', '=', False),
                              ('from_date', '<=', end), ('to_date', '>=', start)])
-        return plans.filtered(lambda p: not self.program_ids or not p.program_ids
-                              or self.program_ids & p.program_ids)[:1]
+        return plans.filtered(lambda p: not p.program_ids or program in p.program_ids)[:1]
 
     def _create_plans(self, today=None):
         """Create the missing plans of these schedules. Returns the new plans;
@@ -175,17 +180,17 @@ class PlanningSchedule(models.Model):
                     notes.append(_('%s has no Branch / Site: skipped.', warehouse.display_name))
                     continue
                 for start in schedule._starts(today):
-                    clash = schedule._clashing_plan(warehouse, start)
-                    if clash:
-                        if clash.schedule_id != schedule:
-                            notes.append(_('%(wh)s %(date)s: %(plan)s already plans these days.',
-                                           wh=warehouse.display_name, date=start, plan=clash.display_name))
-                        continue
-                    new |= Plan.create({
-                        'period': schedule.period, 'from_date': start, 'warehouse_id': warehouse.id,
-                        'planning_type_id': schedule.planning_type_id.id,
-                        'program_ids': [(6, 0, schedule.program_ids.ids)], 'schedule_id': schedule.id,
-                    })
+                    for program in schedule._programs():
+                        clash = schedule._clashing_plan(warehouse, start, program)
+                        if clash:
+                            if clash.schedule_id != schedule:
+                                notes.append(_('%(wh)s %(date)s: %(plan)s already plans these days.',
+                                               wh=warehouse.display_name, date=start, plan=clash.display_name))
+                            continue
+                        new |= Plan.create({
+                            'period': schedule.period, 'from_date': start, 'warehouse_id': warehouse.id,
+                            'program_id': program.id, 'schedule_id': schedule.id,
+                        })
             for plan in new:
                 plan.message_post(body=_('Created by the schedule %s.', schedule._get_html_link()))
             summary = _('%s plan(s) created.', len(new))

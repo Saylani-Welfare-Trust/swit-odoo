@@ -22,6 +22,34 @@
                             <field name="date_to"/>
                         </group>
                     </group>
+                    <separator string="Plans by step"/>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-3">
+                            <button name="action_open_draft_plans" type="object" class="btn btn-outline-secondary w-100 p-3">
+                                <div class="fs-2"><field name="draft_plan_count"/></div>
+                                <div>Location plans to confirm</div>
+                            </button>
+                        </div>
+                        <div class="col-md-3">
+                            <button name="action_open_manager_wait" type="object" class="btn btn-outline-info w-100 p-3">
+                                <div class="fs-2"><field name="manager_wait_count"/></div>
+                                <div>Waiting for the Manager</div>
+                            </button>
+                        </div>
+                        <div class="col-md-3">
+                            <button name="action_open_hod_wait" type="object" class="btn btn-outline-warning w-100 p-3">
+                                <div class="fs-2"><field name="hod_wait_count"/></div>
+                                <div>Waiting for the HOD</div>
+                            </button>
+                        </div>
+                        <div class="col-md-3">
+                            <button name="action_open_transfer_wait" type="object" class="btn btn-outline-success w-100 p-3">
+                                <div class="fs-2"><field name="transfer_wait_count"/></div>
+                                <div>Approved, to transfer</div>
+                            </button>
+                        </div>
+                    </div>
+                    <separator string="Program lines (goods and cash) by due date"/>
                     <div class="row g-3 mb-3">
                         <div class="col-md-3">
                             <button name="action_open_overdue" type="object" class="btn btn-outline-danger w-100 p-3">
@@ -56,7 +84,7 @@
                         <div class="col-md-3">
                             <button name="action_open_unassigned" type="object" class="btn btn-outline-secondary w-100 p-3">
                                 <div class="fs-2"><field name="unassigned_count"/></div>
-                                <div>Waiting for a plan</div>
+                                <div>Goods lines waiting for a plan</div>
                             </button>
                         </div>
                         <div class="col-md-3" invisible="not has_qurbani">
@@ -70,7 +98,9 @@
                                     class="btn btn-primary"/>
                         </div>
                     </div>
-                    <separator string="Planned vs actual (by program and Branch / Site, in the dates above)"/>
+                    <separator string="Location plans starting in the dates above: requested, approved, transferred"/>
+                    <field name="plans_html" nolabel="1" readonly="1"/>
+                    <separator string="Program lines: planned vs actual (by program and Branch / Site, in the dates above)"/>
                     <field name="summary_html" nolabel="1" readonly="1"/>
                 </sheet>
             </form>

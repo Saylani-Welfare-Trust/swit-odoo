@@ -21,9 +21,9 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
     file_data = fields.Binary(string='Excel File', required=True)
     file_name = fields.Char(string='File Name')
     clear_existing = fields.Boolean(
-        string='Delete existing lines before import',
+        string='Products not in the file: request 0',
         default=True,
-        help='If enabled, the manual lines of the programs imported are removed first.',
+        help='If enabled, the products not in the file get a Requested Qty of 0.',
     )
 
     # ─────────────────── helpers ───────────────────
@@ -88,14 +88,16 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
 
     # ─────────────────── main action ───────────────────
     def action_import(self):
+        """The sheet of the plan's program: its rows (Date, Product, Quantity)
+        inside the plan's dates are added up per product into Requested Qty."""
         self.ensure_one()
 
         if not openpyxl:
             raise ValidationError(_("The 'openpyxl' Python library is required to import Excel files."))
 
         mp = self.monthly_planning_id
-        if mp.state not in ('draft', 'submitted'):
-            raise ValidationError(_('Lines are imported into a plan in Draft or Submitted.'))
+        if mp.plan_kind != 'location' or mp.state != 'draft':
+            raise ValidationError(_('Quantities are imported into a Location Plan in Draft.'))
 
         try:
             raw = base64.b64decode(self.file_data)
@@ -103,26 +105,17 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
         except Exception as e:
             raise ValidationError(_('Could not read the Excel file:\n%s', e))
 
-        # the manual programs of the plan (all of them when it has no focus)
-        programs = mp.program_ids.filtered(lambda p: p.kind == 'manual') if mp.program_ids else \
-            self.env['planning.program'].search([('kind', '=', 'manual')])
-        if not programs:
-            raise ValidationError(_('This plan covers no manual program: nothing can be imported.'))
-
-        Line = self.env['planning.line']
+        program = mp.program_id
         today = fields.Date.context_today(self)
-        created = updated = skipped = out_of_range = 0
+        skipped = out_of_range = 0
         errors = []
-        cleared = set()
-
+        totals = {}
+        found = False
         for sheet_name in wb.sheetnames:
-            program = self._match_sheet_to_program(sheet_name, programs)
-            if not program:
-                _logger.info("Skipping sheet '%s' (no program of this plan).", sheet_name)
+            if self._match_sheet_to_program(sheet_name, program) != program:
+                _logger.info("Skipping sheet '%s' (not the program of this plan).", sheet_name)
                 continue
-            if self.clear_existing and program.id not in cleared:
-                mp.manual_line_ids.filtered(lambda l: l.program_id == program).unlink()
-                cleared.add(program.id)
+            found = True
             sheet = wb[sheet_name]
             for row_idx, row in enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2):
                 if not row or all(c is None or str(c).strip() == '' for c in row):
@@ -130,11 +123,10 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
                 date_val = row[0] if len(row) > 0 else None
                 product_val = row[1] if len(row) > 1 else None
                 qty_val = row[2] if len(row) > 2 else None
-                location_val = row[3] if len(row) > 3 else None
                 if not product_val:
                     skipped += 1
                     continue
-                date_obj = self._parse_date(date_val)
+                date_obj = self._parse_date(date_val) if date_val not in (None, '') else mp.from_date
                 if not date_obj:
                     errors.append(_('[%(sheet)s] Row %(row)s: invalid date "%(value)s"',
                                     sheet=sheet_name, row=row_idx, value=date_val))
@@ -158,27 +150,25 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
                                     sheet=sheet_name, row=row_idx, value=qty_val))
                     skipped += 1
                     continue
-                vals = {'plan_id': mp.id, 'program_id': program.id, 'date': date_obj,
-                        'product_id': product.id, 'quantity': quantity}
-                if location_val:
-                    try:
-                        vals['location_id'] = self._import_location(mp, str(location_val).strip()).id
-                    except UserError as error:
-                        errors.append('[%s] Row %s: %s' % (sheet_name, row_idx, error.args[0]))
-                        skipped += 1
-                        continue
-                existing = Line.search([('plan_id', '=', mp.id), ('is_auto', '=', False),
-                                        ('program_id', '=', program.id), ('date', '=', date_obj),
-                                        ('product_id', '=', product.id)], limit=1)
-                if existing:
-                    existing.write({k: v for k, v in vals.items() if k in ('quantity', 'location_id')})
-                    updated += 1
-                else:
-                    Line.create(vals)
-                    created += 1
+                totals[product] = totals.get(product, 0.0) + quantity
+        if not found:
+            raise ValidationError(_('No sheet is named after the program %s.', program.name))
+
+        Line = self.env['monthly.planning.product']
+        if self.clear_existing:
+            mp.product_line_ids.filtered(lambda l: l.product_id not in totals).write({'requested_qty': 0.0})
+        created = updated = 0
+        existing = {line.product_id: line for line in mp.product_line_ids}
+        for product, quantity in totals.items():
+            if product in existing:
+                existing[product].write({'requested_qty': quantity})
+                updated += 1
+            else:
+                Line.create({'plan_id': mp.id, 'product_id': product.id, 'requested_qty': quantity})
+                created += 1
 
         lines = [
-            _('Created: %s', created),
+            _('New products: %s', created),
             _('Updated: %s', updated),
             _('Skipped (invalid / missing data): %s', skipped),
             _('Skipped (outside %(start)s → %(end)s or in the past): %(count)s',

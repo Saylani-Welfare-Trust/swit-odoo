@@ -8,17 +8,18 @@
         <field name="arch" type="xml">
             <tree decoration-muted="state == 'closed'">
                 <field name="name"/>
+                <field name="plan_kind" optional="hide"/>
+                <field name="program_id"/>
                 <field name="period"/>
                 <field name="from_date"/>
                 <field name="to_date"/>
                 <field name="node_id"/>
                 <field name="warehouse_id" optional="hide"/>
-                <field name="program_ids" widget="many2many_tags" optional="show"/>
-                <field name="current_amount" sum="Current" optional="show"/>
-                <field name="planned_amount" sum="Planned" optional="hide"/>
+                <field name="location_dest_id" optional="hide"/>
+                <field name="consolidated_id" optional="hide"/>
                 <field name="created_by" optional="hide"/>
-                <field name="state" widget="badge" decoration-info="state in ('submitted', 'finance')"
-                       decoration-success="state == 'approved'" decoration-muted="state == 'closed'"/>
+                <field name="state" widget="badge" decoration-info="state in ('submitted', 'manager')"
+                       decoration-success="state in ('approved', 'done')" decoration-muted="state == 'closed'"/>
             </tree>
         </field>
     </record>
@@ -30,23 +31,27 @@
         <field name="arch" type="xml">
             <search>
                 <field name="name" string="Plan"/>
+                <field name="program_id"/>
                 <field name="node_id"/>
                 <field name="warehouse_id"/>
-                <field name="program_ids"/>
-                <field name="planning_type_id"/>
-                <field name="line_ids" string="Line Product" filter_domain="[('line_ids.product_id', 'ilike', self)]"/>
+                <field name="product_line_ids" string="Product"
+                       filter_domain="[('product_line_ids.product_id', 'ilike', self)]"/>
                 <field name="created_by"/>
                 <filter name="filter_draft" string="Draft" domain="[('state', '=', 'draft')]"/>
-                <filter name="filter_to_approve" string="To Approve" domain="[('state', 'in', ('submitted', 'finance'))]"/>
-                <filter name="filter_finance" string="Awaiting Finance" domain="[('state', '=', 'finance')]"/>
-                <filter name="filter_approved" string="Approved" domain="[('state', '=', 'approved')]"/>
+                <filter name="filter_to_approve" string="Waiting for the Manager"
+                        domain="[('plan_kind', '=', 'consolidated'), ('state', '=', 'submitted')]"/>
+                <filter name="filter_hod" string="Waiting for the HOD" domain="[('state', '=', 'manager')]"/>
+                <filter name="filter_approved" string="Approved (transferring)" domain="[('state', '=', 'approved')]"/>
+                <filter name="filter_done" string="Done" domain="[('state', '=', 'done')]"/>
                 <filter name="filter_closed" string="Closed" domain="[('state', '=', 'closed')]"/>
                 <separator/>
-                <filter name="filter_open" string="Open" domain="[('state', '!=', 'closed')]"/>
+                <filter name="filter_open" string="Open" domain="[('state', 'not in', ('done', 'closed'))]"/>
                 <separator/>
                 <filter name="filter_daily" string="Daily" domain="[('period', '=', 'daily')]"/>
                 <filter name="filter_weekly" string="Weekly" domain="[('period', '=', 'weekly')]"/>
                 <filter name="filter_monthly" string="Monthly" domain="[('period', '=', 'monthly')]"/>
+                <separator/>
+                <filter name="filter_legacy" string="Old Plans" domain="[('legacy', '=', True)]"/>
                 <separator/>
                 <filter name="filter_current" string="Running Today"
                         domain="[('from_date', '&lt;=', context_today().strftime('%Y-%m-%d')), ('to_date', '&gt;=', context_today().strftime('%Y-%m-%d'))]"/>
@@ -55,10 +60,11 @@
                 <filter name="filter_my_records" string="My Plans" domain="[('create_uid', '=', uid)]"/>
                 <group expand="0" string="Group By">
                     <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
+                    <filter name="group_program" string="Program" context="{'group_by': 'program_id'}"/>
                     <filter name="group_period" string="Period" context="{'group_by': 'period'}"/>
                     <filter name="group_by_node_id" string="Branch / Site" context="{'group_by': 'node_id'}"/>
                     <filter name="group_warehouse" string="Warehouse" context="{'group_by': 'warehouse_id'}"/>
-                    <filter name="group_type" string="Planning Type" context="{'group_by': 'planning_type_id'}"/>
+                    <filter name="group_consolidated" string="Consolidated Plan" context="{'group_by': 'consolidated_id'}"/>
                     <filter name="group_from_date" string="Start Date" context="{'group_by': 'from_date'}"/>
                     <filter name="groupby_created_by" string="Created By" context="{'group_by': 'created_by'}"/>
                 </group>
@@ -72,35 +78,62 @@
         <field name="model">monthly.planning</field>
         <field name="arch" type="xml">
             <form>
+                <field name="plan_kind" invisible="1"/>
+                <field name="legacy" invisible="1"/>
                 <header>
-                    <button name="action_submit" string="Submit" type="object" class="oe_highlight"
-                            invisible="state != 'draft' or period == 'daily'" groups="bn_planning.group_planning_user"/>
-                    <button name="action_approve" string="Approve" type="object" class="oe_highlight"
-                            invisible="not (state == 'submitted' or (state == 'draft' and period == 'daily'))"
-                            groups="bn_planning.group_planning_manager"/>
-                    <button name="action_submit" string="Submit" type="object"
-                            invisible="state != 'draft' or period != 'daily'" groups="bn_planning.group_planning_user"/>
-                    <button name="action_finance_approve" string="Finance Approve" type="object" class="oe_highlight"
-                            invisible="state != 'finance'" groups="bn_planning.group_planning_finance"/>
-                    <button name="action_shortfall" string="Shortfall → Purchase Requisition" type="object"
-                            invisible="state == 'closed'" groups="bn_planning.group_planning_user"/>
-                    <button name="action_open_import_wizard" string="Import from Excel" type="object"
-                            invisible="state not in ('draft', 'submitted')" groups="bn_planning.group_planning_user"/>
-                    <button name="action_refresh" string="Refresh" type="object"
-                            invisible="state == 'closed'" groups="bn_planning.group_planning_user"
-                            help="Re-check the program lines of this Branch / Site"/>
-                    <button name="action_copy_next" string="Copy to Next Period" type="object"
+                    <!-- location plan -->
+                    <button name="action_submit" string="Confirm" type="object" class="oe_highlight"
+                            invisible="plan_kind != 'location' or state != 'draft' or legacy"
                             groups="bn_planning.group_planning_user"
-                            help="The next plan (start = end + 1 day) with the manual lines moved forward"/>
-                    <button name="action_reset_draft_wizard" string="Back to Draft" type="object"
-                            invisible="state not in ('submitted', 'finance', 'approved')"
+                            help="Joins the consolidated plan of this program and period"/>
+                    <button name="action_fill_forecast" string="Refresh Forecast" type="object"
+                            invisible="plan_kind != 'location' or state != 'draft' or legacy"
+                            groups="bn_planning.group_planning_user"
+                            help="Re-read the program lines and stock; Requested Qty you typed is kept"/>
+                    <button name="action_open_import_wizard" string="Import from Excel" type="object"
+                            invisible="plan_kind != 'location' or state != 'draft' or legacy"
+                            groups="bn_planning.group_planning_user"/>
+                    <button name="action_withdraw" string="Withdraw" type="object"
+                            invisible="plan_kind != 'location' or state not in ('submitted', 'manager')"
+                            groups="bn_planning.group_planning_user"
+                            confirm="Take this plan back to Draft? It leaves the consolidated plan."/>
+                    <button name="action_transfer" string="Transfer" type="object" class="oe_highlight"
+                            invisible="plan_kind != 'location' or state != 'approved'"
+                            groups="bn_planning.group_planning_user"
+                            help="Sends the Transfer Qty of each line to this plan's location"/>
+                    <button name="action_copy_next" string="Copy to Next Period" type="object"
+                            invisible="plan_kind != 'location' or legacy"
+                            groups="bn_planning.group_planning_user"
+                            help="The next plan (start = end + 1 day), its forecast filled"/>
+                    <!-- consolidated plan -->
+                    <button name="action_approve" string="Approve (Manager)" type="object" class="oe_highlight"
+                            invisible="plan_kind != 'consolidated' or state != 'submitted'"
                             groups="bn_planning.group_planning_manager"/>
-                    <field name="state" widget="statusbar" statusbar_visible="draft,submitted,finance,approved,closed"/>
+                    <button name="action_hod_approve" string="Approve (HOD)" type="object" class="oe_highlight"
+                            invisible="plan_kind != 'consolidated' or state != 'manager'"
+                            groups="bn_planning.group_planning_hod"
+                            confirm="The approved quantities are shared out to the location plans and locked. Continue?"/>
+                    <button name="action_shortfall" string="Shortfall → Purchase Requisition" type="object"
+                            invisible="plan_kind != 'consolidated' or state in ('done', 'closed')"
+                            groups="bn_planning.group_planning_user"/>
+                    <button name="action_reset_draft_wizard" string="Send Back" type="object"
+                            invisible="state not in ('submitted', 'manager', 'approved') or (plan_kind == 'location' and state == 'approved')"
+                            groups="bn_planning.group_planning_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,submitted,manager,approved,done"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
-                        <button name="action_open_lines" type="object" class="oe_stat_button" icon="fa-list">
-                            <field name="line_count" widget="statinfo" string="Lines"/>
+                        <button name="action_open_location_plans" type="object" class="oe_stat_button"
+                                icon="fa-sitemap" invisible="plan_kind != 'consolidated'">
+                            <field name="location_plan_count" widget="statinfo" string="Location Plans"/>
+                        </button>
+                        <button name="action_open_pickings" type="object" class="oe_stat_button" icon="fa-truck"
+                                invisible="not picking_count">
+                            <field name="picking_count" widget="statinfo" string="Transfers"/>
+                        </button>
+                        <button name="action_open_lines" type="object" class="oe_stat_button" icon="fa-list"
+                                invisible="plan_kind != 'location'">
+                            <field name="line_count" widget="statinfo" string="Program Lines"/>
                         </button>
                         <button name="action_open_lines" type="object" class="oe_stat_button" icon="fa-hourglass-half"
                                 context="{'planning_filter': 'filter_tentative'}"
@@ -114,91 +147,178 @@
                         </button>
                     </div>
                     <widget name="web_ribbon" title="Closed" bg_color="text-bg-secondary" invisible="state != 'closed'"/>
-                    <widget name="web_ribbon" title="Approved" bg_color="text-bg-success" invisible="state != 'approved'"/>
+                    <widget name="web_ribbon" title="Done" bg_color="text-bg-success" invisible="state != 'done'"/>
+                    <widget name="web_ribbon" title="Old Plan" bg_color="text-bg-warning" invisible="not legacy"/>
                     <div class="oe_title">
-                        <label for="name"/>
-                        <h1><field name="name" placeholder="Proposed from the period, start date and Branch / Site"
-                                   readonly="state not in ('draft', 'submitted')"/></h1>
+                        <span class="text-muted" invisible="plan_kind != 'consolidated'">Consolidated Plan</span>
+                        <span class="text-muted" invisible="plan_kind != 'location'">Location Plan</span>
+                        <h1><field name="name" placeholder="Proposed from the period, start date, program and Branch / Site"
+                                   readonly="state != 'draft'"/></h1>
                     </div>
                     <group>
                         <group string="Period">
-                            <field name="period" widget="radio" options="{'horizontal': true}" readonly="state != 'draft'"/>
-                            <field name="from_date" readonly="state != 'draft'"/>
+                            <field name="program_id" options="{'no_create': True, 'no_open': True}"
+                                   readonly="state != 'draft' or plan_kind == 'consolidated'" required="not legacy"/>
+                            <field name="period" widget="radio" options="{'horizontal': true}"
+                                   readonly="state != 'draft' or plan_kind == 'consolidated'"/>
+                            <field name="from_date" readonly="state != 'draft' or plan_kind == 'consolidated'"/>
                             <field name="to_date"/>
-                            <field name="schedule_id" invisible="not schedule_id" options="{'no_open': False}"/>
+                            <field name="schedule_id" invisible="not schedule_id"/>
                         </group>
-                        <group string="Where and what">
-                            <field name="warehouse_id" options="{'no_create': True}" readonly="state != 'draft'"/>
+                        <group string="Where">
+                            <field name="warehouse_id" options="{'no_create': True}"
+                                   readonly="state != 'draft' or plan_kind == 'consolidated'"/>
                             <field name="node_id"/>
-                            <field name="planning_type_id" options="{'no_create': True}" readonly="state != 'draft'"/>
-                            <field name="program_ids" widget="many2many_tags" options="{'no_create': True}"
-                                   readonly="state != 'draft'" placeholder="All programs"/>
+                            <field name="location_dest_id" options="{'no_create': True}"
+                                   invisible="plan_kind != 'location'" readonly="state != 'draft'"
+                                   required="plan_kind == 'location' and not legacy"/>
+                            <field name="source_location_id" options="{'no_create': True}"
+                                   invisible="plan_kind != 'consolidated'"
+                                   readonly="state not in ('submitted', 'manager')"/>
+                            <field name="consolidated_id" invisible="plan_kind != 'location' or not consolidated_id"
+                                   options="{'no_create': True}"/>
+                            <field name="program_ids" widget="many2many_tags" invisible="not legacy"/>
                         </group>
                     </group>
-                    <group>
-                        <group string="Totals (planned and done lines)">
-                            <field name="currency_id" invisible="1"/>
-                            <field name="planned_amount" widget="monetary"/>
-                            <field name="current_amount" widget="monetary"/>
-                            <field name="variance_amount" widget="monetary"
-                                   decoration-danger="variance_amount &gt; 0" decoration-success="variance_amount &lt; 0"/>
-                            <field name="done_amount" widget="monetary"/>
-                        </group>
-                        <group string="Cash">
-                            <field name="cash_out" widget="monetary"/>
-                            <field name="cash_in" widget="monetary"/>
-                        </group>
-                    </group>
+                    <div class="alert alert-info" role="status" invisible="plan_kind != 'location' or state != 'draft'">
+                        The products and their <b>Forecast</b> come from the program: approved lines due in these dates,
+                        those waiting for approval, and approved lines of earlier periods not given out yet
+                        (a program without lines: the average of its last 3 plans). <b>Suggested</b> = Forecast − On Hand.
+                        Type the <b>Requested Qty</b>, then <b>Confirm</b>.
+                    </div>
+                    <div class="alert alert-info" role="status" invisible="plan_kind != 'location' or state != 'approved'">
+                        Type the <b>Transfer Qty</b> of the goods to send now, then press <b>Transfer</b>.
+                        Transferred can never go above the Approved Qty.
+                    </div>
+                    <div class="alert alert-warning" role="status" invisible="plan_kind != 'consolidated' or state != 'manager'">
+                        HOD: type the <b>Approved Qty</b> of each product, then <b>Approve (HOD)</b>. Each location gets
+                        its share in proportion to what it requested; then the quantities are locked.
+                    </div>
                     <notebook>
-                        <page name="manual" string="Manual Lines">
-                            <field name="manual_line_ids" readonly="state not in ('draft', 'submitted')"
-                                   context="{'default_plan_id': id}">
-                                <tree editable="bottom" decoration-muted="status in ('cancelled', 'returned')"
-                                      decoration-success="status == 'done'">
-                                    <field name="program_id" options="{'no_create': True, 'no_open': True}"
-                                           domain="[('kind', '=', 'manual')]"/>
-                                    <field name="date"/>
-                                    <field name="product_id" options="{'no_create': True, 'no_open': True}"/>
-                                    <field name="on_hand_qty" optional="show"/>
-                                    <field name="quantity"/>
+                        <page name="products" string="Products" invisible="legacy and not product_line_ids">
+                            <field name="product_line_ids" context="{'default_plan_id': id}"
+                                   invisible="plan_kind != 'location' or state != 'draft' or legacy">
+                                <tree editable="bottom"
+                                      decoration-muted="requested_qty == 0 and approved_qty == 0">
+                                    <field name="plan_kind" column_invisible="1"/>
+                                    <field name="plan_state" column_invisible="1"/>
+                                    <field name="product_id" options="{'no_create': True, 'no_open': True}"
+                                           readonly="plan_kind != 'location' or plan_state != 'draft' or id"/>
                                     <field name="uom_id" optional="show"/>
-                                    <field name="covered_qty" optional="show"/>
-                                    <field name="short_qty" optional="show" decoration-danger="short_qty &gt; 0"/>
-                                    <field name="amount" sum="Total" readonly="1" force_save="1"/>
-                                    <field name="location_id" optional="hide" options="{'no_create': True}"/>
-                                    <field name="description" optional="hide"/>
-                                    <field name="planned_qty" optional="hide"/>
-                                    <field name="added_after_approval" optional="hide"/>
-                                    <field name="transfer_picking_id" optional="hide"/>
-                                    <field name="purchase_requisition_id" optional="hide"/>
-                                    <field name="status" widget="badge" readonly="1"
-                                           decoration-success="status == 'done'" decoration-info="status == 'planned'"/>
-                                    <button name="action_mark_done" type="object" string="Done" icon="fa-check"
-                                            invisible="status != 'planned'"/>
-                                    <button name="action_cancel" type="object" string="Cancel" icon="fa-times"
-                                            invisible="status != 'planned'"/>
+                                    <field name="committed_qty" optional="hide"/>
+                                    <field name="pending_qty" optional="hide"/>
+                                    <field name="carried_qty" optional="hide"/>
+                                    <field name="history_qty" optional="hide"/>
+                                    <field name="forecast_qty" sum="Forecast"/>
+                                    <field name="on_hand_qty" optional="show"/>
+                                    <field name="suggested_qty" optional="show"/>
+                                    <field name="requested_qty" sum="Requested"
+                                           readonly="plan_kind != 'location' or plan_state != 'draft'"/>
+                                    <field name="approved_qty" sum="Approved"
+                                           readonly="plan_kind != 'consolidated' or plan_state != 'manager'"
+                                           column_invisible="parent.state == 'draft'"/>
+                                    <field name="transfer_qty"
+                                           readonly="plan_kind != 'location' or plan_state != 'approved'"
+                                           column_invisible="parent.plan_kind != 'location' or parent.state not in ('approved', 'done')"/>
+                                    <field name="transferred_qty" sum="Transferred"
+                                           column_invisible="parent.state not in ('approved', 'done', 'closed')"/>
+                                    <field name="received_qty" optional="show"
+                                           column_invisible="parent.state not in ('approved', 'done', 'closed')"/>
+                                    <field name="remaining_qty" sum="Remaining"
+                                           column_invisible="parent.state not in ('approved', 'done', 'closed')"
+                                           decoration-warning="remaining_qty &gt; 0"/>
+                                    <field name="from_history" optional="hide"/>
+                                    <field name="purchase_requisition_ids" widget="many2many_tags" optional="hide"
+                                           column_invisible="parent.plan_kind != 'consolidated'"/>
+                                    <field name="remarks" optional="hide"/>
+                                </tree>
+                            </field>
+                            <field name="product_line_ids" context="{'default_plan_id': id}"
+                                   readonly="state not in ('manager', 'approved') or legacy"
+                                   invisible="plan_kind == 'location' and state == 'draft' and not legacy">
+                                <tree editable="bottom" create="0" delete="0"
+                                      decoration-muted="requested_qty == 0 and approved_qty == 0">
+                                    <field name="plan_kind" column_invisible="1"/>
+                                    <field name="plan_state" column_invisible="1"/>
+                                    <field name="product_id" options="{'no_create': True, 'no_open': True}"
+                                           readonly="plan_kind != 'location' or plan_state != 'draft' or id"/>
+                                    <field name="uom_id" optional="show"/>
+                                    <field name="committed_qty" optional="hide"/>
+                                    <field name="pending_qty" optional="hide"/>
+                                    <field name="carried_qty" optional="hide"/>
+                                    <field name="history_qty" optional="hide"/>
+                                    <field name="forecast_qty" sum="Forecast"/>
+                                    <field name="on_hand_qty" optional="show"/>
+                                    <field name="suggested_qty" optional="show"/>
+                                    <field name="requested_qty" sum="Requested"
+                                           readonly="plan_kind != 'location' or plan_state != 'draft'"/>
+                                    <field name="approved_qty" sum="Approved"
+                                           readonly="plan_kind != 'consolidated' or plan_state != 'manager'"
+                                           column_invisible="parent.state == 'draft'"/>
+                                    <field name="transfer_qty"
+                                           readonly="plan_kind != 'location' or plan_state != 'approved'"
+                                           column_invisible="parent.plan_kind != 'location' or parent.state not in ('approved', 'done')"/>
+                                    <field name="transferred_qty" sum="Transferred"
+                                           column_invisible="parent.state not in ('approved', 'done', 'closed')"/>
+                                    <field name="received_qty" optional="show"
+                                           column_invisible="parent.state not in ('approved', 'done', 'closed')"/>
+                                    <field name="remaining_qty" sum="Remaining"
+                                           column_invisible="parent.state not in ('approved', 'done', 'closed')"
+                                           decoration-warning="remaining_qty &gt; 0"/>
+                                    <field name="from_history" optional="hide"/>
+                                    <field name="purchase_requisition_ids" widget="many2many_tags" optional="hide"
+                                           column_invisible="parent.plan_kind != 'consolidated'"/>
+                                    <field name="remarks" optional="hide"/>
                                 </tree>
                             </field>
                         </page>
-                        <page name="auto" string="Program Lines">
-                            <p class="text-muted">From the programs (Welfare, Advance Donation, Sadqa e Jariya,
-                                Medical Equipment, Microfinance): kept up to date by them, corrected there.
-                                Tentative lines (application not approved yet) never count.</p>
+                        <page name="locations" string="Location Plans" invisible="plan_kind != 'consolidated'">
+                            <field name="location_plan_ids" readonly="1">
+                                <tree>
+                                    <field name="name"/>
+                                    <field name="node_id"/>
+                                    <field name="location_dest_id"/>
+                                    <field name="submitted_by_id"/>
+                                    <field name="state" widget="badge"/>
+                                </tree>
+                            </field>
+                            <div invisible="not waiting_plan_ids">
+                                <separator string="Not confirmed yet (they join once confirmed)"/>
+                                <field name="waiting_plan_ids" readonly="1">
+                                    <tree>
+                                        <field name="name"/>
+                                        <field name="node_id"/>
+                                        <field name="created_by"/>
+                                    </tree>
+                                </field>
+                            </div>
+                        </page>
+                        <page name="breakdown" string="Per Location" invisible="plan_kind != 'consolidated'">
+                            <p class="text-muted">Each location's line of each product.</p>
+                            <field name="product_line_ids" readonly="1" nolabel="1">
+                                <tree>
+                                    <field name="product_id"/>
+                                    <field name="location_line_ids" widget="many2many_tags" string="Locations"/>
+                                    <field name="requested_qty"/>
+                                    <field name="approved_qty"/>
+                                    <field name="transferred_qty"/>
+                                </tree>
+                            </field>
+                        </page>
+                        <page name="auto" string="Program Lines" invisible="plan_kind != 'location'">
+                            <p class="text-muted">The goods lines of the program due in these dates (Welfare, Advance
+                                Donation, Sadqa e Jariya, Medical Equipment, Microfinance): kept up to date by the
+                                program, corrected there. Cash lines are in the Cash Forecast.</p>
                             <field name="auto_line_ids" readonly="1">
                                 <tree decoration-muted="status in ('cancelled', 'returned', 'tentative')"
                                       decoration-success="status == 'done'" decoration-warning="added_after_approval">
-                                    <field name="program_id"/>
                                     <field name="date"/>
                                     <field name="source_name"/>
                                     <field name="partner_id" optional="show"/>
                                     <field name="product_id" optional="show"/>
                                     <field name="quantity" optional="show"/>
-                                    <field name="direction" optional="show"/>
-                                    <field name="kind" optional="hide"/>
-                                    <field name="payment_channel" optional="hide"/>
-                                    <field name="amount" sum="Total"/>
-                                    <field name="planned_amount" optional="hide"/>
-                                    <field name="variance_amount" optional="hide"/>
+                                    <field name="amount" sum="Total" optional="hide"/>
+                                    <field name="planned_qty" optional="hide"/>
                                     <field name="added_after_approval" optional="hide"/>
                                     <field name="status" widget="badge" decoration-success="status == 'done'"
                                            decoration-info="status == 'planned'" decoration-warning="status == 'tentative'"/>
@@ -206,36 +326,37 @@
                                 </tree>
                             </field>
                         </page>
-                        <page name="children" string="Shorter Plans Inside" invisible="period == 'daily'">
-                            <p class="text-muted">The daily and weekly plans of this Branch / Site inside these dates:
-                                their lines are counted there, so the month adds up without counting a line twice.</p>
-                            <field name="child_plan_ids" readonly="1">
+                        <page name="manual" string="Manual Lines (old)" invisible="not manual_line_ids">
+                            <field name="manual_line_ids" readonly="1">
                                 <tree>
-                                    <field name="name"/>
-                                    <field name="period"/>
-                                    <field name="from_date"/>
-                                    <field name="to_date"/>
-                                    <field name="current_amount" sum="Total"/>
-                                    <field name="state" widget="badge"/>
+                                    <field name="program_id"/>
+                                    <field name="date"/>
+                                    <field name="product_id"/>
+                                    <field name="quantity"/>
+                                    <field name="uom_id"/>
+                                    <field name="amount" sum="Total"/>
+                                    <field name="status" widget="badge"/>
                                 </tree>
                             </field>
                         </page>
-                        <page name="locations" string="Transfer and Approval">
+                        <page name="approval" string="Approval">
                             <group>
-                                <group string="Internal transfer of the manual goods">
-                                    <field name="source_location_id" options="{'no_create': True}"
-                                           readonly="state not in ('draft', 'submitted')"/>
-                                    <field name="location_dest_id" options="{'no_create': True}"
-                                           readonly="state not in ('draft', 'submitted')"/>
-                                </group>
-                                <group string="Approval">
+                                <group string="Steps">
                                     <field name="created_by"/>
-                                    <field name="submitted_by_id"/>
+                                    <field name="submitted_by_id" invisible="plan_kind != 'location'"/>
                                     <field name="first_approved_by_id"/>
                                     <field name="first_approved_on"/>
                                     <field name="approved_by_id"/>
                                     <field name="approved_on"/>
                                     <field name="closed_on" invisible="not closed_on"/>
+                                </group>
+                                <group string="Program line totals" invisible="plan_kind != 'location'">
+                                    <field name="currency_id" invisible="1"/>
+                                    <field name="planned_amount" widget="monetary"/>
+                                    <field name="current_amount" widget="monetary"/>
+                                    <field name="variance_amount" widget="monetary"
+                                           decoration-danger="variance_amount &gt; 0" decoration-success="variance_amount &lt; 0"/>
+                                    <field name="done_amount" widget="monetary"/>
                                 </group>
                             </group>
                         </page>
@@ -254,7 +375,7 @@
         <field name="name">monthly.planning.calendar</field>
         <field name="model">monthly.planning</field>
         <field name="arch" type="xml">
-            <calendar date_start="from_date" date_stop="to_date" color="period" mode="month" quick_create="0">
+            <calendar date_start="from_date" date_stop="to_date" color="program_id" mode="month" quick_create="0">
                 <field name="name"/>
                 <field name="node_id"/>
                 <field name="state"/>
@@ -264,23 +385,40 @@
 
     <!-- ═══════════════ ACTIONS ═══════════════ -->
     <record id="action_monthly_planning" model="ir.actions.act_window">
-        <field name="name">Plans</field>
+        <field name="name">Location Plans</field>
         <field name="res_model">monthly.planning</field>
         <field name="view_mode">tree,form,calendar</field>
         <field name="search_view_id" ref="view_monthly_planning_search"/>
-        <field name="context">{'search_default_filter_open': 1}</field>
+        <field name="domain">[('plan_kind', '=', 'location')]</field>
+        <field name="context">{'search_default_filter_open': 1, 'default_plan_kind': 'location'}</field>
         <field name="help" type="html">
-            <p class="o_view_nocontent_smiling_face">Create a daily, weekly or monthly plan for a Branch / Site.</p>
-            <p>The programs (Welfare, Microfinance...) fill it with their dated lines; add the Kitchen, Madaris,
-                Ration... lines by hand.</p>
+            <p class="o_view_nocontent_smiling_face">Create the plan of a location: choose the program, the period and the start date.</p>
+            <p>Its products are filled from the forecast. Type the Requested Qty and Confirm: it joins the
+                consolidated plan of the program, approved by the Manager and the HOD.</p>
+        </field>
+    </record>
+
+    <record id="action_consolidated_planning" model="ir.actions.act_window">
+        <field name="name">Consolidated Plans</field>
+        <field name="res_model">monthly.planning</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="view_monthly_planning_search"/>
+        <field name="domain">[('plan_kind', '=', 'consolidated')]</field>
+        <field name="context">{'search_default_filter_open': 1, 'create': False}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No consolidated plan yet.</p>
+            <p>A consolidated plan is made when the first location plan of a program and period is confirmed.</p>
         </field>
     </record>
 
     <!-- ═══════════════════ MENUS ═══════════════════ -->
     <menuitem id="planning_root_menu" name="Planning" web_icon="bn_planning,static/description/icon.png"
               sequence="6" groups="bn_planning.group_planning_root"/>
-    <menuitem id="menu_monthly_planning" name="Plans" action="action_monthly_planning" parent="planning_root_menu"
+    <menuitem id="menu_monthly_planning" name="Location Plans" action="action_monthly_planning" parent="planning_root_menu"
               sequence="1"
+              groups="bn_planning.group_planning_user,bn_planning.group_planning_audit,bn_planning.group_planning_finance"/>
+    <menuitem id="menu_consolidated_planning" name="Consolidated Plans" action="action_consolidated_planning"
+              parent="planning_root_menu" sequence="2"
               groups="bn_planning.group_planning_user,bn_planning.group_planning_audit,bn_planning.group_planning_finance"/>
 
 </odoo>

@@ -4,15 +4,22 @@
         <field name="name">planning.reset.wizard.form</field>
         <field name="model">planning.reset.wizard</field>
         <field name="arch" type="xml">
-            <form string="Back to Draft">
-                <p>The plan goes back to Draft: its frozen figures are cleared and it is approved again afterwards.
-                    The reason is kept in its chatter.</p>
+            <form string="Send Back">
+                <p>A location plan goes back to Draft and leaves its consolidated plan. A consolidated plan not yet
+                    approved by the HOD sends its location plans back (those chosen, or all of them). A consolidated
+                    plan approved by the HOD, with nothing transferred yet, goes back to the HOD.
+                    The reason is kept in the chatter.</p>
                 <group>
                     <field name="plan_ids" widget="many2many_tags" readonly="1" force_save="1"/>
-                    <field name="reason" placeholder="Why is it set back to Draft?"/>
+                    <field name="is_consolidated" invisible="1"/>
+                    <field name="available_location_plan_ids" invisible="1"/>
+                    <field name="location_plan_ids" widget="many2many_tags" invisible="not is_consolidated"
+                           domain="[('id', 'in', available_location_plan_ids)]"
+                           options="{'no_create': True, 'no_open': True}" placeholder="All location plans"/>
+                    <field name="reason" placeholder="Why is it sent back?"/>
                 </group>
                 <footer>
-                    <button name="action_confirm" type="object" string="Back to Draft" class="btn-primary"/>
+                    <button name="action_confirm" type="object" string="Send Back" class="btn-primary"/>
                     <button string="Cancel" special="cancel" class="btn-secondary"/>
                 </footer>
             </form>

@@ -55,6 +55,7 @@
                         <group>
                             <field name="kind"/>
                             <field name="default_period" widget="radio" options="{'horizontal': true}"/>
+                            <field name="source_location_id" options="{'no_create': True}"/>
                         </group>
                         <group>
                             <field name="code"/>

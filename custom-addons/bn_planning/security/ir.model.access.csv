@@ -30,3 +30,8 @@ access_planning_dashboard_audit,planning.dashboard audit,model_planning_dashboar
 access_planning_dashboard_finance,planning.dashboard finance,model_planning_dashboard,group_planning_finance,1,1,1,1
 access_planning_schedule_read,planning.schedule read,model_planning_schedule,group_planning_user,1,0,0,0
 access_planning_schedule_manager,planning.schedule manager,model_planning_schedule,group_planning_manager,1,1,1,1
+access_planning_product_user,monthly.planning.product user,model_monthly_planning_product,group_planning_user,1,1,1,1
+access_planning_product_audit,monthly.planning.product audit,model_monthly_planning_product,group_planning_audit,1,0,0,0
+access_planning_product_finance,monthly.planning.product finance,model_monthly_planning_product,group_planning_finance,1,0,0,0
+access_planning_product_report_viewer,monthly.planning.product report viewer,model_monthly_planning_product,group_planning_report_viewer,1,0,0,0
+access_planning_product_stock_manager,monthly.planning.product stock manager,model_monthly_planning_product,stock.group_stock_manager,1,0,0,0

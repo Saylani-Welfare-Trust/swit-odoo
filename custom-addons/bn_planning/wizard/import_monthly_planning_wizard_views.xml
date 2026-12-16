@@ -5,7 +5,7 @@
         <field name="name">import.monthly.planning.wizard.form</field>
         <field name="model">import.monthly.planning.wizard</field>
         <field name="arch" type="xml">
-            <form string="Import Plan Lines">
+            <form string="Import Requested Quantities">
                 <group>
                     <field name="monthly_planning_id" readonly="1"/>
                     <field name="clear_existing"/>
@@ -16,38 +16,16 @@
                     <field name="file_name" invisible="1"/>
                 </group>
 
-                <!-- ═══════ File format instructions ═══════ -->
                 <div class="alert alert-info" role="alert" colspan="2">
                     <p><strong>File format:</strong></p>
                     <ul>
-                        <li>One sheet per manual program, named like it: <em>Kitchen</em>, <em>Madaris</em>, <em>Medical</em>, <em>Livestock</em>, <em>Food</em>, <em>Ration</em>, <em>Meat</em>, <em>Donation In Kind</em>.</li>
+                        <li>A sheet named after the plan's program (for example <em>Kitchen</em> or <em>Kitchen Planning</em>); other sheets are ignored.</li>
                         <li>Row 1 = header row.</li>
-                        <li>Columns: <code>Date</code>, <code>Product</code> (code or name), <code>Quantity</code>, optional <code>Location</code> (full name, e.g. WH/Stock/Livestock).</li>
-                        <li>
-                            <strong>Accepted date formats:</strong>
-                            <code>YYYY-MM-DD</code> (2026-10-12),
-                            <code>DD/MM/YYYY</code> (12/10/2026),
-                            <code>MM/DD/YYYY</code> (10/12/2026),
-                            <code>DD-MM-YYYY</code> (12-10-2026),
-                            <code>YYYY/MM/DD</code> (2026/10/12),
-                            or a native Excel date cell.
-                        </li>
+                        <li>Columns: <code>Date</code> (may be empty), <code>Product</code> (code or name), <code>Quantity</code>.</li>
+                        <li>The quantities of a product are added up into its <em>Requested Qty</em>.</li>
+                        <li>Rows dated outside the plan's dates, or in the past, are skipped.</li>
+                        <li>Accepted dates: <code>YYYY-MM-DD</code>, <code>DD/MM/YYYY</code>, <code>MM/DD/YYYY</code>, <code>DD-MM-YYYY</code>, <code>YYYY/MM/DD</code> or an Excel date cell.</li>
                     </ul>
-                </div>
-
-                <!-- ═══════ Warning: out-of-range rows are dropped ═══════ -->
-                <div class="alert alert-warning" role="alert" colspan="2">
-                    <p>
-                        <i class="fa fa-exclamation-triangle" title="Warning"/>
-                        <strong>Important:</strong>
-                        Only rows whose <code>Date</code> falls between the plan's
-                        <em>Start Date</em> and <em>End Date</em> (inclusive), and not in the past,
-                        are imported. The others are skipped and counted in the result.
-                    </p>
-                    <p class="mb-0">
-                        A sheet of a program the plan does not cover (see its <em>Programs</em>)
-                        is ignored.
-                    </p>
                 </div>
 
                 <footer>
