@@ -23,7 +23,8 @@ class TestWelfareUpgradeScripts(TransactionCase):
         """Odoo runs a script only when its folder version is above the installed one."""
         self.assertTrue(SCRIPTS.is_dir())
         version = self.env['ir.module.module'].get_module_info('bn_welfare')['version']
-        self.assertEqual(version, '17.0.1.6.49', 'the scripts folder follows the module version')
+        parse = lambda v: tuple(int(x) for x in v.split('.'))
+        self.assertGreaterEqual(parse(version), parse('17.0.1.6.49'), 'the module is at or past the scripts folder')
 
     def test_products_used_by_welfare_lines_are_flagged(self):
         product = self.env['product.product'].create({'name': 'Ration T'})

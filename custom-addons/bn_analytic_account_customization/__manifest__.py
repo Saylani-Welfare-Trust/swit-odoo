@@ -1,6 +1,6 @@
 {
     'name': 'Analytical Account Enhancement',
-    'version': '17.0.1.3.5',
+    'version': '17.0.1.3.6',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',
@@ -13,6 +13,7 @@
     'data': [
         'security/group.xml',
         'security/ir.model.access.csv',
+        'data/analytic_access.xml',
         'views/location_option.xml',
         'views/sub_zone.xml',
         'views/analytic_account.xml',
@@ -21,6 +22,7 @@
         'views/search_views.xml',
         'views/chatter_forms.xml',
     ],
+    'post_init_hook': 'post_init_hook',
     'auto_install': False,
     'application': False,
 }
