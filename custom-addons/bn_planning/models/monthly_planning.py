@@ -75,10 +75,11 @@ class MonthlyPlanning(models.Model):
                             default=lambda self: fields.Date.context_today(self) + timedelta(days=1))
     to_date = fields.Date(string='End Date', compute='_compute_to_date', store=True, readonly=True, tracking=True,
                           help='Computed from the period and start date.')
-    warehouse_id = fields.Many2one('stock.warehouse', string='Warehouse', required=True, tracking=True,
-                                   default=lambda self: self._default_warehouse(),
-                                   help="The Branch / Site of the plan is its warehouse's. Only the warehouses "
-                                        "of your Branches / Sites are offered (Branch / Site rules).")
+    warehouse_id = fields.Many2one('stock.warehouse', string='Warehouse', tracking=True,
+                                   compute='_compute_warehouse_id', store=True, readonly=True,
+                                   help="Location Plan: the warehouse of its Location (its transfers use this "
+                                        "warehouse's operation types). Consolidated Plan: the warehouse the goods "
+                                        "are sent from.")
     program_id = fields.Many2one('planning.program', string='Program', tracking=True, index=True,
                                  help='The program this plan is for.')
     planning_type_id = fields.Many2one('planning.type', string='Planning Type', tracking=True,
@@ -123,7 +124,9 @@ class MonthlyPlanning(models.Model):
 
     location_dest_id = fields.Many2one('stock.location', string='Location',
                                        domain="[('usage', '=', 'internal')]",
-                                       help='Location Plan: where its goods go.')
+                                       help="Location Plan: the location it plans for. Its goods go there, its stock "
+                                            "on hand is read there, and the plan's Branch / Site and warehouse are "
+                                            "this location's.")
     source_location_id = fields.Many2one('stock.location', string='Source Location',
                                          domain="[('usage', '=', 'internal')]",
                                          help='Consolidated Plan: where the goods are sent from (central store).')
@@ -146,24 +149,22 @@ class MonthlyPlanning(models.Model):
     done_amount = fields.Float('Actual (Done)', compute='_compute_totals')
     currency_id = fields.Many2one('res.currency', default=lambda self: self.env.company.currency_id, readonly=True)
 
-    # ── defaults ───────────────────────────────────────────────────────────
-    @api.model
-    def _default_warehouse(self):
-        try:
-            return self.env['stock.warehouse']._warehouse_for(user=self.env.user)
-        except UserError:
-            return self.env['stock.warehouse']
+    # ── warehouse ──────────────────────────────────────────────────────────
+    @api.depends('location_dest_id', 'plan_kind', 'legacy')
+    def _compute_warehouse_id(self):
+        """A location plan: the warehouse of its Location (its transfers use
+        that warehouse's operation types). A consolidated plan and an old plan
+        keep the one they were given."""
+        for plan in self:
+            if plan.plan_kind == 'location' and not plan.legacy and plan.location_dest_id:
+                plan.warehouse_id = plan.location_dest_id.warehouse_id
+            else:
+                plan.warehouse_id = plan.warehouse_id
 
     @api.depends('period', 'from_date')
     def _compute_to_date(self):
         for plan in self:
             plan.to_date = period_end(plan.period, plan.from_date)
-
-    @api.onchange('warehouse_id')
-    def _onchange_warehouse_id(self):
-        stock = self.warehouse_id.lot_stock_id
-        if stock and self.plan_kind == 'location':
-            self.location_dest_id = stock
 
     @api.onchange('program_id')
     def _onchange_program_id(self):
@@ -242,7 +243,7 @@ class MonthlyPlanning(models.Model):
         if self.plan_kind == 'consolidated':
             parts = (_('Consolidated'), label.lower(), _('plan'), start, '·', self.program_id.name or '')
         else:
-            node = self.warehouse_id.node_id.name or self.warehouse_id.name or ''
+            node = self.node_id.name or self.warehouse_id.name or ''
             parts = (label, _('plan'), start, '·' if node else '', node,
                      '·' if self.program_id else '', self.program_id.name or '')
         return ' '.join(part for part in parts if part)
@@ -256,14 +257,17 @@ class MonthlyPlanning(models.Model):
         return self.location_dest_id or self.warehouse_id.lot_stock_id
 
     # ── checks ─────────────────────────────────────────────────────────────
-    @api.constrains('node_id', 'warehouse_id')
+    @api.constrains('node_id', 'location_dest_id', 'plan_kind')
     def _check_node(self):
         if self.env.context.get('planning_migration'):
             return
-        for plan in self.filtered(lambda p: p.plan_kind == 'location'):
+        for plan in self.filtered(lambda p: p.plan_kind == 'location' and not p.legacy):
+            if not plan.location_dest_id:
+                raise ValidationError(_('Choose the Location of the plan.'))
             if not plan.node_id:
-                raise ValidationError(_('The warehouse %s has no Branch / Site: set it on the warehouse first.',
-                                        plan.warehouse_id.display_name))
+                raise ValidationError(_(
+                    'The location %s has no Branch / Site: set the Branch / Site of its warehouse (or tag the '
+                    'location) first.', plan.location_dest_id.display_name))
 
     @api.constrains('program_id', 'plan_kind', 'state')
     def _check_program(self):
@@ -312,11 +316,11 @@ class MonthlyPlanning(models.Model):
     def create(self, vals_list):
         for vals in vals_list:
             warehouse = self.env['stock.warehouse'].browse(vals.get('warehouse_id'))
-            if warehouse:
-                # the Branch / Site is the warehouse's, known at once
-                if warehouse.node_id:
-                    vals.setdefault('node_id', warehouse.node_id.id)
+            if warehouse and vals.get('plan_kind') == 'consolidated':
                 vals.setdefault('source_location_id', warehouse.lot_stock_id.id)
+                vals.setdefault('location_dest_id', warehouse.lot_stock_id.id)
+            elif warehouse:
+                # a location plan given only a warehouse (imports, old callers): its stock location
                 vals.setdefault('location_dest_id', warehouse.lot_stock_id.id)
             if vals.get('program_id'):
                 vals['program_ids'] = [(6, 0, [vals['program_id']])]
@@ -347,7 +351,7 @@ class MonthlyPlanning(models.Model):
                                       'sends it back).', plan.display_name))
         if vals.get('program_id'):
             vals['program_ids'] = [(6, 0, [vals['program_id']])]
-        moved = set(vals) & {'period', 'from_date', 'warehouse_id', 'program_id', 'program_ids'}
+        moved = set(vals) & {'period', 'from_date', 'location_dest_id', 'warehouse_id', 'program_id', 'program_ids'}
         res = super().write(vals)
         if moved and not self.env.context.get('planning_migration'):
             self._collect_lines(reassign_own=True)
@@ -745,7 +749,7 @@ class MonthlyPlanning(models.Model):
         self._require_kind('location')
         start = self.to_date + timedelta(days=1)
         next_plan = self.create({
-            'period': self.period, 'from_date': start, 'warehouse_id': self.warehouse_id.id,
+            'period': self.period, 'from_date': start,
             'program_id': self.program_id.id, 'location_dest_id': self.location_dest_id.id,
         })
         next_plan.message_post(body=_('Copied from %s.', self._get_html_link()))

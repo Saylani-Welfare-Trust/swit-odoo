@@ -186,7 +186,7 @@
                 <field name="sequence" widget="handle"/>
                 <field name="name"/>
                 <field name="period"/>
-                <field name="warehouse_ids" widget="many2many_tags"/>
+                <field name="location_ids" widget="many2many_tags"/>
                 <field name="program_ids" widget="many2many_tags" placeholder="All programs"/>
                 <field name="periods_ahead"/>
                 <field name="plan_count" string="Plans"/>
@@ -214,7 +214,7 @@
                     </div>
                     <widget name="web_ribbon" title="Paused" bg_color="text-bg-warning" invisible="active"/>
                     <div class="alert alert-info" role="status">
-                        A schedule creates the plans of each warehouse below, every day, week or month, so the
+                        A schedule creates the plans of each location below, every day, week or month, so the
                         program lines (Welfare, Microfinance, ...) always find their plan. Plans already there
                         are kept; one that would overlap another plan of the same Branch / Site is skipped.
                         New plans are Draft: review and submit them as usual.
@@ -231,7 +231,7 @@
                             <field name="periods_ahead"/>
                         </group>
                         <group string="2. Where and what">
-                            <field name="warehouse_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                            <field name="location_ids" widget="many2many_tags" options="{'no_create': True}"/>
                             <field name="planning_type_id" options="{'no_create': True}"/>
                             <field name="program_ids" widget="many2many_tags" options="{'no_create': True}"
                                    placeholder="All programs"/>
@@ -262,7 +262,7 @@
         <field name="arch" type="xml">
             <search>
                 <field name="name"/>
-                <field name="warehouse_ids"/>
+                <field name="location_ids"/>
                 <field name="program_ids"/>
                 <filter name="filter_daily" string="Daily" domain="[('period', '=', 'daily')]"/>
                 <filter name="filter_weekly" string="Weekly" domain="[('period', '=', 'weekly')]"/>
@@ -282,7 +282,7 @@
         <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Create your first Plan Schedule</p>
-            <p>Choose <b>how often</b> (daily, weekly or monthly), the <b>warehouses</b> and the <b>programs</b>
+            <p>Choose <b>how often</b> (daily, weekly or monthly), the <b>locations</b> and the <b>programs</b>
                 (e.g. Welfare weekly, Kitchen daily, Microfinance monthly). The plans are then created for you,
                 and each program line lands in the shortest plan covering its date.</p>
         </field>
