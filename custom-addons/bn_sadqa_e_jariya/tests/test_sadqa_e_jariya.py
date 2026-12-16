@@ -391,3 +391,71 @@ class TestSadqaEJariya(TransactionCase):
             action = application.action_reset_portal_password()
         self.assertEqual(action['params']['type'], 'warning')
         self.assertIn('no credit', action['params']['message'])
+
+    def test_reset_portal_password_from_list(self):
+        """Reset Portal Password on several applications (list): each donee once, applications
+        without a portal login or in draft left out, a refused donee does not stop the others,
+        a message that cannot be sent stops the rest."""
+        from unittest.mock import patch
+        self.env.company.write({'send_sms': True, 'send_whatsapp': False})
+        self.user.email = 'sq_user@test.example'   # the chatter needs the author's email
+        Application = self.env['sadqa.jariya']
+
+        def application(name, mobile, login=None, state='form_sent'):
+            donee = self._institution(name)
+            donee.write({'mobile': mobile, 'sadqa_portal_login': login})
+            rec = Application.create({'donee_id': donee.id})
+            rec.sudo().state = state
+            return rec
+
+        a1 = application('List Masjid A', '3001110001', 'a@portal.test')
+        a2 = Application.create({'donee_id': a1.donee_id.id})
+        a2.sudo().state = 'form_sent'
+        b = application('List Masjid B', '3001110002', 'b@portal.test')
+        no_login = application('List Masjid C', '3001110003')
+        draft = application('List Masjid D', '3001110004', 'd@portal.test', state='draft')
+        selected = (a1 | a2 | b | no_login | draft).with_user(self.user)
+        Model, SMS = type(Application), type(self.env['sms.service'])
+        with patch.object(Model, '_portal_call', return_value={}) as portal, \
+                patch.object(SMS, 'send_sms', return_value=True) as sms:
+            action = selected.action_reset_portal_password()
+        reset = {call[0][1]['doneeOdooId']: call[0][1]['password'] for call in portal.call_args_list}
+        self.assertEqual(set(reset), {a1.donee_id.id, b.donee_id.id}, 'each donee once, only those with a login')
+        self.assertEqual(sms.call_count, 2)
+        self.assertEqual(a1.donee_id.sudo().sadqa_portal_password, reset[a1.donee_id.id])
+        self.assertEqual(b.donee_id.sudo().sadqa_portal_password, reset[b.donee_id.id])
+        self.assertEqual(action['params']['type'], 'success')
+        self.assertIn('2 donee(s)', action['params']['message'])
+        self.assertIn('2 application(s) left out', action['params']['message'])
+
+        # the portal refuses B: A is still reset
+        def refuse_b(operation, payload):
+            if payload['doneeOdooId'] == b.donee_id.id:
+                raise UserError('donee not found')
+            return {}
+        with patch.object(Model, '_portal_call', side_effect=refuse_b), \
+                patch.object(SMS, 'send_sms', return_value=True) as sms:
+            action = (a1 | b).with_user(self.user).action_reset_portal_password()
+        self.assertEqual(sms.call_count, 1)
+        self.assertEqual(action['params']['type'], 'warning')
+        self.assertTrue(action['params']['sticky'])
+        self.assertIn('List Masjid B: donee not found', action['params']['message'])
+
+        # SMS down: the first donee is reset (and told it was not sent), the rest left as they were
+        before = b.donee_id.sudo().sadqa_portal_password
+        with patch.object(Model, '_portal_call', return_value={}) as portal, \
+                patch.object(SMS, 'send_sms', side_effect=Exception('gateway down')):
+            action = (a1 | b).with_user(self.user).action_reset_portal_password()
+        portal.assert_called_once()
+        self.assertEqual(b.donee_id.sudo().sadqa_portal_password, before)
+        self.assertIn('gateway down', action['params']['message'])
+        self.assertIn('Stopped, not reset: List Masjid B', action['params']['message'])
+
+        # nothing to reset / messaging off: refused before the portal is called
+        with patch.object(Model, '_portal_call') as portal:
+            with self.assertRaisesRegex(UserError, 'Send Form first'):
+                (no_login | draft).action_reset_portal_password()
+            self.env.company.send_sms = False
+            with self.assertRaisesRegex(UserError, 'one at a time'):
+                (a1 | b).action_reset_portal_password()
+            portal.assert_not_called()

@@ -6,6 +6,12 @@
         <field name="model">sadqa.jariya</field>
         <field name="arch" type="xml">
             <tree>
+                <!-- shown once applications are selected: each selected donee gets a new password -->
+                <header>
+                    <button string="Reset Portal Password" name="action_reset_portal_password" type="object"
+                            groups="bn_sadqa_e_jariya.group_institutional_disbursement"
+                            confirm="Each selected donee gets a new portal password by WhatsApp / SMS; the old one stops working. Continue?"/>
+                </header>
                 <field name="name"/>
                 <field name="donee_id"/>
                 <field name="institute_name" optional="show"/>
