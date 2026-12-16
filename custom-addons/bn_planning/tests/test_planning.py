@@ -33,6 +33,9 @@ class PlanningCase(NodeFixture):
         cls.p_ration = ref('bn_planning.program_ration')
         cls.p_mf = ref('bn_planning.program_microfinance')
         assert Program.search_count([('kind', '=', 'auto')]) == 5
+        # the tests give Kitchen program lines of their own: plan it from them and
+        # let planners add products (Both)
+        cls.p_kitchen.write({'kind': 'auto', 'planning_mode': 'both'})
 
         def user(login, *groups, **vals):
             ids = [ref('base.group_user').id, ref('stock.group_stock_user').id, ref('bn_planning.group_planning_root').id]
@@ -854,7 +857,7 @@ class TestSchedules(PlanningCase):
 
     def test_program_setup_helpers(self):
         self.assertIn('Automatic', self.p_welfare.how_it_works)
-        self.assertIn('Manual', self.p_kitchen.how_it_works)
+        self.assertIn('Manual', self.p_ration.how_it_works)
         action = self.p_kitchen.with_user(self.head).action_new_schedule()
         self.assertEqual(action['context']['default_period'], 'daily')
         schedule = self.env['planning.schedule'].with_user(self.head).with_context(action['context']).create(
@@ -972,3 +975,131 @@ class TestDashboard(PlanningCase):
         year = self._data(date_from=fields.Date.to_string(self.today.replace(month=1, day=1)),
                           date_to=fields.Date.to_string(self.today.replace(month=12, day=31)))
         self.assertEqual(len(year['cash']['labels']), 12)
+
+
+@tagged('post_install', '-at_install')
+class TestPlanningModes(PlanningCase):
+    """Planning Setup: Automatic / Manual / Both, and the periods a program is
+    planned on."""
+
+    def _history_plan(self, program, product, transferred, days):
+        """An approved plan of Gulshan ``days`` from today that transferred
+        ``transferred`` of ``product``."""
+        old = self.env['monthly.planning'].with_context(planning_no_forecast=True).with_user(self.planner).create({
+            'program_id': program.id, 'period': 'monthly', 'from_date': self.d(200 + days),
+            'warehouse_id': self.wh_gulshan.id})
+        line = self.env['monthly.planning.product'].sudo().create(
+            {'plan_id': old.id, 'product_id': product.id, 'requested_qty': transferred})
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE monthly_planning SET from_date = %s, to_date = %s, state = 'approved' "
+                            "WHERE id = %s", (self.d(days), self.d(days + 29), old.id))
+        self.env.cr.execute('UPDATE monthly_planning_product SET transferred_qty = %s WHERE id = %s',
+                            (transferred, line.id))
+        self.env.invalidate_all()
+        return old
+
+    def _setup(self, program, **vals):
+        program.with_user(self.head).sudo().write(vals)
+
+    def test_automatic_program_records_only(self):
+        """Welfare (Automatic): the products of its records only, no history;
+        planners change quantities but add no product and import nothing."""
+        self._history_plan(self.p_welfare, self.oil, 40, -40)
+        self._demand(self.rice, 6, program=self.p_welfare, day=3)
+        plan = self._plan(program=self.p_welfare)
+        self.assertEqual(plan.planning_mode, 'auto')
+        self.assertEqual(plan.product_line_ids.product_id, self.rice, 'no history product')
+        self._line(plan).with_user(self.planner).requested_qty = 8
+        self.assertEqual(self._line(plan).requested_qty, 8)
+        with self.assertRaisesRegex(UserError, 'planned automatically'):
+            self.env['monthly.planning.product'].with_user(self.planner).create(
+                {'plan_id': plan.id, 'product_id': self.oil.id, 'requested_qty': 1})
+        with self.assertRaisesRegex(ValidationError, 'planned automatically'):
+            self.env['import.monthly.planning.wizard'].with_user(self.planner).create({
+                'monthly_planning_id': plan.id, 'file_data': b'eA=='}).action_import()
+
+    def test_manual_program_ignores_its_records(self):
+        self._setup(self.p_welfare, planning_mode='manual')
+        self._history_plan(self.p_welfare, self.oil, 40, -70)
+        self._history_plan(self.p_welfare, self.oil, 20, -40)
+        self._demand(self.rice, 6, program=self.p_welfare, day=3)
+        plan = self._plan(program=self.p_welfare)
+        self.assertEqual(plan.planning_mode, 'manual')
+        self.assertEqual(plan.product_line_ids.product_id, self.oil, 'the last plans, not the records')
+        self.assertEqual((self._line(plan, self.oil).history_qty, self._line(plan, self.oil).requested_qty),
+                         (30, 30))
+        added = self._request(plan, 2, self.rice)
+        self.assertTrue(added.requested_edited, 'planners add products')
+
+    def test_both_records_then_history(self):
+        """Both: rice from the records (its history is not added), oil from the
+        last plans."""
+        self._setup(self.p_welfare, planning_mode='both')
+        old = self._history_plan(self.p_welfare, self.oil, 40, -40)
+        self.env['monthly.planning.product'].sudo().create(
+            {'plan_id': old.id, 'product_id': self.rice.id, 'requested_qty': 90})
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE monthly_planning_product SET transferred_qty = 90 WHERE plan_id = %s "
+                            "AND product_id = %s", (old.id, self.rice.id))
+        self.env.invalidate_all()
+        self._demand(self.rice, 6, program=self.p_welfare, day=3)
+        plan = self._plan(program=self.p_welfare)
+        rice, oil = self._line(plan, self.rice), self._line(plan, self.oil)
+        self.assertEqual((rice.committed_qty, rice.history_qty, rice.forecast_qty), (6, 0, 6))
+        self.assertEqual((oil.committed_qty, oil.history_qty, oil.forecast_qty), (0, 40, 40))
+        self._request(plan, 1, self.env['product.product'].create({'name': 'PL Salt', 'type': 'product'}))
+
+    def test_mode_change_applies_on_refresh_of_draft_plans(self):
+        self._history_plan(self.p_welfare, self.oil, 40, -40)
+        self._demand(self.rice, 6, program=self.p_welfare, day=3)
+        draft = self._plan(program=self.p_welfare)
+        confirmed = self._plan(program=self.p_welfare, warehouse=self.wh_lahore)
+        self._demand(self.rice, 2, program=self.p_welfare, node=self.lahore, day=3)
+        confirmed.with_user(self.planner).action_fill_forecast()
+        confirmed.with_user(self.planner).action_submit()
+        self._setup(self.p_welfare, planning_mode='both')
+        self.assertEqual(draft.planning_mode, 'auto', 'nothing changes until refreshed')
+        draft.with_user(self.planner).action_fill_forecast()
+        self.assertEqual(draft.planning_mode, 'both')
+        self.assertEqual(set(draft.product_line_ids.product_id.ids), {self.rice.id, self.oil.id})
+        self.assertEqual(confirmed.planning_mode, 'auto', 'a confirmed plan keeps its mode')
+
+    def test_setup_rules(self):
+        self.assertEqual(self.p_ration.planning_mode, 'manual', 'no records: Manual')
+        self.assertEqual(self.p_welfare.planning_mode, 'auto', 'records: Automatic by default')
+        with self.assertRaisesRegex(ValidationError, 'no program records'):
+            self.p_ration.planning_mode = 'both'
+        self.p_ration.planning_mode = 'manual'  # the refused value stays in the test's cache
+        with self.assertRaisesRegex(ValidationError, 'at least one period'):
+            self.p_ration.write({'allow_daily': False, 'allow_weekly': False, 'allow_monthly': False})
+        self.p_ration.write({'allow_daily': True, 'allow_weekly': True, 'allow_monthly': True})
+        with self.assertRaisesRegex(ValidationError, 'usual period'):
+            self.p_ration.write({'default_period': 'monthly', 'allow_monthly': False})
+        self.p_ration.write({'allow_monthly': True})
+        self.p_ration.write({'allow_daily': False, 'allow_monthly': False, 'default_period': 'weekly'})
+        self.assertEqual(self.p_ration._allowed_periods(), ['weekly'])
+        self.assertIn('Planned Weekly', self.p_ration.how_it_works)
+        self.assertIn('Manual', self.p_ration.how_it_works)
+        self.p_welfare.planning_mode = 'both'
+        self.assertIn('Both', self.p_welfare.how_it_works)
+
+    def test_periods_on_plans_and_schedules(self):
+        self.p_ration.write({'allow_daily': False, 'allow_monthly': False, 'default_period': 'weekly'})
+        with self.assertRaisesRegex(ValidationError, 'planned Weekly only'):
+            self._plan(program=self.p_ration, period='monthly')
+        weekly = self._plan(program=self.p_ration, period='weekly')
+        self.assertEqual(weekly.period, 'weekly')
+        Schedule = self.env['planning.schedule'].with_user(self.head)
+        with self.assertRaisesRegex(ValidationError, 'cannot be planned monthly'):
+            Schedule.create({'period': 'monthly', 'warehouse_ids': [(6, 0, self.wh_johar.ids)],
+                             'program_ids': [(6, 0, self.p_ration.ids)]})
+        every = Schedule.create({'period': 'monthly', 'warehouse_ids': [(6, 0, self.wh_johar.ids)]})
+        self.assertNotIn(self.p_ration, every._programs(), 'programs not planned monthly are skipped')
+        self.assertIn(self.p_welfare, every._programs())
+        # a plan confirmed before the change keeps its period
+        self.p_kitchen.write({'allow_monthly': True})
+        plan = self._plan()
+        self._request(plan, 3)
+        plan.with_user(self.planner).action_submit()
+        self.p_kitchen.write({'allow_monthly': False, 'default_period': 'weekly'})
+        self.assertEqual(plan.period, 'monthly')

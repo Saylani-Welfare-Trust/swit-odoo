@@ -102,9 +102,14 @@ class PlanningSchedule(models.Model):
         if self.planning_type_id:
             self.program_ids = self.planning_type_id.program_ids
 
-    @api.constrains('month_day', 'periods_ahead', 'period')
+    @api.constrains('month_day', 'periods_ahead', 'period', 'program_ids')
     def _check_values(self):
         for schedule in self:
+            refused = schedule.program_ids.filtered(lambda p: schedule.period not in p._allowed_periods())
+            if refused:
+                raise ValidationError(_('%(programs)s cannot be planned %(period)s (Configuration › Planning '
+                                        'Setup).', programs=', '.join(refused.mapped('name')),
+                                        period=dict(PERIODS)[schedule.period].lower()))
             if not 1 <= schedule.month_day <= 28:
                 raise ValidationError(_('A month starts on a day from 1 to 28 (every month has it).'))
             limit = MAX_AHEAD[schedule.period]
@@ -150,9 +155,11 @@ class PlanningSchedule(models.Model):
 
     # ── plan creation ──────────────────────────────────────────────────────
     def _programs(self):
-        """The programs of the plans: those chosen, else every active one."""
+        """The programs of the plans: those chosen, else every active one that
+        is planned on this schedule's period."""
         self.ensure_one()
-        return self.program_ids or self.env['planning.program'].sudo().search([])
+        return self.program_ids or self.env['planning.program'].sudo().search([]).filtered(
+            lambda p: self.period in p._allowed_periods())
 
     def _clashing_plan(self, warehouse, start, program):
         """A location plan of the same Branch / Site, period and program on

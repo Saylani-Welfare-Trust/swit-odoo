@@ -10,8 +10,13 @@
                 <field name="sequence" widget="handle"/>
                 <field name="name"/>
                 <field name="code" optional="hide"/>
-                <field name="kind"/>
-                <field name="default_period"/>
+                <field name="kind" string="Records"/>
+                <field name="planning_mode" readonly="kind == 'manual'"/>
+                <field name="allow_daily" width="60px"/>
+                <field name="allow_weekly" width="60px"/>
+                <field name="allow_monthly" width="60px"/>
+                <field name="default_period" string="Usual Period"/>
+                <field name="source_location_id" optional="hide" options="{'no_create': True}"/>
                 <field name="schedule_count" string="Schedules" width="90px"/>
                 <field name="waiting_count" string="Waiting for a Plan" width="140px" decoration-warning="waiting_count &gt; 0"/>
                 <field name="line_count" optional="hide"/>
@@ -52,8 +57,15 @@
                         <field name="how_it_works" readonly="1" nolabel="1"/>
                     </div>
                     <group>
-                        <group>
+                        <group string="How it is planned">
                             <field name="kind"/>
+                            <field name="planning_mode" widget="radio" readonly="kind == 'manual'"/>
+                            <label for="allow_daily" string="Planned"/>
+                            <div class="o_row">
+                                <field name="allow_daily" nolabel="1"/><span>Daily</span>
+                                <field name="allow_weekly" nolabel="1"/><span>Weekly</span>
+                                <field name="allow_monthly" nolabel="1"/><span>Monthly</span>
+                            </div>
                             <field name="default_period" widget="radio" options="{'horizontal': true}"/>
                             <field name="source_location_id" options="{'no_create': True}"/>
                         </group>
@@ -74,12 +86,16 @@
         <field name="arch" type="xml">
             <search>
                 <field name="name"/>
-                <filter name="filter_auto" string="Automatic" domain="[('kind', '=', 'auto')]"/>
-                <filter name="filter_manual" string="Manual" domain="[('kind', '=', 'manual')]"/>
+                <filter name="filter_auto" string="Automatic" domain="[('planning_mode', '=', 'auto')]"/>
+                <filter name="filter_manual" string="Manual" domain="[('planning_mode', '=', 'manual')]"/>
+                <filter name="filter_both" string="Both" domain="[('planning_mode', '=', 'both')]"/>
+                <separator/>
+                <filter name="filter_records" string="Has Program Records" domain="[('kind', '=', 'auto')]"/>
                 <separator/>
                 <filter name="filter_archived" string="Archived" domain="[('active', '=', False)]"/>
                 <group expand="0" string="Group By">
-                    <filter name="group_kind" string="Kind" context="{'group_by': 'kind'}"/>
+                    <filter name="group_mode" string="Planning Mode" context="{'group_by': 'planning_mode'}"/>
+                    <filter name="group_kind" string="Program Records" context="{'group_by': 'kind'}"/>
                     <filter name="group_period" string="Usual Period" context="{'group_by': 'default_period'}"/>
                 </group>
             </search>
@@ -87,15 +103,17 @@
     </record>
 
     <record id="action_planning_program" model="ir.actions.act_window">
-        <field name="name">Programs and Periods</field>
+        <field name="name">Planning Setup</field>
         <field name="res_model">planning.program</field>
         <field name="view_mode">tree,form</field>
         <field name="context">{}</field>
         <field name="help" type="html">
-            <p>The programs plans cover, and the period each one is usually planned at.</p>
-            <p><b>Automatic</b> programs (Welfare, Microfinance, ...) make their own plan lines;
-                <b>Manual</b> ones are entered by planners. Click <i>Plan on a Schedule</i> to have their
-                daily, weekly or monthly plans created for you.</p>
+            <p>Each program: how its plans are filled and the periods it is planned on.</p>
+            <p><b>Automatic</b>: from the program records (Welfare, Microfinance, ... applications); planners
+                change the quantities only. <b>Manual</b>: from the average of the last plans; planners add
+                products. <b>Both</b>: the program records, plus the last plans for the other products.
+                Tick <b>Daily</b>, <b>Weekly</b> and / or <b>Monthly</b>; the <b>Usual Period</b> is proposed
+                on new plans. Click <i>Plan on a Schedule</i> to have the plans created for you.</p>
         </field>
     </record>
 
@@ -274,8 +292,8 @@
               groups="bn_planning.group_planning_manager"/>
     <menuitem id="planning_schedule_menu" name="Plan Schedules" action="action_planning_schedule"
               parent="planning_config_menu" sequence="1" groups="bn_planning.group_planning_manager"/>
-    <menuitem id="planning_program_menu" name="Programs and Periods" action="action_planning_program"
-              parent="planning_config_menu" sequence="2" groups="bn_planning.group_planning_manager"/>
+    <menuitem id="planning_program_menu" name="Planning Setup" action="action_planning_program"
+              parent="planning_config_menu" sequence="0" groups="bn_planning.group_planning_manager"/>
     <menuitem id="planning_type_menu" name="Planning Types" action="planning_type_action"
               parent="planning_config_menu" sequence="3" groups="bn_planning.group_planning_manager"/>
 

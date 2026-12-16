@@ -9,7 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import float_is_zero, float_round
 
 from .planning_line import COUNTED, PERIOD_RANK
-from .planning_program import PERIODS
+from .planning_program import MODES, PERIODS
 
 _logger = logging.getLogger(__name__)
 
@@ -65,6 +65,12 @@ class MonthlyPlanning(models.Model):
                                  string='Plan Kind', required=True, default='location', readonly=True, index=True,
                                  tracking=True)
     period = fields.Selection(PERIODS, string='Period', required=True, default='monthly', tracking=True)
+    planning_mode = fields.Selection(
+        MODES, string='Planning Mode', readonly=True, copy=False, tracking=True,
+        help="The program's planning mode the forecast of this plan was made with (taken again when a Draft "
+             "plan is refreshed).")
+    program_planning_mode = fields.Selection(related='program_id.planning_mode', string='Program Planning Mode')
+    program_how_it_works = fields.Text(related='program_id.how_it_works', string='How this program is planned')
     from_date = fields.Date(string='Start Date', required=True, tracking=True,
                             default=lambda self: fields.Date.context_today(self) + timedelta(days=1))
     to_date = fields.Date(string='End Date', compute='_compute_to_date', store=True, readonly=True, tracking=True,
@@ -163,6 +169,20 @@ class MonthlyPlanning(models.Model):
     def _onchange_program_id(self):
         if self.program_id and self.state == 'draft' and not self._origin.id:
             self.period = self.program_id.default_period
+
+    @api.constrains('period', 'program_id', 'plan_kind', 'state')
+    def _check_period_allowed(self):
+        """A location plan is made only on a period its program allows (checked
+        while Draft: a plan confirmed before a change keeps its period)."""
+        if self.env.context.get('planning_migration'):
+            return
+        for plan in self.filtered(lambda p: p.plan_kind == 'location' and not p.legacy and p.program_id
+                                  and p.state == 'draft'):
+            if plan.period not in plan.program_id._allowed_periods():
+                raise ValidationError(_('%(program)s is planned %(allowed)s only: a %(period)s plan is not '
+                                        'allowed (Configuration › Planning Setup).', program=plan.program_id.name,
+                                        allowed=plan.program_id._allowed_period_names(),
+                                        period=dict(PERIODS)[plan.period].lower()))
 
     @api.depends('node_id', 'from_date', 'to_date', 'period', 'plan_kind')
     def _compute_child_plan_ids(self):
@@ -385,34 +405,53 @@ class MonthlyPlanning(models.Model):
     # ── forecast ───────────────────────────────────────────────────────────
     def _forecast(self):
         """{product: {committed, pending, carried, history}} of this location
-        plan: the goods lines of its program, Branch / Site and period; for
-        a program with none, the average transferred in the last plans."""
+        plan, by its program's planning mode:
+        - Automatic: the goods lines of its program, Branch / Site and period;
+        - Manual: the average transferred in its last plans;
+        - Both: the program lines, and the average of the last plans for the
+          products without program lines."""
         self.ensure_one()
-        Line = self.env['planning.line'].sudo()
-        base = [('program_id', '=', self.program_id.id), ('node_id', '=', self.node_id.id),
-                ('kind', '=', 'goods'), ('product_id', '!=', False), ('direction', '=', 'out')]
+        mode = self.program_id.planning_mode or 'manual'
         result = defaultdict(lambda: dict.fromkeys(('committed', 'pending', 'carried', 'history'), 0.0))
-        parts = {
-            'committed': [('status', '=', 'planned'), ('date', '>=', self.from_date), ('date', '<=', self.to_date)],
-            'pending': [('status', '=', 'tentative'), ('date', '>=', self.from_date), ('date', '<=', self.to_date)],
-            'carried': [('status', '=', 'planned'), ('date', '<', self.from_date)],
-        }
-        for key, domain in parts.items():
-            for product, quantity in Line._read_group(base + domain, ['product_id'], ['quantity:sum']):
-                result[product][key] += quantity
-        if not result:
-            earlier = self.sudo().search([
-                ('plan_kind', '=', 'location'), ('program_id', '=', self.program_id.id),
-                ('node_id', '=', self.node_id.id), ('period', '=', self.period),
-                ('from_date', '<', self.from_date), ('state', 'in', ('approved', 'done', 'closed')),
-                ('id', '!=', self._origin.id or 0)], order='from_date desc', limit=HISTORY_PLANS)
-            if earlier:
-                totals = defaultdict(float)
-                for line in earlier.product_line_ids:
-                    totals[line.product_id] += line.transferred_qty
-                for product, total in totals.items():
-                    rounding = product.uom_id.rounding or 0.01
-                    result[product]['history'] = float_round(total / len(earlier), precision_rounding=rounding)
+        if mode in ('auto', 'both'):
+            Line = self.env['planning.line'].sudo()
+            base = [('program_id', '=', self.program_id.id), ('node_id', '=', self.node_id.id),
+                    ('kind', '=', 'goods'), ('product_id', '!=', False), ('direction', '=', 'out')]
+            parts = {
+                'committed': [('status', '=', 'planned'), ('date', '>=', self.from_date),
+                              ('date', '<=', self.to_date)],
+                'pending': [('status', '=', 'tentative'), ('date', '>=', self.from_date),
+                            ('date', '<=', self.to_date)],
+                'carried': [('status', '=', 'planned'), ('date', '<', self.from_date)],
+            }
+            for key, domain in parts.items():
+                for product, quantity in Line._read_group(base + domain, ['product_id'], ['quantity:sum']):
+                    result[product][key] += quantity
+        if mode in ('manual', 'both'):
+            from_records = set(result)
+            for product, average in self._history().items():
+                if product not in from_records:
+                    result[product]['history'] = average
+        return result
+
+    def _history(self):
+        """{product: average transferred} over the last plans of the same
+        program, Branch / Site and period."""
+        self.ensure_one()
+        earlier = self.sudo().search([
+            ('plan_kind', '=', 'location'), ('program_id', '=', self.program_id.id),
+            ('node_id', '=', self.node_id.id), ('period', '=', self.period),
+            ('from_date', '<', self.from_date), ('state', 'in', ('approved', 'done', 'closed')),
+            ('id', '!=', self._origin.id or 0)], order='from_date desc', limit=HISTORY_PLANS)
+        if not earlier:
+            return {}
+        totals = defaultdict(float)
+        for line in earlier.product_line_ids:
+            totals[line.product_id] += line.transferred_qty
+        result = {}
+        for product, total in totals.items():
+            rounding = product.uom_id.rounding or 0.01
+            result[product] = float_round(total / len(earlier), precision_rounding=rounding)
         return result
 
     def _fill_forecast(self, refresh=False):
@@ -424,6 +463,8 @@ class MonthlyPlanning(models.Model):
         for plan in self:
             if plan.plan_kind != 'location' or plan.state != 'draft' or not plan.program_id:
                 continue
+            if plan.planning_mode != plan.program_id.planning_mode:
+                plan.with_context(planning_sync=True).planning_mode = plan.program_id.planning_mode
             forecast = plan._forecast()
             location = plan._stock_location()
             existing = {line.product_id: line for line in plan.product_line_ids}

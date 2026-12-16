@@ -192,6 +192,11 @@ class PlanningProduct(models.Model):
             if plan.state == 'draft':
                 if keys - {'product_id', 'requested_qty', 'plan_id'}:
                     raise UserError(_('In Draft, the products and their Requested Qty are changed.'))
+                if (creating or 'product_id' in keys) and plan.program_id.planning_mode == 'auto':
+                    raise UserError(_('%(program)s is planned automatically: its products come from the '
+                                      'program records, only their quantities are changed. To add other '
+                                      'products, set its Planning Mode to Both (Configuration › Planning '
+                                      'Setup).', program=plan.program_id.name))
             elif plan.state == 'approved':
                 if keys - {'transfer_qty'}:
                     raise UserError(_('%s is approved: its quantities are locked. Only Transfer Qty is typed.',
