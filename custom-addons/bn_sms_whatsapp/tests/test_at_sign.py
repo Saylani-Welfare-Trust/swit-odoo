@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock, patch
 
+from odoo.exceptions import ValidationError
 from odoo.tests import TransactionCase, tagged
 
 
@@ -38,6 +39,21 @@ class TestAtSign(TransactionCase):
         self.assertEqual(sent['msg'], 'Email: ali@swit.org')
         self.assertEqual(sent['type'], 'unicode')
         self.assertEqual(sent['lang'], 'ur')
+
+    def test_unicode_params_must_be_name_value(self):
+        """'@' is no Unicode flag: Settings refuse it; set under System Parameters it is
+        logged and ignored, the @ still goes as (at)"""
+        self.params.set_param('bn_sms_whatsapp.sms_unicode_params', '@')
+        with self.assertLogs('odoo.addons.bn_sms_whatsapp.models.sms_service', 'WARNING') as logs:
+            sent = self._send_sms('Email: ali@swit.org')
+        self.assertEqual(sent['msg'], 'Email: ali(at)swit.org')
+        self.assertIn('not name=value', logs.output[0])
+        Settings = self.env['res.config.settings']
+        with self.assertRaises(ValidationError) as raised:
+            Settings.create({'bn_sms_unicode_params': '@'})
+        self.assertIn('name=value', str(raised.exception))
+        Settings.create({'bn_sms_unicode_params': 'type=unicode'})
+        Settings.create({'bn_sms_unicode_params': ''})
 
     def test_sms_without_at_unchanged(self):
         self.params.set_param('bn_sms_whatsapp.sms_unicode_params', 'type=unicode')
