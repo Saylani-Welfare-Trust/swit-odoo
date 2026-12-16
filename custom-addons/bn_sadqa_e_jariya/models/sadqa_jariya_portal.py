@@ -284,32 +284,97 @@ class SadqaJariya(models.Model):
                                        'warning' if errors else 'success')
 
     def action_reset_portal_password(self):
-        """resetDoneePassword: new password on the portal, sent to the donee by WhatsApp / SMS"""
+        """resetDoneePassword: new password on the portal, sent to the donee by WhatsApp / SMS.
+        From the list, for every selected application (see _reset_portal_passwords)"""
+        if len(self) > 1:
+            return self._reset_portal_passwords()
         self.ensure_one()
         donee = self.donee_id
         if not donee.sadqa_portal_login:
             raise UserError(_("Donee %s has no portal login yet, use Send Form.") % donee.name)
-        password = self._generate_portal_password()
-        self._portal_call('resetDoneePassword', {'doneeOdooId': donee.id, 'password': password})
-        donee.sudo().sadqa_portal_password = password
         if not self._portal_login_channel():
+            password = self._reset_portal_password_on_portal()
             self.message_post(body=_("🔑 Portal password reset, login %s given to the donee by hand "
                                      "(WhatsApp and SMS are switched off).") % donee.sadqa_portal_login)
             return self._portal_login_by_hand(_('Reset Portal Password'), donee.sadqa_portal_login, password)
-        channel, errors = self._send_portal_login(donee.sadqa_portal_login, password)
+        channel, errors = self._send_reset_portal_password(self._reset_portal_password_on_portal())
         if not channel:
-            # not an error: that would undo the kept password while the portal already has it
-            error = '; '.join(errors)
-            self.message_post(body=_("⚠️ Portal password reset (login %s) but it could not be sent: %s. The new password is on "
-                                     "the donee's profile for the Portal Password group, or reset it again.") % (
-                                         donee.sadqa_portal_login, error))
             return self._show_notification(_('Reset Portal Password'), _(
                 "Password changed on the portal, but it could not be sent (%s). It is on the donee's profile "
-                "for the Portal Password group, or reset it again.") % error, 'warning')
+                "for the Portal Password group, or reset it again.") % '; '.join(errors), 'warning')
         sent = self._portal_login_sent_note(channel, errors)
-        self.message_post(body=_("🔑 Portal password reset, login %s sent %s to %s.") % (donee.sadqa_portal_login, sent, donee.mobile))
         return self._show_notification(_('Reset Portal Password'), _('New password sent to the donee %s.') % sent,
                                        'warning' if errors else 'success')
+
+    def _reset_portal_password_on_portal(self):
+        """A new password on the portal, kept on the donee (the Portal Password group's field: sudo)"""
+        self.ensure_one()
+        password = self._generate_portal_password()
+        self._portal_call('resetDoneePassword', {'doneeOdooId': self.donee_id.id, 'password': password})
+        self.donee_id.sudo().sadqa_portal_password = password
+        return password
+
+    def _send_reset_portal_password(self, password):
+        """Send the reset password to the donee and note it on the chatter; returns (channel or None, errors).
+        A failed message is not raised: that would undo the kept password while the portal already has it"""
+        self.ensure_one()
+        donee = self.donee_id
+        channel, errors = self._send_portal_login(donee.sadqa_portal_login, password)
+        if channel:
+            self.message_post(body=_("🔑 Portal password reset, login %s sent %s to %s.") % (
+                donee.sadqa_portal_login, self._portal_login_sent_note(channel, errors), donee.mobile))
+        else:
+            self.message_post(body=_("⚠️ Portal password reset (login %s) but it could not be sent: %s. The new password is on "
+                                     "the donee's profile for the Portal Password group, or reset it again.") % (
+                                         donee.sadqa_portal_login, '; '.join(errors)))
+        return channel, errors
+
+    def _reset_portal_passwords(self):
+        """Reset Portal Password from the list. Each donee once: its applications share one login.
+        Applications without a portal login, or still before Send Form / completed, are left out
+        (where the form hides the button). Stops at the first donee the login could not be sent to,
+        so a WhatsApp / SMS outage does not change every donee's password without telling them."""
+        title = _('Reset Portal Password')
+        todo = self.filtered(lambda rec: rec.portal_login and rec.state not in ('draft', 'completed'))
+        if not todo:
+            raise UserError(_("None of the selected applications has a portal login: use Send Form first."))
+        if not self._portal_login_channel():
+            raise UserError(_("WhatsApp and SMS are switched off in Settings: reset the applications one at a time, "
+                              "each shows the new login to give the donee by hand."))
+        applications = self.browse()
+        for rec in todo:
+            if rec.donee_id not in applications.donee_id:
+                applications |= rec
+        sent, warnings, done = 0, [], self.browse()
+        for rec in applications:
+            try:
+                password = rec._reset_portal_password_on_portal()
+            except UserError as e:
+                # the portal refused this donee (nothing changed): go on with the others
+                warnings.append(_("%s: %s") % (rec.donee_id.name, e.args[0]))
+                done |= rec
+                continue
+            done |= rec
+            channel, errors = rec._send_reset_portal_password(password)
+            if not channel:
+                warnings.append(_("%s: password changed but not sent (%s), it is on the donee's profile "
+                                  "for the Portal Password group") % (rec.donee_id.name, '; '.join(errors)))
+                break
+            sent += 1
+            if errors:
+                warnings.append(_("%s: sent %s") % (rec.donee_id.name, self._portal_login_sent_note(channel, errors)))
+        not_reset = applications - done
+        if not_reset:
+            warnings.append(_("Stopped, not reset: %s") % ', '.join(not_reset.donee_id.mapped('name')))
+        skipped = len(self) - len(todo)
+        lines = [_("New password sent to %s donee(s).") % sent]
+        if skipped:
+            lines.append(_("%s application(s) left out: no portal login yet, or draft / completed.") % skipped)
+        lines += warnings
+        # one line: the notification shows no line breaks
+        notification = self._show_notification(title, ' | '.join(lines), 'warning' if warnings else 'success')
+        notification['params']['sticky'] = bool(warnings)
+        return notification
 
     def _acknowledge(self, operation, field_name, report_id=None):
         """acknowledgeDoneeForm / acknowledgeInquiry (idempotent, the portal keeps the first timestamp);
