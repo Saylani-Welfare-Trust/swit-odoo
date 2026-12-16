@@ -41,20 +41,34 @@ class POSSession(models.Model):
                   'neutral': 'Non-Donation'}
         Slip = self.env['pos.session.slip']
         slip_methods = self._slip_methods()
-        payments = self._get_closed_orders().payment_ids.filtered(
-            lambda p: p.payment_method_id in slip_methods and p.pos_order_id.sudo().pos_cheque_id)
-        # a cheque cancelled before deposit is refunded in this session (its
-        # order and its refund both carry it): it nets to nothing, nothing of
-        # it goes to the bank
+        orders = self._get_closed_orders().sudo()
+        # read as superuser: POS users have no rights on pos.cheque. A cheque
+        # return ("Settle Order") names the order it gives back.
+        by_id = {order.id: order for order in orders}
+        cheque_of = {}
+        for order in orders:
+            given_back = by_id.get(order.pos_cheque_order_id) if order.pos_cheque_order_id else None
+            cheque = order.pos_cheque_id or (given_back.pos_cheque_id if given_back else False)
+            if cheque:
+                cheque_of[order.id] = cheque
+        payments = orders.payment_ids.filtered(
+            lambda p: p.payment_method_id in slip_methods and p.pos_order_id.id in cheque_of)
+        # a cheque cancelled or given back in this session (its order and its
+        # refund / return both name it): it nets to nothing, nothing of it
+        # goes to the bank
         netted = {}
         for payment in payments:
-            key = (payment.pos_order_id.sudo().pos_cheque_id, payment.payment_method_id)
+            key = (cheque_of[payment.pos_order_id.id], payment.payment_method_id)
             netted[key] = netted.get(key, 0.0) + payment.amount
-        payments = payments.filtered(lambda p: not currency.is_zero(
-            netted[(p.pos_order_id.sudo().pos_cheque_id, p.payment_method_id)]))
+        # only the order that took the cheque makes its deposit line, not
+        # the refund / return that gives it back
+        def took_it(order):
+            given_back = by_id.get(order.pos_cheque_order_id) if order.pos_cheque_order_id else None
+            return order.pos_cheque_id and not (given_back and given_back.pos_cheque_id == order.pos_cheque_id)
+        payments = payments.filtered(lambda p: took_it(p.pos_order_id) and not currency.is_zero(
+            netted[(cheque_of[p.pos_order_id.id], p.payment_method_id)]))
         for payment in payments:
-            # read as superuser: POS users have no rights on pos.cheque
-            cheque = payment.pos_order_id.sudo().pos_cheque_id
+            cheque = payment.pos_order_id.pos_cheque_id
             for slip_type, amount in self._payment_split(payment).items():
                 if currency.is_zero(amount):
                     continue
