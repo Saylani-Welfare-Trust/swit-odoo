@@ -2,7 +2,7 @@ import logging
 from urllib.parse import parse_qsl
 
 import requests
-from odoo import models
+from odoo import api, models
 
 _logger = logging.getLogger(__name__)
 
@@ -15,10 +15,20 @@ class SmsService(models.Model):
     _name = 'sms.service'
     _description = 'SMS Service'
 
+    @api.model
+    def _parse_unicode_params(self, value):
+        """'type=unicode&lang=ur' (a leading ? or & is fine) as a dict; {} when it holds no name=value"""
+        return dict(parse_qsl((value or '').strip().lstrip('?&')))
+
     def _unicode_params(self):
         """The gateway's Unicode flag (Settings > SMS & WhatsApp > SMS Unicode Parameters), as a dict."""
         value = self.env['ir.config_parameter'].sudo().get_param('bn_sms_whatsapp.sms_unicode_params') or ''
-        return dict(parse_qsl(value.strip().lstrip('?&')))
+        params = self._parse_unicode_params(value)
+        if value.strip() and not params:
+            # set under Technical > System Parameters, which skips the Settings check
+            _logger.warning("SMS Unicode Parameters %r is not name=value (e.g. type=unicode): ignored, "
+                            "an @ is sent as %s", value, AT_FALLBACK)
+        return params
 
     def _sms_text(self, message):
         """(text to send, extra gateway parameters) for ``message``.
