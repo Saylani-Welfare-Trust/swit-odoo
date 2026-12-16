@@ -404,6 +404,8 @@ class AdvanceDonationOpenContract(models.Model):
             'balance': max(self.oc_balance, 0.0), 'available': self.oc_available,
             'credit_active': self.credit_limit_active, 'credit_limit': self.credit_limit,
             'credit_used': self.oc_credit_used,
+            # what the POS form offers: the category's products, else (empty) any product it sells
+            'product_ids': self.category_id.category_lines.product_id.ids,
         }
 
     @api.model

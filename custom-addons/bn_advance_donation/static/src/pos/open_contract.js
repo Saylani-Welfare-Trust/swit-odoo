@@ -24,16 +24,15 @@ export function setOrderDeposit(order, contract) {
     }
     if (contract) {
         delete order.extra_data[OC_KEY];
-        order.extra_data[DEPOSIT_KEY] = { id: contract.id, name: contract.name, donor_id: contract.donor_id };
+        order.extra_data[DEPOSIT_KEY] = {
+            id: contract.id,
+            name: contract.name,
+            donor_id: contract.donor_id,
+            register_name: contract.register_name || false,
+        };
     } else {
         delete order.extra_data[DEPOSIT_KEY];
     }
-}
-
-/** An order of Advance Donation products only: the money the donor gives. */
-export function isDepositOrder(order) {
-    const lines = order.get_orderlines();
-    return lines.length > 0 && lines.every((line) => line.get_product().is_advance_donation);
 }
 
 /** As the server decides (pos.order._is_paid_in_cash): the first payment is cash. */
@@ -55,6 +54,8 @@ export function setOrderContract(order, contract) {
             donor_id: contract.donor_id,
             balance: contract.balance,
             available: contract.available,
+            credit_used: contract.credit_used || 0,
+            register_name: contract.register_name || false,
         };
     } else {
         delete order.extra_data[OC_KEY];

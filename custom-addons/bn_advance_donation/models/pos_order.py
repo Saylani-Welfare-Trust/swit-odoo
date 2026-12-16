@@ -20,6 +20,9 @@ class PosOrder(models.Model):
         'advance.donation', 'Deposited To', readonly=True, copy=False, index='btree_not_null',
         help='The open contract this order\'s money was given for: its advance donation receipts are added '
              'to it (cash: when the order is saved, cheque: when the cheque is cleared).')
+    advance_donation_register_name = fields.Char(
+        'Register Name (Open Contract)', readonly=True, copy=False,
+        help='The name entered on the POS Open Contract form, for the contract it used or was deposited to.')
 
     @api.model
     def _process_order(self, order, draft, existing_order):
@@ -32,6 +35,9 @@ class PosOrder(models.Model):
         if pos_order.state in ('paid', 'done', 'invoiced'):
             extra = (order.get('data') or {}).get('extra_data') or {}
             if not draft:
+                register = ((extra.get(POS_KEY) or extra.get(DEPOSIT_KEY) or {}).get('register_name') or '').strip()
+                if register and not pos_order.advance_donation_register_name:
+                    pos_order.sudo().advance_donation_register_name = register
                 pos_order.sudo()._bn_oc_deposit_set(extra.get(DEPOSIT_KEY) or {})
             pos_order.sudo()._create_cash_advance_donation_receipts()
             if not draft:
@@ -146,6 +152,14 @@ class PosOrder(models.Model):
             self._bn_program_note(contract, _('Settled beyond what the contract allowed: %s') % check['message'])
 
         self.advance_donation_id = contract
+        # the contract's category lists what it gives: anything else is noted (the goods were given)
+        allowed = contract.category_id.category_lines.product_id
+        outside = self.lines.filtered(lambda l: allowed and l.product_id not in allowed
+                                      and currency.compare_amounts(l.price_subtotal_incl, 0.0) > 0).product_id
+        if outside:
+            self._bn_program_note(contract, _('%(products)s not in the products of %(category)s') % {
+                'products': ', '.join(outside.mapped('display_name')),
+                'category': contract.category_id.display_name})
         balance = max(contract.oc_balance, 0.0)
         left = amount
         serial = len(contract.advance_donation_lines)
@@ -163,8 +177,9 @@ class PosOrder(models.Model):
                 'serial_no': str(serial),
                 'product_id': line.product_id.id,
                 'quantity': int(qty) if float(qty).is_integer() and qty > 0 else 1,
-                'description': '%s x %s' % (line.full_product_name or line.product_id.display_name,
-                                            ('%g' % qty)),
+                'description': ' - '.join(filter(None, [
+                    '%s x %s' % (line.full_product_name or line.product_id.display_name, ('%g' % qty)),
+                    (line.customer_note or '').strip()])),
                 'comment': reference,
                 'amount': use,
                 'paid_amount': paid,
@@ -175,6 +190,7 @@ class PosOrder(models.Model):
                 'date': date,
                 'pos_order_id': self.id,
                 'pos_order_line_id': line.id,
+                'register_name': self.advance_donation_register_name or False,
             })
             self.env['advance.donation.disbursement.line'].sudo().create({
                 'advance_donation_id': contract.id,

@@ -43,6 +43,8 @@ class AdvanceDonationLine(models.Model):
     # Open Contract: the POS order line this line was settled from
     pos_order_id = fields.Many2one('pos.order', 'POS Order', readonly=True, copy=False, index='btree_not_null')
     pos_order_line_id = fields.Many2one('pos.order.line', 'POS Order Line', readonly=True, copy=False)
+    register_name = fields.Char('Register Name', readonly=True, copy=False,
+                                help='The name the POS cashier entered on the Open Contract form.')
     currency_id = fields.Many2one('res.currency', 'Currency', related='advance_donation_id.currency_id', readonly=True)
 
     date = fields.Date(
