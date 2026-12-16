@@ -1,0 +1,70 @@
+.o_planning_dashboard {
+    background-color: #f8f9fa;
+    overflow-y: auto;
+
+    .o_pd_kpi {
+        cursor: pointer;
+        border-left: 4px solid var(--pd-color, #6c757d);
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+
+        &:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.08) !important;
+        }
+
+        .o_pd_icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            background-color: var(--pd-color, #6c757d);
+        }
+
+        .o_pd_value {
+            font-size: 1.6rem;
+            font-weight: 700;
+            line-height: 1.1;
+            white-space: nowrap;
+
+            &.o_pd_money {
+                font-size: 1.3rem;
+            }
+        }
+    }
+
+    .o_pd_chart {
+        position: relative;
+        height: 280px;
+    }
+
+    .o_pd_row {
+        cursor: pointer;
+    }
+
+    .o_pd_badge {
+        color: #fff;
+        background-color: var(--pd-color, #6c757d);
+    }
+
+    .o_pd_filters select,
+    .o_pd_filters input {
+        width: auto;
+    }
+}
+
+@media print {
+    .o_planning_dashboard {
+        background: #fff !important;
+
+        .d-print-none {
+            display: none !important;
+        }
+
+        .card {
+            break-inside: avoid;
+        }
+    }
+}

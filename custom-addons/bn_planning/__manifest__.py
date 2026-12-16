@@ -1,6 +1,6 @@
 {
     'name': 'Planning',
-    'version': '17.0.3.0.0',
+    'version': '17.0.3.1.0',
     'summary': 'Goods plans per location from the program forecast, consolidated per program, '
                'approved by the Manager and the HOD, transferred to the locations; cash forecast',
     'author': 'Syed Owais Noor',
@@ -41,6 +41,13 @@
         'wizard/purchase_request_wizard.xml',
         'wizard/reset_wizard_views.xml',
     ],
+    'assets': {
+        'web.assets_backend': [
+            'bn_planning/static/src/scss/planning_dashboard.scss',
+            'bn_planning/static/src/js/planning_dashboard.js',
+            'bn_planning/static/src/xml/planning_dashboard.xml',
+        ],
+    },
     'auto_install': False,
     'application': True,
 }

@@ -25,9 +25,6 @@ access_monthly_planning_pr_wizard_line_report_viewer,monthly.planning.pr.wizard.
 access_monthly_planning_pr_wizard_stock_manager,monthly.planning.pr.wizard stock manager,model_monthly_planning_pr_wizard,stock.group_stock_manager,1,1,1,1
 access_monthly_planning_pr_wizard_line_stock_manager,monthly.planning.pr.wizard.line stock manager,model_monthly_planning_pr_wizard_line,stock.group_stock_manager,1,1,1,1
 access_planning_reset_wizard,planning.reset.wizard,model_planning_reset_wizard,group_planning_manager,1,1,1,1
-access_planning_dashboard_user,planning.dashboard user,model_planning_dashboard,group_planning_user,1,1,1,1
-access_planning_dashboard_audit,planning.dashboard audit,model_planning_dashboard,group_planning_audit,1,1,1,1
-access_planning_dashboard_finance,planning.dashboard finance,model_planning_dashboard,group_planning_finance,1,1,1,1
 access_planning_schedule_read,planning.schedule read,model_planning_schedule,group_planning_user,1,0,0,0
 access_planning_schedule_manager,planning.schedule manager,model_planning_schedule,group_planning_manager,1,1,1,1
 access_planning_product_user,monthly.planning.product user,model_monthly_planning_product,group_planning_user,1,1,1,1

@@ -1,229 +1,338 @@
-from datetime import timedelta
+from collections import defaultdict
+from datetime import date, timedelta
 
-from markupsafe import Markup, escape
+from dateutil.relativedelta import relativedelta
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.osv import expression
 
 from .planning_line import COUNTED
 
+STATE_COLORS = {
+    'draft': '#6c757d',
+    'submitted': '#0dcaf0',
+    'manager': '#fd7e14',
+    'approved': '#0d6efd',
+    'done': '#198754',
+    'closed': '#343a40',
+}
 
-class PlanningDashboard(models.TransientModel):
-    """Planned vs actual per program and Branch / Site, lines overdue, the
-    next 7 and 30 days, tentative lines apart, Qurbani read-only. Reads the
-    plan lines the user may see (their Branches / Sites)."""
+
+class PlanningDashboard(models.AbstractModel):
+    """Figures of the Planning Dashboard (an OWL screen, like the bn_dashboard
+    dashboards). No records of its own: everything is read with the user's
+    rights, so a Branch / Site user only counts their own plans and lines."""
     _name = 'planning.dashboard'
     _description = 'Planning Dashboard'
 
-    node_id = fields.Many2one('account.analytic.account', string='Branch / Site',
-                              help='Empty: every Branch / Site you can see.')
-    program_id = fields.Many2one('planning.program', string='Program')
-    date_from = fields.Date('From', default=lambda self: fields.Date.context_today(self).replace(day=1))
-    date_to = fields.Date('To', default=lambda self: fields.Date.context_today(self) + timedelta(days=30))
+    # ── filters ────────────────────────────────────────────────────────────
+    @api.model
+    def get_filter_options(self):
+        """Programs and the Location tree (Province › City › Branch / Site) the
+        user may filter on. Names only, read as superuser; the figures keep
+        their own record rules."""
+        Account = self.env['account.analytic.account'].sudo()
+        user = self.env.user.sudo()
+        tree = Account.search([('plan_id.name', '=', 'Location')])
+        # a single top node of the whole tree (Pakistan) is not a Province:
+        # the Provinces are below it
+        provinces = tree.filtered(lambda a: not a.parent_id)
+        while len(provinces) == 1 and tree.filtered(lambda a: a.parent_id == provinces):
+            top = provinces
+            provinces = tree.filtered(lambda a: a.parent_id == top)
+        if not user.all_nodes:
+            scope = user.node_scope_ids
+            ancestors = {int(x) for node in scope for x in (node.parent_path or '').split('/') if x}
+            tree = tree.filtered(lambda a: a.id in ancestors or a in scope)
+            provinces &= tree
+        cities = tree.filtered(lambda a: a.parent_id in provinces)
+        province_ids, city_ids = set(provinces.ids), set(cities.ids)
+        branches = []
+        for node in tree:
+            path = [int(x) for x in (node.parent_path or '').split('/') if x][:-1]
+            if node.id in province_ids or node.id in city_ids or not province_ids.intersection(path):
+                continue
+            city = next((x for x in path if x in city_ids), False)
+            branches.append({'id': node.id, 'name': node.name, 'city_id': city})
+        programs = self.env['planning.program'].search([])
+        return {
+            'programs': [{'id': p.id, 'name': p.name} for p in programs],
+            'provinces': [{'id': p.id, 'name': p.name} for p in provinces.sorted('name')],
+            'cities': [{'id': c.id, 'name': c.name, 'province_id': c.parent_id.id} for c in cities.sorted('name')],
+            'branches': sorted(branches, key=lambda b: b['name'] or ''),
+        }
 
-    overdue_count = fields.Integer(compute='_compute_cards')
-    overdue_amount = fields.Float(compute='_compute_cards')
-    next7_count = fields.Integer(compute='_compute_cards')
-    next7_amount = fields.Float(compute='_compute_cards')
-    next30_count = fields.Integer(compute='_compute_cards')
-    next30_amount = fields.Float(compute='_compute_cards')
-    tentative_count = fields.Integer(compute='_compute_cards')
-    tentative_amount = fields.Float(compute='_compute_cards')
-    unassigned_count = fields.Integer('Waiting for a plan', compute='_compute_cards')
-    qurbani_count = fields.Integer('Qurbani bookings', compute='_compute_cards')
-    has_qurbani = fields.Boolean(compute='_compute_cards')
-    summary_html = fields.Html('Planned vs actual', compute='_compute_cards', sanitize=False)
-    draft_plan_count = fields.Integer('Location plans to confirm', compute='_compute_plan_steps')
-    manager_wait_count = fields.Integer('Waiting for the Manager', compute='_compute_plan_steps')
-    hod_wait_count = fields.Integer('Waiting for the HOD', compute='_compute_plan_steps')
-    transfer_wait_count = fields.Integer('Approved, to transfer', compute='_compute_plan_steps')
-    plans_html = fields.Html('Location plans', compute='_compute_plan_steps', sanitize=False)
-    currency_id = fields.Many2one('res.currency', default=lambda self: self.env.company.currency_id)
+    @api.model
+    def _filters(self, filters):
+        filters = dict(filters or {})
+        today = fields.Date.context_today(self)
+        date_from = fields.Date.to_date(filters.get('date_from') or False)
+        date_to = fields.Date.to_date(filters.get('date_to') or False)
+        location = filters.get('branch_id') or filters.get('city_id') or filters.get('province_id')
+        return {
+            'today': today,
+            'date_from': date_from,
+            'date_to': date_to,
+            'program_id': int(filters['program_id']) if filters.get('program_id') else False,
+            'location_id': int(location) if location else False,
+            'plan_kind': filters.get('plan_kind') or False,
+        }
 
-    # ── domains ────────────────────────────────────────────────────────────
-    def _base_domain(self):
-        domain = []
-        if self.node_id:
-            domain.append(('node_id', '=', self.node_id.id))
-        if self.program_id:
-            domain.append(('program_id', '=', self.program_id.id))
+    @api.model
+    def _plan_domain(self, f, kind=None):
+        """Plans whose dates overlap the filter dates."""
+        domain = [('legacy', '=', False)]
+        kind = kind or f['plan_kind']
+        if kind:
+            domain.append(('plan_kind', '=', kind))
+        if f['program_id']:
+            domain.append(('program_id', '=', f['program_id']))
+        if f['location_id']:
+            # a consolidated plan has no Branch / Site: it follows its location plans
+            domain += ['|', ('node_id', 'child_of', f['location_id']),
+                       ('location_plan_ids.node_id', 'child_of', f['location_id'])]
+        if f['date_from']:
+            domain.append(('to_date', '>=', f['date_from']))
+        if f['date_to']:
+            domain.append(('from_date', '<=', f['date_to']))
         return domain
 
-    def _card_domains(self):
-        today = fields.Date.context_today(self)
-        base = self._base_domain()
+    @api.model
+    def _line_domain(self, f):
+        domain = []
+        if f['program_id']:
+            domain.append(('program_id', '=', f['program_id']))
+        if f['location_id']:
+            domain.append(('node_id', 'child_of', f['location_id']))
+        return domain
+
+    # ── figures ────────────────────────────────────────────────────────────
+    @api.model
+    def get_dashboard_data(self, filters=None):
+        f = self._filters(filters)
         return {
-            'overdue': base + [('status', '=', 'planned'), ('date', '<', today)],
-            'next7': base + [('status', '=', 'planned'), ('date', '>=', today),
-                             ('date', '<=', today + timedelta(days=7))],
-            'next30': base + [('status', '=', 'planned'), ('date', '>=', today),
-                              ('date', '<=', today + timedelta(days=30))],
-            'tentative': base + [('status', '=', 'tentative'), ('date', '>=', today)],
-            'unassigned': base + [('plan_id', '=', False), ('kind', '=', 'goods'),
-                                  ('status', 'in', COUNTED + ('tentative',)), ('date', '>=', today)],
+            'cards': self._cards(f),
+            'by_program': self._by_program(f),
+            'by_state': self._by_state(f),
+            'transfers': self._transfers(f),
+            'cash': self._cash(f),
+            'top_locations': self._top_locations(f),
+            'recent_plans': self._recent_plans(f),
+            'currency': self._currency(),
         }
 
-    @api.depends('node_id', 'program_id', 'date_from', 'date_to')
-    def _compute_cards(self):
-        Line = self.env['planning.line']
-        for dash in self:
-            for key, domain in dash._card_domains().items():
-                groups = Line.read_group(domain, ['amount:sum'], [])
-                count = Line.search_count(domain)
-                setattr(dash, '%s_count' % key, count)
-                if key != 'unassigned':
-                    setattr(dash, '%s_amount' % key, groups[0]['amount'] if groups and groups[0]['amount'] else 0.0)
-            dash.has_qurbani = 'qurbani.order' in self.env and self.env['qurbani.order'].check_access_rights(
-                'read', raise_exception=False)
-            dash.qurbani_count = self.env['qurbani.order'].search_count([]) if dash.has_qurbani else 0
-            dash.summary_html = dash._summary_html()
+    @api.model
+    def _currency(self):
+        currency = self.env.company.currency_id
+        return {'symbol': currency.symbol or '', 'position': currency.position or 'before'}
 
-    def _summary_html(self):
-        """Per program and Branch / Site, over the dates: planned (frozen at
-        approval), current, actual (done), variance."""
-        Line = self.env['planning.line']
-        domain = self._base_domain()
-        if self.date_from:
-            domain.append(('date', '>=', self.date_from))
-        if self.date_to:
-            domain.append(('date', '<=', self.date_to))
-        groups = Line.read_group(domain, ['planned_amount:sum', 'counted_amount:sum', 'done_amount:sum',
-                                          'variance_amount:sum'], ['program_id', 'node_id'], lazy=False)
-        if not groups:
-            return Markup('<p class="text-muted">%s</p>') % _('No plan lines in these dates.')
-        currency = self.currency_id or self.env.company.currency_id
-
-        def money(value):
-            return escape(currency.format(value or 0.0) if hasattr(currency, 'format') else '%.2f' % (value or 0.0))
-
-        rows = []
-        for group in sorted(groups, key=lambda g: ((g['program_id'] or (0, ''))[1], (g['node_id'] or (0, ''))[1])):
-            variance = group['variance_amount'] or 0.0
-            rows.append(Markup(
-                '<tr><td>%s</td><td>%s</td><td class="text-end">%s</td><td class="text-end">%s</td>'
-                '<td class="text-end">%s</td><td class="text-end %s">%s</td></tr>') % (
-                (group['program_id'] or (0, _('None')))[1], (group['node_id'] or (0, _('None')))[1],
-                money(group['planned_amount']), money(group['counted_amount']), money(group['done_amount']),
-                'text-danger' if variance > 0 else 'text-success' if variance < 0 else '', money(variance)))
-        head = Markup('<thead><tr><th>%s</th><th>%s</th><th class="text-end">%s</th><th class="text-end">%s</th>'
-                      '<th class="text-end">%s</th><th class="text-end">%s</th></tr></thead>') % (
-            _('Program'), _('Branch / Site'), _('Planned (approved)'), _('Current'), _('Actual (done)'),
-            _('Variance'))
-        return Markup('<table class="table table-sm table-striped o_planning_summary">%s<tbody>%s</tbody></table>') % (
-            head, Markup('').join(rows))
-
-    # ── plan steps ─────────────────────────────────────────────────────────
-    def _plan_domains(self):
-        location = [('plan_kind', '=', 'location'), ('legacy', '=', False)]
-        consolidated = [('plan_kind', '=', 'consolidated')]
-        if self.node_id:
-            location.append(('node_id', '=', self.node_id.id))
-        if self.program_id:
-            location.append(('program_id', '=', self.program_id.id))
-            consolidated.append(('program_id', '=', self.program_id.id))
-        return {
-            'draft': location + [('state', '=', 'draft')],
-            'manager': consolidated + [('state', '=', 'submitted')],
-            'hod': consolidated + [('state', '=', 'manager')],
-            'transfer': location + [('state', '=', 'approved')],
-        }
-
-    @api.depends('node_id', 'program_id', 'date_from', 'date_to')
-    def _compute_plan_steps(self):
+    @api.model
+    def _cards(self, f):
         Plan = self.env['monthly.planning']
-        for dash in self:
-            domains = dash._plan_domains()
-            dash.draft_plan_count = Plan.search_count(domains['draft'])
-            dash.manager_wait_count = Plan.search_count(domains['manager'])
-            dash.hod_wait_count = Plan.search_count(domains['hod'])
-            dash.transfer_wait_count = Plan.search_count(domains['transfer'])
-            dash.plans_html = dash._plans_html()
+        Line = self.env['planning.line']
+        today = f['today']
+        base_line = self._line_domain(f)
+        cash_dates = []
+        if f['date_from']:
+            cash_dates.append(('date', '>=', f['date_from']))
+        if f['date_to']:
+            cash_dates.append(('date', '<=', f['date_to']))
+        plan_cards = [
+            ('draft', _('Draft Location Plans'), 'fa-pencil', '#6c757d', 'location',
+             [('state', '=', 'draft')]),
+            ('manager', _('Waiting for the Manager'), 'fa-user', '#0dcaf0', 'consolidated',
+             [('state', '=', 'submitted')]),
+            ('hod', _('Waiting for the HOD'), 'fa-user-secret', '#fd7e14', 'consolidated',
+             [('state', '=', 'manager')]),
+            ('transfer', _('Approved, to Transfer'), 'fa-truck', '#0d6efd', 'location',
+             [('state', '=', 'approved')]),
+            ('done', _('Done / Closed'), 'fa-check', '#198754', 'location',
+             [('state', 'in', ('done', 'closed'))]),
+        ]
+        cards = []
+        for key, label, icon, color, kind, extra in plan_cards:
+            domain = expression.AND([self._plan_domain(f, kind=kind), extra])
+            cards.append({'key': key, 'label': label, 'icon': icon, 'color': color, 'model': 'monthly.planning',
+                          'count': Plan.search_count(domain), 'domain': domain})
+        line_cards = [
+            ('overdue', _('Overdue Program Lines'), 'fa-exclamation-triangle', '#dc3545',
+             [('status', '=', 'planned'), ('date', '<', today)]),
+            ('next7', _('Due in the Next 7 Days'), 'fa-calendar', '#6f42c1',
+             [('status', '=', 'planned'), ('date', '>=', today), ('date', '<=', today + timedelta(days=7))]),
+            ('tentative', _('Tentative (not approved yet)'), 'fa-hourglass-half', '#ffc107',
+             [('status', '=', 'tentative'), ('date', '>=', today)]),
+        ]
+        for key, label, icon, color, extra in line_cards:
+            domain = base_line + extra
+            cards.append({'key': key, 'label': label, 'icon': icon, 'color': color, 'model': 'planning.line',
+                          'count': Line.search_count(domain), 'domain': domain})
+        cash_domain = base_line + cash_dates + [('kind', '=', 'cash'), ('status', 'in', COUNTED)]
+        totals = Line.read_group(cash_domain, ['cash_in:sum', 'cash_out:sum'], [])
+        cash_in = (totals and totals[0]['cash_in']) or 0.0
+        cash_out = (totals and totals[0]['cash_out']) or 0.0
+        money = [
+            ('cash_in', _('Cash In (forecast)'), 'fa-arrow-down', '#198754', cash_in),
+            ('cash_out', _('Cash Out (forecast)'), 'fa-arrow-up', '#dc3545', cash_out),
+            ('net', _('Net Cash'), 'fa-balance-scale', '#0d6efd', cash_in - cash_out),
+        ]
+        return {
+            'plans': cards[:len(plan_cards)],
+            'lines': cards[len(plan_cards):],
+            'money': [{'key': key, 'label': label, 'icon': icon, 'color': color, 'amount': amount,
+                       'model': 'planning.line', 'domain': cash_domain}
+                      for key, label, icon, color, amount in money],
+        }
 
-    def _plans_html(self):
-        """Location plans starting in the dates: requested, approved and
-        transferred, valued at cost, per program and Branch / Site."""
-        domain = [('plan_kind', '=', 'location'), ('plan_id.legacy', '=', False)]
-        if self.node_id:
-            domain.append(('node_id', '=', self.node_id.id))
-        if self.program_id:
-            domain.append(('program_id', '=', self.program_id.id))
-        if self.date_from:
-            domain.append(('plan_id.from_date', '>=', self.date_from))
-        if self.date_to:
-            domain.append(('plan_id.from_date', '<=', self.date_to))
-        totals = {}
-        for line in self.env['monthly.planning.product'].search(domain):
-            key = (line.program_id.name or '', line.node_id.name or '')
-            row = totals.setdefault(key, [0.0, 0.0, 0.0])
+    @api.model
+    def _product_lines(self, f):
+        """Location plan lines of the plans in the filters (user's rules)."""
+        plans = self.env['monthly.planning'].search(self._plan_domain(f, kind='location'))
+        return self.env['monthly.planning.product'].search([('plan_id', 'in', plans.ids)])
+
+    @api.model
+    def _by_program(self, f):
+        """Requested, approved and transferred per program, valued at cost (the
+        products have different units, so quantities cannot be added up)."""
+        totals = defaultdict(lambda: [0.0, 0.0, 0.0])
+        for line in self._product_lines(f):
             cost = line.product_id.standard_price
+            row = totals[line.program_id.name or _('None')]
             row[0] += line.requested_qty * cost
             row[1] += line.approved_qty * cost
             row[2] += line.transferred_qty * cost
-        if not totals:
-            return Markup('<p class="text-muted">%s</p>') % _('No location plans in these dates.')
-        currency = self.currency_id or self.env.company.currency_id
-        rows = [Markup('<tr><td>%s</td><td>%s</td><td class="text-end">%s</td><td class="text-end">%s</td>'
-                       '<td class="text-end">%s</td></tr>') % (
-            program, node, *[escape(currency.format(v)) for v in values])
-            for (program, node), values in sorted(totals.items())]
-        head = Markup('<thead><tr><th>%s</th><th>%s</th><th class="text-end">%s</th><th class="text-end">%s</th>'
-                      '<th class="text-end">%s</th></tr></thead>') % (
-            _('Program'), _('Branch / Site'), _('Requested (at cost)'), _('Approved'), _('Transferred'))
-        return Markup('<table class="table table-sm table-striped o_planning_plans">%s<tbody>%s</tbody></table>') % (
-            head, Markup('').join(rows))
-
-    def _open_plans(self, key, title):
-        self.ensure_one()
-        return {'type': 'ir.actions.act_window', 'name': title, 'res_model': 'monthly.planning',
-                'view_mode': 'tree,form', 'domain': self._plan_domains()[key], 'context': {'create': False}}
-
-    def action_open_draft_plans(self):
-        return self._open_plans('draft', _('Location plans to confirm'))
-
-    def action_open_manager_wait(self):
-        return self._open_plans('manager', _('Waiting for the Manager'))
-
-    def action_open_hod_wait(self):
-        return self._open_plans('hod', _('Waiting for the HOD'))
-
-    def action_open_transfer_wait(self):
-        return self._open_plans('transfer', _('Approved, to transfer'))
-
-    # ── buttons ────────────────────────────────────────────────────────────
-    def _open_lines(self, key, title):
-        self.ensure_one()
+        labels = sorted(totals)
         return {
-            'type': 'ir.actions.act_window', 'name': title, 'res_model': 'planning.line',
-            'view_mode': 'tree,pivot,graph,form', 'domain': self._card_domains()[key],
-            'context': {'create': False},
+            'labels': labels,
+            'requested': [round(totals[k][0], 2) for k in labels],
+            'approved': [round(totals[k][1], 2) for k in labels],
+            'transferred': [round(totals[k][2], 2) for k in labels],
         }
 
-    def action_open_overdue(self):
-        return self._open_lines('overdue', _('Overdue lines'))
+    @api.model
+    def _by_state(self, f):
+        Plan = self.env['monthly.planning']
+        names = dict(Plan._fields['state']._description_selection(self.env))
+        groups = Plan.read_group(self._plan_domain(f, kind='location'), ['state'], ['state'])
+        return [{'state': g['state'], 'label': names.get(g['state'], g['state']), 'count': g['state_count'],
+                 'color': STATE_COLORS.get(g['state'], '#adb5bd')} for g in groups]
 
-    def action_open_next7(self):
-        return self._open_lines('next7', _('Next 7 days'))
+    @api.model
+    def _buckets(self, f):
+        """Day buckets for up to two months, month buckets beyond."""
+        start = f['date_from'] or (f['today'] - relativedelta(months=5)).replace(day=1)
+        end = f['date_to'] or f['today']
+        if end < start:
+            return 'day', []
+        if (end - start).days <= 62:
+            return 'day', [start + timedelta(days=n) for n in range((end - start).days + 1)]
+        months, cursor = [], start.replace(day=1)
+        while cursor <= end:
+            months.append(cursor)
+            cursor += relativedelta(months=1)
+        return 'month', months
 
-    def action_open_next30(self):
-        return self._open_lines('next30', _('Next 30 days'))
+    @api.model
+    def _bucket_of(self, step, value):
+        return value if step == 'day' else value.replace(day=1)
 
-    def action_open_tentative(self):
-        return self._open_lines('tentative', _('Tentative lines'))
+    @api.model
+    def _bucket_label(self, step, value):
+        return value.strftime('%d %b') if step == 'day' else value.strftime('%b %Y')
 
-    def action_open_unassigned(self):
-        return self._open_lines('unassigned', _('Waiting for a plan'))
+    @api.model
+    def _transfers(self, f):
+        """Value at cost of the goods transferred to the locations, per day or
+        month. The moves are read as superuser, limited to the plan lines the
+        user can see."""
+        step, buckets = self._buckets(f)
+        lines = self._product_lines(f)
+        values = dict.fromkeys(buckets, 0.0)
+        if lines and buckets:
+            moves = self.env['stock.move'].sudo().search([
+                ('planning_product_id', 'in', lines.ids), ('state', '=', 'done'),
+                ('date', '>=', fields.Datetime.to_datetime(buckets[0])),
+                ('date', '<', fields.Datetime.to_datetime(
+                    buckets[-1] + (timedelta(days=1) if step == 'day' else relativedelta(months=1))))])
+            for move in moves:
+                key = self._bucket_of(step, fields.Date.context_today(self, move.date))
+                if key in values:
+                    values[key] += move.product_qty * move.product_id.standard_price
+        return {'labels': [self._bucket_label(step, b) for b in buckets],
+                'values': [round(values[b], 2) for b in buckets]}
 
-    def action_refresh(self):
-        self.ensure_one()
-        return {'type': 'ir.actions.act_window', 'res_model': self._name, 'res_id': self.id, 'view_mode': 'form',
-                'target': 'current', 'name': _('Planning Dashboard')}
+    @api.model
+    def _cash(self, f):
+        """Cash forecast in / out per day or month (counted program lines)."""
+        step, buckets = self._buckets(f)
+        cash_in = dict.fromkeys(buckets, 0.0)
+        cash_out = dict.fromkeys(buckets, 0.0)
+        if buckets:
+            domain = self._line_domain(f) + [
+                ('kind', '=', 'cash'), ('status', 'in', COUNTED), ('date', '>=', buckets[0]),
+                ('date', '<', buckets[-1] + (timedelta(days=1) if step == 'day' else relativedelta(months=1)))]
+            groups = self.env['planning.line'].read_group(domain, ['cash_in:sum', 'cash_out:sum'], ['date:day'])
+            for group in groups:
+                day = group['__range']['date:day']['from'] if '__range' in group else False
+                day = fields.Date.to_date(day[:10]) if day else False
+                if not day:
+                    continue
+                key = self._bucket_of(step, day)
+                if key in cash_in:
+                    cash_in[key] += group['cash_in'] or 0.0
+                    cash_out[key] += group['cash_out'] or 0.0
+        return {'labels': [self._bucket_label(step, b) for b in buckets],
+                'cash_in': [round(cash_in[b], 2) for b in buckets],
+                'cash_out': [round(cash_out[b], 2) for b in buckets]}
 
-    def action_open_qurbani(self):
-        """Qurbani keeps its own planning: shown read-only."""
-        self.ensure_one()
-        if not self.has_qurbani:
-            raise UserError(_('Qurbani is not installed, or you cannot see its bookings.'))
-        return {
-            'type': 'ir.actions.act_window', 'name': _('Qurbani bookings (read-only)'), 'res_model': 'qurbani.order',
-            'view_mode': 'tree,form', 'context': {'create': False, 'edit': False, 'delete': False},
-        }
+    @api.model
+    def _top_locations(self, f, limit=10):
+        """Branches / Sites with the most still to transfer (at cost)."""
+        rows = {}
+        for line in self._product_lines(f):
+            node = line.plan_id.node_id
+            row = rows.setdefault(node.id, {'node_id': node.id, 'name': node.name or _('None'),
+                                            'approved': 0.0, 'transferred': 0.0, 'remaining': 0.0, 'plans': set()})
+            cost = line.product_id.standard_price
+            row['approved'] += line.approved_qty * cost
+            row['transferred'] += line.transferred_qty * cost
+            row['remaining'] += line.remaining_qty * cost
+            row['plans'].add(line.plan_id.id)
+        result = sorted(rows.values(), key=lambda r: (-r['remaining'], r['name']))[:limit]
+        for row in result:
+            row['plan_ids'] = sorted(row.pop('plans'))
+            row['progress'] = round(100.0 * row['transferred'] / row['approved'], 1) if row['approved'] else 0.0
+            for key in ('approved', 'transferred', 'remaining'):
+                row[key] = round(row[key], 2)
+        return result
+
+    @api.model
+    def _recent_plans(self, f, limit=10):
+        Plan = self.env['monthly.planning']
+        names = dict(Plan._fields['state']._description_selection(self.env))
+        kinds = dict(Plan._fields['plan_kind']._description_selection(self.env))
+        result = []
+        for plan in Plan.search(self._plan_domain(f), order='from_date desc, id desc', limit=limit):
+            lines = plan.product_line_ids
+            approved = sum(lines.mapped('approved_qty'))
+            transferred = sum(lines.mapped('transferred_qty'))
+            result.append({
+                'id': plan.id,
+                'name': plan.name or '',
+                'kind': kinds.get(plan.plan_kind, ''),
+                'program': plan.program_id.name or '',
+                'node': plan.node_id.name or '',
+                'from_date': fields.Date.to_string(plan.from_date) if plan.from_date else '',
+                'state': plan.state,
+                'state_label': names.get(plan.state, plan.state),
+                'color': STATE_COLORS.get(plan.state, '#adb5bd'),
+                'progress': round(100.0 * transferred / approved, 1) if approved else 0.0,
+            })
+        return result
+
+    @api.model
+    def default_dates(self):
+        """This month, as the screen opens."""
+        today = fields.Date.context_today(self)
+        start = date(today.year, today.month, 1)
+        return {'date_from': fields.Date.to_string(start),
+                'date_to': fields.Date.to_string(start + relativedelta(months=1, days=-1))}
