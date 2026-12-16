@@ -94,3 +94,86 @@ class TestChequeCancelPending(PosSessionCase):
         cheque.state = 'draft'
         cheque.action_cancel_pending('pending')
         self.assertEqual(cheque.state, 'cancel')
+
+
+@tagged('post_install', '-at_install')
+class TestChequeGivenBackInItsSession(PosSessionCase):
+    """A cheque bounced and given back ("Settle Order") while the session that
+    took it is still open never left the till: its return gives it back by
+    the cheque, and the closing shows no deposit line for it."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.session.company_id.account_default_pos_neutrnal_receivable_account_id = cls.env['account.account'].create({
+            'name': 'CHG Non Donation', 'code': 'CHGND1', 'account_type': 'asset_current'})
+
+    def _cheque_order(self, number, amount):
+        order = self._order([(self.bank, amount)])
+        cheque = self.env['pos.cheque'].create({'name': number, 'bank_name': 'HBL', 'pos_order_id': order.id})
+        order.pos_cheque_id = cheque
+        return order, cheque
+
+    def _settle(self, order, amount, method=None):
+        """The POS return of a bounced cheque, paid back as the cashier chose."""
+        order.pos_cheque_id.action_bounce()
+        ret = self._order([(method or self.cash, -amount)], lines=[(self.product, -amount)])
+        ret.pos_cheque_order_id = order.id
+        order.pos_cheque_id.action_cancel()
+        return ret
+
+    def _slip_refs(self):
+        return [(line['ref'], line['amount']) for line in self.session.get_auto_slip_lines()]
+
+    def test_given_back_by_the_cheque(self):
+        order, cheque = self._cheque_order('CHG-1', 7000)
+        self._cheque_order('CHG-2', 3500)
+        ret = self._settle(order, 7000)
+        self.assertEqual(self._slip_refs(), [('CHG-1', 7000), ('CHG-2', 3500)], 'paid back in cash: still a line')
+        self.assertTrue(ret._bn_return_cheque_in_its_session(order))
+        self.assertEqual(ret.payment_ids.mapped(lambda p: (p.payment_method_id, p.amount)), [(self.bank, -7000)])
+        self.assertEqual(ret.state, 'paid')
+        self.assertIn('gives it back by the cheque', ret.note)
+        self.assertEqual(self._slip_refs(), [('CHG-2', 3500)], 'the cancelled cheque is not deposited')
+        details = self.session._compute_closing_details()
+        self.assertEqual(details[self.bank.id]['neutral'], 3500)
+        self.assertFalse(self.session._get_closed_orders().payment_ids.filtered(
+            lambda p: p.payment_method_id == self.cash), 'the drawer gives nothing back')
+        self.assertFalse(ret._bn_return_cheque_in_its_session(order), 'done once')
+
+    def test_upgrade_corrects_returns_already_saved(self):
+        import importlib.util
+        from odoo.modules.module import get_module_path
+        path = get_module_path('bn_pos_cheque') + '/migrations/17.0.1.6.2/post-return-cheque-in-its-session.py'
+        spec = importlib.util.spec_from_file_location('bn_chg_migration', path)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        order, cheque = self._cheque_order('CHG-3', 4000)
+        ret = self._settle(order, 4000)
+        migration.migrate(self.env.cr, '17.0.1.6.1')
+        ret.invalidate_recordset()
+        self.assertEqual(ret.payment_ids.mapped(lambda p: (p.payment_method_id, p.amount)), [(self.bank, -4000)])
+        self.assertFalse(self._slip_refs())
+
+    def test_given_back_in_a_later_session_unchanged(self):
+        order, cheque = self._cheque_order('CHG-4', 2000)
+        ret = self._settle(order, 2000)
+        self.session.sudo().write({'state': 'closed'})
+        self.assertFalse(ret._bn_return_cheque_in_its_session(order))
+        self.assertEqual(ret.payment_ids.payment_method_id, self.cash)
+
+    def test_part_given_back_is_noted(self):
+        order, cheque = self._cheque_order('CHG-5', 6000)
+        ret = self._settle(order, 1000)
+        self.assertFalse(ret._bn_return_cheque_in_its_session(order))
+        self.assertEqual(ret.payment_ids.payment_method_id, self.cash)
+        self.assertIn('not in full', ret.note)
+        self.assertEqual(self._slip_refs(), [('CHG-5', 6000)])
+
+    def test_old_refund_without_the_cheque_nets(self):
+        """A refund made before refunds carried the cheque: it names the order."""
+        order, cheque = self._cheque_order('CHG-6', 5000)
+        ret = self._order([(self.bank, -5000)], lines=[(self.product, -5000)])
+        ret.pos_cheque_order_id = order.id
+        cheque.state = 'cancel'
+        self.assertFalse(self._slip_refs())
