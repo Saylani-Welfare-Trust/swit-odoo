@@ -72,7 +72,7 @@ class PlanningCase(NodeFixture):
     def _plan(self, program=None, warehouse=None, period='monthly', start=None, user=None, **vals):
         return self.env['monthly.planning'].with_user(user or self.planner).create(dict({
             'program_id': (program or self.p_kitchen).id, 'period': period, 'from_date': start or self.d(1),
-            'warehouse_id': (warehouse or self.wh_gulshan).id}, **vals))
+            'location_dest_id': (warehouse or self.wh_gulshan).lot_stock_id.id}, **vals))
 
     def _demand(self, product, qty, node=None, program=None, day=3, status='planned'):
         """A goods line of a program (as a program adapter makes it)."""
@@ -741,8 +741,9 @@ class TestSchedules(PlanningCase):
     """Plan Schedules create the daily, weekly and monthly plans, and the
     program lines (Welfare, Microfinance) land in them."""
 
-    def _schedule(self, period, warehouses=None, programs=None, **vals):
-        vals = dict({'period': period, 'warehouse_ids': [(6, 0, (warehouses or self.wh_gulshan).ids)]}, **vals)
+    def _schedule(self, period, locations=None, programs=None, **vals):
+        locations = locations or self.wh_gulshan.lot_stock_id
+        vals = dict({'period': period, 'location_ids': [(6, 0, locations.ids)]}, **vals)
         if programs:
             vals['program_ids'] = [(6, 0, programs.ids)]
         return self.env['planning.schedule'].with_user(self.head).create(vals)
@@ -788,12 +789,14 @@ class TestSchedules(PlanningCase):
         with self.assertRaises(ValidationError):
             self._schedule('weekly', periods_ahead=20)
 
-    def test_weekly_schedule_creates_plans_once_per_warehouse(self):
-        schedule = self._schedule('weekly', self.wh_gulshan | self.wh_lahore, self.p_welfare,
+    def test_weekly_schedule_creates_plans_once_per_location(self):
+        schedule = self._schedule('weekly', (self.wh_gulshan | self.wh_lahore).lot_stock_id, self.p_welfare,
                                   weekday=str(self.today.weekday()))
         schedule.with_user(self.head).action_create_plans()
         plans = schedule.plan_ids
-        self.assertEqual(len(plans), 4, '2 weeks x 2 warehouses')
+        self.assertEqual(len(plans), 4, '2 weeks x 2 locations')
+        self.assertEqual(plans.node_id, self.gulshan | self.lahore, "each plan has its location's Branch / Site")
+        self.assertEqual(plans.location_dest_id, (self.wh_gulshan | self.wh_lahore).lot_stock_id)
         self.assertEqual(set(plans.mapped('period')), {'weekly'})
         self.assertEqual(set(plans.mapped('state')), {'draft'})
         self.assertEqual(sorted(set(plans.mapped('from_date'))), [self.today, self.d(7)])
@@ -838,8 +841,8 @@ class TestSchedules(PlanningCase):
         other = self._schedule('weekly', programs=self.p_kitchen, weekday=str(self.today.weekday()))
         self.assertEqual(len(other._create_plans()), 2)
 
-    def test_warehouse_without_branch_and_paused(self):
-        bare = self.env['stock.warehouse'].create({'name': 'PS Bare', 'code': 'PSB'})
+    def test_location_without_branch_and_paused(self):
+        bare = self.env['stock.location'].create({'name': 'PS Bare', 'usage': 'internal'})
         schedule = self._schedule('daily', bare, periods_ahead=1)
         self.assertFalse(schedule._create_plans())
         self.assertIn('no Branch / Site', schedule.last_result)
@@ -853,7 +856,7 @@ class TestSchedules(PlanningCase):
             schedule.with_user(self.planner).action_create_plans()
         with self.assertRaises(AccessError):
             self.env['planning.schedule'].with_user(self.planner).create(
-                {'period': 'daily', 'warehouse_ids': [(6, 0, self.wh_gulshan.ids)]})
+                {'period': 'daily', 'location_ids': [(6, 0, self.wh_gulshan.lot_stock_id.ids)]})
 
     def test_program_setup_helpers(self):
         self.assertIn('Automatic', self.p_welfare.how_it_works)
@@ -861,10 +864,85 @@ class TestSchedules(PlanningCase):
         action = self.p_kitchen.with_user(self.head).action_new_schedule()
         self.assertEqual(action['context']['default_period'], 'daily')
         schedule = self.env['planning.schedule'].with_user(self.head).with_context(action['context']).create(
-            {'warehouse_ids': [(6, 0, self.wh_gulshan.ids)]})
+            {'location_ids': [(6, 0, self.wh_gulshan.lot_stock_id.ids)]})
         self.assertEqual((schedule.period, schedule.program_ids, schedule.periods_ahead),
                          ('daily', self.p_kitchen, 7))
         self.assertEqual(self.p_kitchen.schedule_count, 1)
+
+
+@tagged('post_install', '-at_install')
+class TestPlanByLocation(PlanningCase):
+    """A location plan is made for the Location chosen on it: its Branch /
+    Site and warehouse are read-only and follow that location."""
+
+    def test_branch_and_warehouse_follow_the_location(self):
+        Plan = self.env['monthly.planning']
+        self.assertTrue(Plan._fields['node_id'].readonly and Plan._fields['warehouse_id'].readonly)
+        shelf = self.env['stock.location'].create(
+            {'name': 'PLB Shelf', 'usage': 'internal', 'location_id': self.wh_johar.lot_stock_id.id})
+        plan = self._plan(location_dest_id=shelf.id)
+        self.assertEqual((plan.location_dest_id, plan.node_id, plan.warehouse_id), (shelf, self.johar, self.wh_johar))
+        self.assertIn(self.johar.name, plan.name)
+        self.assertEqual(plan._stock_location(), shelf, 'on hand is read at the chosen location')
+
+    def test_changing_the_location_moves_the_branch_and_its_lines(self):
+        gulshan_line = self._demand(self.rice, 4)
+        johar_line = self._demand(self.rice, 6, node=self.johar)
+        plan = self._plan()
+        self.assertEqual((plan.node_id, gulshan_line.plan_id), (self.gulshan, plan))
+        plan.with_user(self.planner).location_dest_id = self.wh_johar.lot_stock_id
+        self.assertEqual((plan.node_id, plan.warehouse_id), (self.johar, self.wh_johar))
+        self.assertFalse(gulshan_line.plan_id, "Gulshan's line leaves the plan")
+        self.assertEqual(johar_line.plan_id, plan, "Johar's line joins it")
+
+    def test_location_outside_a_warehouse_uses_its_tag(self):
+        tagged = self.env['stock.location'].create(
+            {'name': 'PLB Tagged', 'usage': 'internal', 'analytic_account_id': self.lahore.id})
+        plan = self._plan(location_dest_id=tagged.id)
+        self.assertEqual((plan.node_id, plan.warehouse_id.id), (self.lahore, False))
+
+    def test_a_location_is_required_and_must_have_a_branch(self):
+        Plan = self.env['monthly.planning'].with_user(self.planner)
+        with self.assertRaisesRegex(ValidationError, 'Location'):
+            Plan.create({'program_id': self.p_kitchen.id, 'period': 'monthly', 'from_date': self.d(1)})
+        self.env.transaction.clear()
+        bare = self.env['stock.location'].create({'name': 'PLB Bare', 'usage': 'internal'})
+        with self.assertRaisesRegex(ValidationError, 'no Branch / Site'):
+            self._plan(location_dest_id=bare.id)
+
+    def test_one_plan_per_branch_whatever_the_location(self):
+        self._plan()
+        shelf = self.env['stock.location'].create(
+            {'name': 'PLB Shelf 2', 'usage': 'internal', 'location_id': self.wh_gulshan.lot_stock_id.id})
+        with self.assertRaisesRegex(ValidationError, 'cannot overlap'):
+            self._plan(location_dest_id=shelf.id)
+
+    def test_copy_next_keeps_the_location(self):
+        shelf = self.env['stock.location'].create(
+            {'name': 'PLB Shelf 3', 'usage': 'internal', 'location_id': self.wh_gulshan.lot_stock_id.id})
+        plan = self._plan(period='weekly', location_dest_id=shelf.id)
+        nxt = self.env['monthly.planning'].browse(plan.with_user(self.planner).action_copy_next()['res_id'])
+        self.assertEqual((nxt.location_dest_id, nxt.node_id), (shelf, self.gulshan))
+
+    def test_migration_moves_schedule_warehouses_to_locations(self):
+        import importlib.util
+        from odoo.modules.module import get_module_path
+        schedule = self.env['planning.schedule'].with_user(self.head).create(
+            {'period': 'daily', 'location_ids': [(6, 0, self.wh_lahore.lot_stock_id.ids)]})
+        cr = self.env.cr
+        cr.execute('CREATE TABLE planning_schedule_warehouse_rel (schedule_id int, warehouse_id int)')
+        cr.execute('INSERT INTO planning_schedule_warehouse_rel VALUES (%s, %s), (%s, %s)',
+                   (schedule.id, self.wh_gulshan.id, schedule.id, self.wh_johar.id))
+        path = get_module_path('bn_planning') + '/migrations/17.0.3.3.0/post-migrate.py'
+        spec = importlib.util.spec_from_file_location('bn_planning_lb_migrate', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.migrate(cr, '17.0.3.2.0')
+        schedule.invalidate_recordset(['location_ids'])
+        self.assertEqual(schedule.location_ids,
+                         (self.wh_lahore | self.wh_gulshan | self.wh_johar).lot_stock_id)
+        cr.execute("SELECT to_regclass('planning_schedule_warehouse_rel')")
+        self.assertIsNone(cr.fetchone()[0], 'the old table is dropped')
 
 
 @tagged('post_install', '-at_install')
@@ -1091,9 +1169,9 @@ class TestPlanningModes(PlanningCase):
         self.assertEqual(weekly.period, 'weekly')
         Schedule = self.env['planning.schedule'].with_user(self.head)
         with self.assertRaisesRegex(ValidationError, 'cannot be planned monthly'):
-            Schedule.create({'period': 'monthly', 'warehouse_ids': [(6, 0, self.wh_johar.ids)],
+            Schedule.create({'period': 'monthly', 'location_ids': [(6, 0, self.wh_johar.lot_stock_id.ids)],
                              'program_ids': [(6, 0, self.p_ration.ids)]})
-        every = Schedule.create({'period': 'monthly', 'warehouse_ids': [(6, 0, self.wh_johar.ids)]})
+        every = Schedule.create({'period': 'monthly', 'location_ids': [(6, 0, self.wh_johar.lot_stock_id.ids)]})
         self.assertNotIn(self.p_ration, every._programs(), 'programs not planned monthly are skipped')
         self.assertIn(self.p_welfare, every._programs())
         # a plan confirmed before the change keeps its period

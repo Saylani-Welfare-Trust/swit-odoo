@@ -170,12 +170,11 @@
                                    decoration-warning="planning_mode == 'both'"/>
                         </group>
                         <group string="Where">
-                            <field name="warehouse_id" options="{'no_create': True}"
-                                   readonly="state != 'draft' or plan_kind == 'consolidated'"/>
-                            <field name="node_id"/>
                             <field name="location_dest_id" options="{'no_create': True}"
-                                   invisible="plan_kind != 'location'" readonly="state != 'draft'"
+                                   invisible="plan_kind != 'location'" readonly="state != 'draft' or legacy"
                                    required="plan_kind == 'location' and not legacy"/>
+                            <field name="node_id"/>
+                            <field name="warehouse_id" options="{'no_open': True}"/>
                             <field name="source_location_id" options="{'no_create': True}"
                                    invisible="plan_kind != 'consolidated'"
                                    readonly="state not in ('submitted', 'manager')"/>
