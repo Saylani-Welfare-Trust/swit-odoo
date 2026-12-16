@@ -212,15 +212,15 @@
 
     <!-- ═══════════════ ACTIONS ═══════════════ -->
     <record id="action_planning_line" model="ir.actions.act_window">
-        <field name="name">Plan Lines</field>
+        <field name="name">Program Lines</field>
         <field name="res_model">planning.line</field>
         <field name="view_mode">tree,pivot,graph,form</field>
         <field name="search_view_id" ref="view_planning_line_search"/>
         <field name="context">{'search_default_filter_next30': 1}</field>
         <field name="help" type="html">
-            <p class="o_view_nocontent_empty_folder">No plan lines.</p>
+            <p class="o_view_nocontent_empty_folder">No program lines.</p>
             <p>Program lines appear here once an application is sent for approval (Tentative) and approved
-                (Planned); manual lines are added in a plan.</p>
+                (Planned). Their goods make the forecast of the location plans; their cash is in the Cash Forecast.</p>
         </field>
     </record>
 
@@ -276,11 +276,11 @@
         <field name="code">action = records.action_generate_difference_purchase_requisition()</field>
     </record>
 
-    <menuitem id="menu_planning_line" name="Plan Lines" action="action_planning_line" parent="planning_root_menu"
-              sequence="2"
+    <menuitem id="menu_planning_line" name="Program Lines" action="action_planning_line" parent="planning_root_menu"
+              sequence="3"
               groups="bn_planning.group_planning_user,bn_planning.group_planning_audit,bn_planning.group_planning_finance"/>
     <menuitem id="menu_planning_cash_forecast" name="Cash Forecast" action="action_planning_cash_forecast"
-              parent="planning_root_menu" sequence="3"
+              parent="planning_root_menu" sequence="4"
               groups="bn_planning.group_planning_user,bn_planning.group_planning_audit,bn_planning.group_planning_finance"/>
     <menuitem id="menu_report_monthly_planning_lines" name="Planning Summary"
               action="report_monthly_planning_line_action" parent="stock.menu_warehouse_report"

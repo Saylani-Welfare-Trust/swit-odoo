@@ -1,8 +1,8 @@
 {
     'name': 'Planning',
-    'version': '17.0.2.2.2',
-    'summary': 'Daily, weekly and monthly plans per Branch / Site: the programs plan themselves, '
-               'planners add the rest; approvals, goods shortfall, cash forecast, planned vs actual',
+    'version': '17.0.3.0.0',
+    'summary': 'Goods plans per location from the program forecast, consolidated per program, '
+               'approved by the Manager and the HOD, transferred to the locations; cash forecast',
     'author': 'Syed Owais Noor',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
