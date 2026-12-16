@@ -7,8 +7,8 @@ access_advance_donation_receipt_menu,advance.donation.receipt menu,model_advance
 access_advance_donation_slip_usage,advance.donation.slip.usage,model_advance_donation_slip_usage,base.group_user,1,0,0,0
 access_advance_donation_slip_usage_menu,advance.donation.slip.usage menu,model_advance_donation_slip_usage,group_adv_don_menu,1,1,1,1
 access_advance_donation_payment_wizard,advance.donation.payment.wizard,model_advance_donation_payment_wizard,group_adv_don_menu,1,1,1,1
-access_advance_donation_disbursement_line_user,access.advance.donation.disbursement.line.user,model_advance_donation_disbursement_line,base.group_user,1,1,1,0
-access_advance_donation_disbursement_line_menu,advance.donation.disbursement.line menu,model_advance_donation_disbursement_line,group_adv_don_menu,1,1,1,1
+access_advance_donation_disbursement_line_user,access.advance.donation.disbursement.line.user,model_advance_donation_disbursement_line,base.group_user,1,0,0,0
+access_advance_donation_disbursement_line_menu,advance.donation.disbursement.line menu,model_advance_donation_disbursement_line,group_adv_don_menu,1,0,0,0
 access_advance_donation_category,advance.donation.category,model_advance_donation_category,base.group_user,1,0,0,0
 access_advance_donation_category_menu,advance.donation.category menu,model_advance_donation_category,group_adv_don_menu,1,0,0,0
 access_advance_donation_category_line,advance.donation.category.line,model_advance_donation_category_line,base.group_user,1,0,0,0
@@ -29,3 +29,5 @@ access_advance_donation_manager_delete,advance.donation manager delete (with rem
 access_advance_donation_category_manager_delete,advance.donation.category manager delete (with remarks),model_advance_donation_category,bn_advance_donation.group_adv_don_manager,0,0,0,1
 access_advance_donation_receipt_manager_delete,advance.donation.receipt manager delete (with remarks),model_advance_donation_receipt,bn_advance_donation.group_adv_don_manager,0,0,0,1
 access_advance_donation_oc_close_wizard,advance.donation.oc.close.wizard,model_advance_donation_oc_close_wizard,group_adv_don_manager,1,1,1,1
+access_advance_donation_disbursement_line_manager,advance.donation.disbursement.line manager,model_advance_donation_disbursement_line,group_adv_don_manager,1,1,1,0
+access_advance_donation_disbursement_line_audit,advance.donation.disbursement.line audit,model_advance_donation_disbursement_line,group_adv_don_audit,1,0,0,0
