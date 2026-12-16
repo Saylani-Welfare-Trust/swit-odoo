@@ -137,6 +137,7 @@
                                     <field name="remaining_amount" readonly="1"/>
                                     <field name="date" readonly="1" />
                                     <field name="pos_order_id" optional="show" column_invisible="not parent.is_pos_open_contract"/>
+                                    <field name="register_name" optional="show" column_invisible="not parent.is_pos_open_contract"/>
                                     <field name="state" readonly="1" force_save="1" widget="badge" decoration-danger="state == 'unpaid'" decoration-warning="state == 'partial'" decoration-success="state == 'paid'" />
                                     <field name="disbursed_amount" optional="hide" readonly="1"/>
                                     <field name="is_disbursed" optional="hide" readonly="donation_state != 'approved'"/>

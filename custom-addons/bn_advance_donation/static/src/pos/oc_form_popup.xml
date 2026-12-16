@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="bn_advance_donation.OpenContractFormPopup">
+        <div class="popup bn-oc-form" style="max-width: 980px; width: 95%;">
+            <div class="modal-header">
+                <h4 class="modal-title">Open Contract</h4>
+                <span t-if="state.offline" class="badge rounded-pill text-bg-warning ms-2">Offline</span>
+            </div>
+            <main class="modal-body text-start">
+                <div class="btn-group w-100 mb-3" role="group">
+                    <button class="btn bn-oc-mode-pay" t-att-class="state.mode === 'pay' ? 'btn-primary' : 'btn-outline-primary'"
+                            t-on-click="() => this.setMode('pay')">Give from the contract</button>
+                    <button class="btn bn-oc-mode-deposit" t-att-class="state.mode === 'deposit' ? 'btn-primary' : 'btn-outline-primary'"
+                            t-on-click="() => this.setMode('deposit')">Deposit to the contract</button>
+                </div>
+                <div class="row mb-2">
+                    <div class="col-3 fw-semibold">Donor</div>
+                    <div class="col-9">
+                        <t t-if="donor"><t t-esc="donor.name"/></t>
+                        <span t-else="" class="text-danger">Select the donor first (Customer button).</span>
+                    </div>
+                </div>
+                <div class="row mb-2">
+                    <div class="col-3 fw-semibold">Open Contract</div>
+                    <div class="col-9">
+                        <span t-if="state.loading" class="text-muted">Loading...</span>
+                        <select t-elif="shownContracts.length" class="form-select form-select-sm bn-oc-contract"
+                                t-on-change="onContractChange">
+                            <option t-foreach="shownContracts" t-as="c" t-key="c.id" t-att-value="c.id"
+                                    t-att-selected="c.id === contract?.id" t-esc="contractLabel(c)"/>
+                        </select>
+                        <span t-elif="donor" class="text-danger">
+                            <t t-if="state.mode === 'pay' and state.contracts.length">No open contract of this donor has anything left to use.</t>
+                            <t t-else="">This donor has no approved open contract.</t>
+                        </span>
+                    </div>
+                </div>
+                <div class="row mb-3">
+                    <div class="col-3 fw-semibold">Register Name</div>
+                    <div class="col-9">
+                        <input type="text" class="form-control form-control-sm bn-oc-favor"
+                               placeholder="Printed on the receipt and kept on the contract's lines"
+                               t-model="state.favor"/>
+                    </div>
+                </div>
+
+                <t t-if="state.mode === 'deposit'">
+                    <div class="row mb-2">
+                        <div class="col-3 fw-semibold">Amount</div>
+                        <div class="col-4">
+                            <input type="number" min="0" step="any" class="form-control form-control-sm text-end bn-oc-amount"
+                                   t-model="state.amount"/>
+                        </div>
+                        <div class="col-5 text-muted">Paid next in cash or by cheque.</div>
+                    </div>
+                </t>
+                <t t-else="">
+                    <table class="table table-sm align-middle mb-1">
+                        <thead>
+                            <tr>
+                                <th style="width: 34%">Product</th>
+                                <th style="width: 11%" class="text-end">Quantity</th>
+                                <th style="width: 8%">Unit</th>
+                                <th style="width: 12%" class="text-end">Price</th>
+                                <th style="width: 12%" class="text-end">Total</th>
+                                <th>Remarks</th>
+                                <th style="width: 4%"/>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr t-foreach="state.lines" t-as="line" t-key="line.key" class="bn-oc-line">
+                                <td class="position-relative">
+                                    <input type="text" class="form-control form-control-sm bn-oc-product-search"
+                                           placeholder="Search a product..." autocomplete="off"
+                                           t-att-value="line.query"
+                                           t-att-class="{'is-valid': line.product_id}"
+                                           t-on-input="(ev) => this.onSearchInput(line, ev)"
+                                           t-on-focus="() => this.onSearchFocus(line)"
+                                           t-on-blur="() => this.onSearchBlur(line)"
+                                           t-on-keydown="(ev) => this.onSearchKeydown(line, ev)"/>
+                                    <t t-if="line.open">
+                                        <t t-set="results" t-value="matches(line)"/>
+                                        <ul class="list-group position-absolute w-100 shadow bn-oc-results"
+                                            style="z-index: 1100; max-height: 220px; overflow-y: auto;">
+                                            <li t-foreach="results" t-as="product" t-key="product.id"
+                                                class="list-group-item list-group-item-action py-1 bn-oc-result"
+                                                t-att-class="{'active': product_index === line.active}"
+                                                t-on-mousedown.prevent="() => this.selectProduct(line, product)">
+                                                <t t-esc="product.name"/>
+                                                <small class="ms-1 text-muted" t-esc="product.uom"/>
+                                            </li>
+                                            <li t-if="!results.length" class="list-group-item py-1 text-muted">No product found</li>
+                                        </ul>
+                                    </t>
+                                </td>
+                                <td>
+                                    <input type="number" min="0" step="any" class="form-control form-control-sm text-end bn-oc-qty"
+                                           t-model="line.quantity"/>
+                                </td>
+                                <td><t t-esc="productOf(line)?.uom or ''"/></td>
+                                <td class="text-end"><t t-if="line.product_id" t-esc="fmt(unitPrice(line))"/></td>
+                                <td class="text-end"><t t-if="line.product_id" t-esc="fmt(lineTotal(line))"/></td>
+                                <td>
+                                    <input type="text" class="form-control form-control-sm bn-oc-remarks" placeholder="e.g. for Ward 3"
+                                           t-model="line.remarks"/>
+                                </td>
+                                <td class="text-end">
+                                    <button class="btn btn-link text-danger p-0" title="Remove" t-on-click="() => this.removeLine(line)">
+                                        <i class="fa fa-trash"/>
+                                    </button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <button class="btn btn-link p-0 bn-oc-add" t-on-click="addLine">Add a line</button>
+                    <div t-if="contract" class="border-top mt-2 pt-2 bn-oc-totals">
+                        <div class="d-flex justify-content-between"><span>Total</span><strong t-esc="fmt(total)"/></div>
+                        <div class="d-flex justify-content-between"><span>Paid from <t t-esc="contract.name"/></span><span t-esc="fmt(covered)"/></div>
+                        <div t-if="onCredit" class="d-flex justify-content-between text-warning"><span>Of which on credit</span><span t-esc="fmt(onCredit)"/></div>
+                        <div t-if="toPay" class="d-flex justify-content-between text-danger"><span>To pay with another method</span><span t-esc="fmt(toPay)"/></div>
+                    </div>
+                    <div t-if="contract and !products.length" class="text-danger mt-2">
+                        No product of this contract is available at this POS.
+                    </div>
+                </t>
+            </main>
+            <footer class="footer modal-footer justify-content-end">
+                <div class="button cancel btn btn-lg btn-secondary" t-on-click="cancel">
+                    <t t-esc="props.cancelText"/>
+                </div>
+                <div class="button confirm btn btn-lg btn-primary bn-oc-save" t-att-class="{'disabled': state.saving}" t-on-click="confirm">
+                    <t t-esc="props.confirmText"/>
+                </div>
+            </footer>
+        </div>
+    </t>
+
+</templates>

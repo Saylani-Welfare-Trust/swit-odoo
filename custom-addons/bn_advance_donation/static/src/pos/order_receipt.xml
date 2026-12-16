@@ -2,14 +2,18 @@
 <templates xml:space="preserve">
     <t t-name="bn_advance_donation.OrderReceipt" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
         <xpath expr="//div[@name='receipt-payment-method']" position="after">
-            <div name="receipt-open-contract" t-if="props.data.advance_donation_oc">
-                <strong>Open Contract:</strong>
-                <t t-esc="props.data.advance_donation_oc.name"/>
-                (<t t-esc="props.formatCurrency(props.data.advance_donation_oc.amount)"/>)
+            <t t-set="oc" t-value="props.data.advance_donation_oc"/>
+            <div name="receipt-open-contract" t-if="oc" class="mt-2">
+                <div><strong>Open Contract:</strong> <t t-esc="oc.name"/></div>
+                <div t-if="oc.register_name"><strong>Register Name:</strong> <t t-esc="oc.register_name"/></div>
+                <div>Used now: <t t-esc="props.formatCurrency(oc.amount)"/></div>
+                <div>Balance left: <t t-esc="props.formatCurrency(oc.balance_left)"/></div>
+                <div t-if="oc.credit_used">Credit used: <t t-esc="props.formatCurrency(oc.credit_used)"/></div>
             </div>
-            <div name="receipt-open-contract-deposit" t-if="props.data.advance_donation_oc_deposit">
-                <strong>Deposited to Open Contract:</strong>
-                <t t-esc="props.data.advance_donation_oc_deposit.name"/>
+            <t t-set="ocd" t-value="props.data.advance_donation_oc_deposit"/>
+            <div name="receipt-open-contract-deposit" t-if="ocd" class="mt-2">
+                <div><strong>Deposited to Open Contract:</strong> <t t-esc="ocd.name"/></div>
+                <div t-if="ocd.register_name"><strong>Register Name:</strong> <t t-esc="ocd.register_name"/></div>
             </div>
         </xpath>
     </t>
