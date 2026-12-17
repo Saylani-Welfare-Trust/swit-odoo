@@ -107,7 +107,7 @@
             </div>
 
             <!-- ===== Balance sheet sections ===== -->
-            <div class="row g-3" t-if="state.data and !state.loading">
+            <div class="row g-3" t-if="state.data and state.datas and state.datas.length and !state.loading">
 
                 <!-- ASSETS -->
                 <div class="col-lg-6">
