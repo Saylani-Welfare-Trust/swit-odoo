@@ -80,8 +80,6 @@ class APIDonationWizard(models.TransientModel):
 
         return True
 
-
-
     # =========================================================
     # ENTRY POINT (NOW PER PAGE HISTORY)
     # =========================================================
