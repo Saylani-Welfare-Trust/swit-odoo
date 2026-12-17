@@ -19,16 +19,32 @@
 
             <div t-else="" class="row g-3">
                 <t t-foreach="state.cards" t-as="card" t-key="card.key">
-                    <div class="col-xl-3 col-lg-4 col-md-6">
-                        <div t-attf-class="card h-100 shadow-sm border-0 o_mgmt_card text-center"
+                    <div t-att-class="card.lines ? 'col-xl-4 col-lg-6' : 'col-xl-3 col-lg-4 col-md-6'">
+                        <div class="card h-100 shadow-sm border-0 o_mgmt_card"
                              t-on-click="() => this.openDashboard(card)" role="button">
-                            <div class="card-body position-relative">
-                                <i class="fa fa-chevron-right position-absolute top-0 end-0 m-2 text-muted small"/>
-                                <div t-attf-class="o_mgmt_card_icon rounded-circle d-flex align-items-center justify-content-center mx-auto mb-2 bg-{{card.color}} bg-opacity-10 text-{{card.color}}">
-                                    <i t-attf-class="fa {{card.icon}} fa-lg"/>
+                            <div class="card-body">
+                                <div class="d-flex align-items-center mb-2">
+                                    <div t-attf-class="o_mgmt_card_icon rounded-circle d-flex align-items-center justify-content-center me-2 bg-{{card.color}} bg-opacity-10 text-{{card.color}}">
+                                        <i t-attf-class="fa {{card.icon}}"/>
+                                    </div>
+                                    <div class="fw-semibold" t-esc="card.title"/>
+                                    <i class="fa fa-chevron-right ms-auto text-muted small"/>
                                 </div>
-                                <div class="h3 mb-0" t-esc="card.value === null ? '—' : card.value"/>
-                                <div class="text-muted small text-uppercase" t-esc="card.title"/>
+
+                                <!-- Breakdown style: one row per sub-metric -->
+                                <table t-if="card.lines" class="table table-sm table-borderless mb-0 o_mgmt_lines">
+                                    <tr t-foreach="card.lines" t-as="line" t-key="line.label">
+                                        <td class="text-muted" t-esc="line.label"/>
+                                        <td class="text-end" t-esc="line.count"/>
+                                        <td class="text-end fw-semibold"
+                                            t-esc="line.amount.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})"/>
+                                    </tr>
+                                </table>
+
+                                <!-- Single-KPI style -->
+                                <div t-else="" class="text-center">
+                                    <div class="h3 mb-0" t-esc="card.value === null ? '—' : card.value"/>
+                                </div>
                             </div>
                         </div>
                     </div>
