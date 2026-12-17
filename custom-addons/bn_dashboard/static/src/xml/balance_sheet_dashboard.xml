@@ -107,7 +107,8 @@
             </div>
 
             <!-- ===== Balance sheet sections ===== -->
-            <div class="row g-3" t-if="state.data and state.datas and state.datas.length and !state.loading">
+            <div class="row g-3"
+                 t-if="state.data and state.datas and state.datas.length and !state.loading">
 
                 <!-- ASSETS -->
                 <div class="col-lg-6">
@@ -126,45 +127,57 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <t t-call="bn_dashboard.BSDashboardSection">
-                                        <t t-set="section" value="'asset_cash'"/>
-                                        <t t-set="label" value="'Bank &amp; Cash'"/>
-                                    </t>
-                                    <t t-call="bn_dashboard.BSDashboardSection">
-                                        <t t-set="section" value="'asset_receivable'"/>
-                                        <t t-set="label" value="'Receivables'"/>
-                                    </t>
-                                    <t t-call="bn_dashboard.BSDashboardSection">
-                                        <t t-set="section" value="'asset_current'"/>
-                                        <t t-set="label" value="'Current Assets'"/>
-                                    </t>
-                                    <t t-call="bn_dashboard.BSDashboardSection">
-                                        <t t-set="section" value="'asset_prepayments'"/>
-                                        <t t-set="label" value="'Prepayments'"/>
+                                    <!-- Asset sections before total -->
+                                    <t t-foreach="assetSections" t-as="sec" t-key="sec.key">
+                                        <tr class="fw-semibold">
+                                            <td t-esc="sec.label"/>
+                                            <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                <td class="text-end"
+                                                    t-esc="getSectionTotal(d, sec.key)"/>
+                                            </t>
+                                        </tr>
+                                        <t t-foreach="getAccounts(sec.key)" t-as="acc" t-key="acc_index">
+                                            <tr>
+                                                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                                                <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                    <td class="text-end small"
+                                                        t-esc="getAmount(d, sec.key, acc.name)"/>
+                                                </t>
+                                            </tr>
+                                        </t>
                                     </t>
 
                                     <tr class="table-light fw-bold">
                                         <td>Total Current Assets</td>
-                                        <t t-foreach="state.datas" t-as="d"
-                                           t-key="d_index">
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
                                             <td class="text-end"
                                                 t-esc="d.total_current_asset"/>
                                         </t>
                                     </tr>
 
-                                    <t t-call="bn_dashboard.BSDashboardSection">
-                                        <t t-set="section" value="'asset_fixed'"/>
-                                        <t t-set="label" value="'Fixed Assets'"/>
-                                    </t>
-                                    <t t-call="bn_dashboard.BSDashboardSection">
-                                        <t t-set="section" value="'asset_non_current'"/>
-                                        <t t-set="label" value="'Non-current Assets'"/>
+                                    <!-- Asset sections after total (Fixed / Non-current) -->
+                                    <t t-foreach="assetSectionsAfter" t-as="sec" t-key="sec.key">
+                                        <tr class="fw-semibold">
+                                            <td t-esc="sec.label"/>
+                                            <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                <td class="text-end"
+                                                    t-esc="getSectionTotal(d, sec.key)"/>
+                                            </t>
+                                        </tr>
+                                        <t t-foreach="getAccounts(sec.key)" t-as="acc" t-key="acc_index">
+                                            <tr>
+                                                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                                                <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                    <td class="text-end small"
+                                                        t-esc="getAmount(d, sec.key, acc.name)"/>
+                                                </t>
+                                            </tr>
+                                        </t>
                                     </t>
 
                                     <tr class="table-primary fw-bold">
                                         <td>TOTAL ASSETS</td>
-                                        <t t-foreach="state.datas" t-as="d"
-                                           t-key="d_index">
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
                                             <td class="text-end"
                                                 t-esc="d.total_assets"/>
                                         </t>
@@ -192,33 +205,55 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <t t-call="bn_dashboard.BSDashboardSection">
-                                        <t t-set="section" value="'liability_current'"/>
-                                        <t t-set="label" value="'Current Liabilities'"/>
-                                    </t>
-                                    <t t-call="bn_dashboard.BSDashboardSection">
-                                        <t t-set="section" value="'liability_payable'"/>
-                                        <t t-set="label" value="'Payables'"/>
+                                    <t t-foreach="liabilitySections" t-as="sec" t-key="sec.key">
+                                        <tr class="fw-semibold">
+                                            <td t-esc="sec.label"/>
+                                            <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                <td class="text-end"
+                                                    t-esc="getSectionTotal(d, sec.key)"/>
+                                            </t>
+                                        </tr>
+                                        <t t-foreach="getAccounts(sec.key)" t-as="acc" t-key="acc_index">
+                                            <tr>
+                                                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                                                <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                    <td class="text-end small"
+                                                        t-esc="getAmount(d, sec.key, acc.name)"/>
+                                                </t>
+                                            </tr>
+                                        </t>
                                     </t>
 
                                     <tr class="table-light fw-bold">
                                         <td>Total Current Liabilities</td>
-                                        <t t-foreach="state.datas" t-as="d"
-                                           t-key="d_index">
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
                                             <td class="text-end"
                                                 t-esc="d.total_current_liability"/>
                                         </t>
                                     </tr>
 
-                                    <t t-call="bn_dashboard.BSDashboardSection">
-                                        <t t-set="section" value="'liability_non_current'"/>
-                                        <t t-set="label" value="'Non-current Liabilities'"/>
+                                    <t t-foreach="liabilitySectionsAfter" t-as="sec" t-key="sec.key">
+                                        <tr class="fw-semibold">
+                                            <td t-esc="sec.label"/>
+                                            <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                <td class="text-end"
+                                                    t-esc="getSectionTotal(d, sec.key)"/>
+                                            </t>
+                                        </tr>
+                                        <t t-foreach="getAccounts(sec.key)" t-as="acc" t-key="acc_index">
+                                            <tr>
+                                                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                                                <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                    <td class="text-end small"
+                                                        t-esc="getAmount(d, sec.key, acc.name)"/>
+                                                </t>
+                                            </tr>
+                                        </t>
                                     </t>
 
                                     <tr class="table-danger fw-bold">
                                         <td>TOTAL LIABILITIES</td>
-                                        <t t-foreach="state.datas" t-as="d"
-                                           t-key="d_index">
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
                                             <td class="text-end"
                                                 t-esc="d.total_liability"/>
                                         </t>
@@ -245,43 +280,68 @@
                                 <tbody>
                                     <tr>
                                         <td>Current Earnings</td>
-                                        <t t-foreach="state.datas" t-as="d"
-                                           t-key="d_index">
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
                                             <td class="text-end"
                                                 t-esc="d.total_earnings"/>
                                         </t>
                                     </tr>
-                                    <t t-call="bn_dashboard.BSDashboardSection">
-                                        <t t-set="section" value="'equity_unaffected'"/>
-                                        <t t-set="label" value="'Unallocated Earnings'"/>
+
+                                    <t t-foreach="equitySectionsBefore" t-as="sec" t-key="sec.key">
+                                        <tr class="fw-semibold">
+                                            <td t-esc="sec.label"/>
+                                            <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                <td class="text-end"
+                                                    t-esc="getSectionTotal(d, sec.key)"/>
+                                            </t>
+                                        </tr>
+                                        <t t-foreach="getAccounts(sec.key)" t-as="acc" t-key="acc_index">
+                                            <tr>
+                                                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                                                <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                    <td class="text-end small"
+                                                        t-esc="getAmount(d, sec.key, acc.name)"/>
+                                                </t>
+                                            </tr>
+                                        </t>
                                     </t>
 
                                     <tr class="table-light fw-bold">
                                         <td>Total Unallocated Earnings</td>
-                                        <t t-foreach="state.datas" t-as="d"
-                                           t-key="d_index">
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
                                             <td class="text-end"
                                                 t-esc="d.total_unallocated_earning"/>
                                         </t>
                                     </tr>
 
-                                    <t t-call="bn_dashboard.BSDashboardSection">
-                                        <t t-set="section" value="'equity'"/>
-                                        <t t-set="label" value="'Retained Earnings'"/>
+                                    <t t-foreach="equitySectionsAfter" t-as="sec" t-key="sec.key">
+                                        <tr class="fw-semibold">
+                                            <td t-esc="sec.label"/>
+                                            <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                <td class="text-end"
+                                                    t-esc="getSectionTotal(d, sec.key)"/>
+                                            </t>
+                                        </tr>
+                                        <t t-foreach="getAccounts(sec.key)" t-as="acc" t-key="acc_index">
+                                            <tr>
+                                                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                                                <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                    <td class="text-end small"
+                                                        t-esc="getAmount(d, sec.key, acc.name)"/>
+                                                </t>
+                                            </tr>
+                                        </t>
                                     </t>
 
                                     <tr class="table-success fw-bold">
                                         <td>TOTAL EQUITY</td>
-                                        <t t-foreach="state.datas" t-as="d"
-                                           t-key="d_index">
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
                                             <td class="text-end"
                                                 t-esc="d.total_equity"/>
                                         </t>
                                     </tr>
                                     <tr class="table-dark text-white fw-bold">
                                         <td>LIABILITIES + EQUITY</td>
-                                        <t t-foreach="state.datas" t-as="d"
-                                           t-key="d_index">
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
                                             <td class="text-end"
                                                 t-esc="d.total_balance"/>
                                         </t>
@@ -293,25 +353,6 @@
                 </div>
             </div>
         </div>
-    </t>
-
-    <!-- Reusable section row renderer -->
-    <t t-name="bn_dashboard.BSDashboardSection">
-        <tr class="fw-semibold">
-            <td t-esc="label"/>
-            <t t-foreach="state.datas" t-as="d" t-key="d_index">
-                <td class="text-end" t-esc="getSectionTotal(d, section)"/>
-            </t>
-        </tr>
-        <t t-foreach="getAccounts(section)" t-as="acc" t-key="acc_index">
-            <tr>
-                <td class="ps-4 small text-muted" t-esc="acc.name"/>
-                <t t-foreach="state.datas" t-as="d" t-key="d_index">
-                    <td class="text-end small"
-                        t-esc="getAmount(d, section, acc.name)"/>
-                </t>
-            </tr>
-        </t>
     </t>
 
 </templates>

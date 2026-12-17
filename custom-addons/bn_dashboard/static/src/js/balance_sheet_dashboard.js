@@ -26,6 +26,31 @@ class BalanceSheetDashboard extends Component {
             date_to: null,
         });
 
+        // Section definitions used by the template (avoids t-call scope issues)
+        this.assetSections = [
+            { key: "asset_cash", label: "Bank and Cash Accounts" },
+            { key: "asset_receivable", label: "Receivables" },
+            { key: "asset_current", label: "Current Assets" },
+            { key: "asset_prepayments", label: "Prepayments" },
+        ];
+        this.assetSectionsAfter = [
+            { key: "asset_fixed", label: "Fixed Assets" },
+            { key: "asset_non_current", label: "Non-current Assets" },
+        ];
+        this.liabilitySections = [
+            { key: "liability_current", label: "Current Liabilities" },
+            { key: "liability_payable", label: "Payables" },
+        ];
+        this.liabilitySectionsAfter = [
+            { key: "liability_non_current", label: "Non-current Liabilities" },
+        ];
+        this.equitySectionsBefore = [
+            { key: "equity_unaffected", label: "Current Allocated Earnings" },
+        ];
+        this.equitySectionsAfter = [
+            { key: "equity", label: "Retained Earnings" },
+        ];
+
         onWillStart(async () => {
             await this.initialize();
         });
@@ -161,7 +186,17 @@ class BalanceSheetDashboard extends Component {
         this.load_data();
     }
 
-    /** Return the list of accounts for a section (from the first period). */
+    // ---- template helpers -------------------------------------------------
+
+    /** Numeric value of an amount string like "1,234.56" or "-0.00". */
+    _num(val) {
+        if (!val) {
+            return 0;
+        }
+        return parseFloat(String(val).replace(/,/g, "")) || 0;
+    }
+
+    /** Return accounts for a section that are non-zero in at least one period. */
     getAccounts(section) {
         if (!this.state.datas || !this.state.datas.length) {
             return [];
@@ -170,7 +205,12 @@ class BalanceSheetDashboard extends Component {
         if (!first || !first[section] || !Array.isArray(first[section])) {
             return [];
         }
-        return first[section][0] || [];
+        const list = first[section][0] || [];
+        return list.filter((acc) =>
+            this.state.datas.some(
+                (d) => this._num(this.getAmount(d, section, acc.name)) !== 0
+            )
+        );
     }
 
     /** Return the amount string for an account name in a given period. */
