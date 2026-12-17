@@ -370,7 +370,7 @@ class MedicalPrescriptionLine(models.Model):
     sequence = fields.Integer(default=10)
     product_id = fields.Many2one(
         'product.product', 'Product', required=True,
-        domain="[('sale_ok', '=', True), ('available_in_pos', '=', True), ('pos_categ_ids.mh_prescription_scope', '=', True)]",
+        domain="[('sale_ok', '=', True), ('available_in_pos', '=', True), ('pos_categ_ids.mh_prescription', '=', True)]",
         help="Products of the categories with Prescription switched on in Medical & Health > Configuration > Categories.")
     qty = fields.Float('Quantity', required=True, default=1.0, digits='Product Unit of Measure')
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
@@ -458,7 +458,7 @@ class MedicalPrescriptionLine(models.Model):
         for line in self.sudo():
             product = line.product_id
             if not (product.sale_ok and product.available_in_pos
-                    and any(product.pos_categ_ids.mapped('mh_prescription_scope'))):
+                    and any(product.pos_categ_ids.mapped('mh_prescription'))):
                 raise ValidationError(_(
                     "%s can't be prescribed: Prescription isn't switched on for its category in "
                     "Medical & Health > Configuration > Categories.", product.display_name))

@@ -22,7 +22,8 @@ class MedicalCase(TransactionCase):
         pos_medical = env['pos.category'].create({'name': 'MH POS', 'mh_medical': True, 'mh_prescription': True})
         # sold at the counter, but not offered in the prescription lines
         pos_counter_only = env['pos.category'].create({'name': 'MH Counter Only', 'mh_medical': True})
-        pos_medicines = env['pos.category'].create({'name': 'MH POS Medicines', 'parent_id': pos_medical.id})
+        pos_medicines = env['pos.category'].create({
+            'name': 'MH POS Medicines', 'parent_id': pos_medical.id, 'mh_medical': True, 'mh_prescription': True})
         cls.consultation = Product.create({
             'name': 'OPD Consultation', 'detailed_type': 'service', 'available_in_pos': True, 'lst_price': 200,
             'categ_id': services.id})

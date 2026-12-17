@@ -12,10 +12,8 @@ class PosConfig(models.Model):
     )
 
     def _mh_pos_categories(self):
-        """POS categories of the Medical & Health counters: those ticked Medical & Health, with their sub-categories"""
-        Category = self.env['pos.category'].sudo()
-        medical = Category.search([('mh_medical', '=', True)])
-        return Category.search([('id', 'child_of', medical.ids)]) if medical else medical
+        """POS categories of the Medical & Health counters: those switched on for POS"""
+        return self.env['pos.category'].sudo().search([('mh_medical', '=', True)])
 
     def _get_available_product_domain(self):
         domain = super()._get_available_product_domain()
@@ -23,7 +21,7 @@ class PosConfig(models.Model):
             return domain
         categories = self._mh_pos_categories()
         if not categories:
-            # no category ticked Medical & Health yet: the counter's own category setting applies
+            # no category switched on for POS yet: the counter's own category setting applies
             return domain
         return expression.AND([
             [

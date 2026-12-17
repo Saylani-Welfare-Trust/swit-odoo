@@ -22,8 +22,8 @@
         <field name="arch" type="xml">
             <search string="Categories">
                 <field name="name"/>
-                <filter name="filter_medical" string="Medical &amp; Health" domain="[('mh_medical', '=', True)]"/>
-                <filter name="filter_not_medical" string="Other" domain="[('mh_medical', '=', False)]"/>
+                <filter name="filter_medical" string="POS" domain="[('mh_medical', '=', True)]"/>
+                <filter name="filter_not_medical" string="Not on POS" domain="[('mh_medical', '=', False)]"/>
                 <group expand="0" string="Group By">
                     <filter name="group_parent" string="Parent Category" context="{'group_by': 'parent_id'}"/>
                 </group>
@@ -40,8 +40,9 @@
         <field name="context">{'default_mh_medical': True}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Create a product category</p>
-            <p>Switch on "Medical &amp; Health" for the categories to show at the Medical &amp; Health counters.
-               The open counters update automatically.</p>
+            <p>Every POS category is listed here. Switch on "POS" for the categories shown, with their products,
+               at the Medical &amp; Health counters: each category on its own, a sub-category isn't included
+               through its parent. The open counters update automatically.</p>
         </field>
     </record>
 
