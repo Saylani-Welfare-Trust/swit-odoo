@@ -13,7 +13,7 @@
                         <field name="is_medical_pos" readonly="has_active_session"/>
                     </setting>
                     <setting id="medical_pos_categories" string="Product Categories" invisible="not is_medical_pos"
-                             help="The Medical &amp; Health counters show the products of the categories switched on in Medical &amp; Health &gt; Configuration &gt; Categories. Open counters update automatically.">
+                             help="The Medical &amp; Health counters show the categories switched on for POS in Medical &amp; Health &gt; Configuration &gt; Categories, with their products. Open counters update automatically.">
                         <button name="%(bn_medical_pos.action_mh_categories)d" type="action" string="Categories"
                                 icon="oi-arrow-right" class="btn-link"/>
                     </setting>

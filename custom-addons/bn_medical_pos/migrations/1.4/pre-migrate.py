@@ -1,0 +1,23 @@
+import logging
+
+from odoo.tools.sql import column_exists
+
+_logger = logging.getLogger(__name__)
+
+
+def migrate(cr, version):
+    """POS is switched on category by category in Medical & Health > Configuration > Categories:
+    a sub-category isn't included through its parent anymore. The sub-categories the counters
+    showed through a parent are switched on, so that the counters keep showing them."""
+    if not version or not column_exists(cr, 'pos_category', 'mh_medical'):
+        return
+    cr.execute("""
+        WITH RECURSIVE tree AS (
+            SELECT id FROM pos_category WHERE mh_medical
+             UNION
+            SELECT child.id FROM pos_category child JOIN tree ON child.parent_id = tree.id
+        )
+        UPDATE pos_category SET mh_medical = TRUE
+         WHERE id IN (SELECT id FROM tree) AND mh_medical IS NOT TRUE
+    """)
+    _logger.info("Medical & Health: POS switched on for %s sub-categories", cr.rowcount)
