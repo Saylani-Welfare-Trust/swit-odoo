@@ -300,7 +300,7 @@
         <tr class="fw-semibold">
             <td t-esc="label"/>
             <t t-foreach="state.datas" t-as="d" t-key="d_index">
-                <td class="text-end" t-esc="d[section][1]"/>
+                <td class="text-end" t-esc="getSectionTotal(d, section)"/>
             </t>
         </tr>
         <t t-foreach="getAccounts(section)" t-as="acc" t-key="acc_index">
