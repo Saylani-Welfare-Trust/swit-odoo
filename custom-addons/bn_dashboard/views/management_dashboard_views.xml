@@ -6,12 +6,13 @@
         <field name="tag">management_dashboard</field>
     </record>
 
-    <!-- First entry under the Dashboard root; no group restriction so every
-         internal user lands here and sees only the cards their own groups
-         already grant them on the individual dashboards. -->
+    <!-- First entry under the Dashboard root, gated by its own group like
+         every other dashboard. Individual cards are additionally filtered
+         server-side (get_cards) by each dashboard's own group. -->
     <menuitem id="menu_management_dashboard"
               name="Management Dashboard"
               parent="menu_dashboard_root"
               action="action_management_dashboard"
+              groups="bn_dashboard.group_management_dashboard_user"
               sequence="0"/>
 </odoo>
