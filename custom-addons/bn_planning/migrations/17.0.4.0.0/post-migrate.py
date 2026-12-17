@@ -1,11 +1,12 @@
 """Planning 4.0, after the update.
 
 - The Central Store of the Settings: the source of the latest consolidated plan.
-- One consolidated plan per period and start date: those still before the HOD
-  are merged; when one is already approved by the HOD, the others are kept as
-  old plans (finished as before).
-- One plan per location for any day: overlapping Draft location plans (one per
-  program before) are merged into the first, the quantities typed added up.
+- One consolidated plan per program, period and start date: those still
+  before the HOD are merged; when one is already approved by the HOD, the
+  others are kept as old plans (finished as before).
+- One plan per location and program for any day: overlapping Draft location
+  plans are merged into the first, the quantities typed added up.
+- A schedule without programs (it meant every program) gets them all.
 - Draft location plans are filled again from what their location used (the
   quantities typed are kept).
 - Followers, messages and activities of the removed models go."""
@@ -17,7 +18,7 @@ from odoo import SUPERUSER_ID, api
 _logger = logging.getLogger(__name__)
 
 OPEN_STEPS = ('submitted', 'manager')
-GONE = ('planning.program', 'planning.type', 'planning.line')
+GONE = ('planning.type', 'planning.line')
 
 
 def _central_store(env):
@@ -32,7 +33,7 @@ def _consolidated(env):
     Plan = env['monthly.planning']
     groups = defaultdict(lambda: Plan)
     for plan in Plan.search([('plan_kind', '=', 'consolidated'), ('legacy', '=', False)], order='id'):
-        groups[(plan.period, plan.from_date)] |= plan
+        groups[(plan.period, plan.from_date, plan.program_id.id)] |= plan
     merged = kept_old = 0
     for plans in groups.values():
         if len(plans) < 2:
@@ -43,7 +44,7 @@ def _consolidated(env):
             old = plans - keep
             old.write({'legacy': True})
             for plan in old:
-                plan.message_post(body='Planning 4.0: one consolidated plan per period and start date is kept '
+                plan.message_post(body='Planning 4.0: one consolidated plan per program, period and start date is kept '
                                        '(%s); this one is kept as an old plan, to finish as before.' % keep.display_name)
             kept_old += len(old)
             continue
@@ -53,7 +54,7 @@ def _consolidated(env):
         others.unlink()
         keep.write({'state': 'submitted', 'first_approved_by_id': False, 'first_approved_on': False})
         keep._rebuild_lines()
-        keep.message_post(body='Planning 4.0: the consolidated plans of the same period and start date are merged '
+        keep.message_post(body='Planning 4.0: the consolidated plans of the same program, period and start date are merged '
                                'here (%s). Waiting for the Manager.' % names)
         merged += len(others)
     _logger.info('Planning 4.0: %s consolidated plan(s) merged, %s kept as old plans.', merged, kept_old)
@@ -68,7 +69,7 @@ def _drafts(env):
         if plan in gone:
             continue
         others = (drafts - gone - plan).filtered(
-            lambda o: o.location_dest_id == plan.location_dest_id
+            lambda o: o.location_dest_id == plan.location_dest_id and o.program_id == plan.program_id
             and o.from_date <= plan.to_date and o.to_date >= plan.from_date)
         if not others:
             continue
@@ -82,7 +83,7 @@ def _drafts(env):
                 mine[line.product_id] = line.create({
                     'plan_id': plan.id, 'product_id': line.product_id.id, 'requested_qty': line.requested_qty,
                     'requested_edited': True})
-        plan.message_post(body='Planning 4.0: one plan per location: %s merged here.'
+        plan.message_post(body='Planning 4.0: one plan per location and program: %s merged here.'
                                % ', '.join(others.mapped('display_name')))
         gone |= others
     gone.unlink()
@@ -91,21 +92,18 @@ def _drafts(env):
                  len(gone), len(drafts - gone))
 
 
-def _schedule_names(env):
-    """Schedule names were built from their programs ("Weekly plan: Welfare"). Rebuild the
-    names still in that automatic form from their locations; names typed by hand are kept."""
+def _schedules(env):
+    """A schedule without programs meant every program: it gets them all. Names in the
+    automatic form ("Weekly plan: Welfare") are rebuilt (programs and locations); names
+    typed by hand are kept."""
     schedules = env['planning.schedule'].with_context(active_test=False).search([])
+    programs = env['planning.program'].search([])
+    empty = schedules.filtered(lambda s: not s.program_ids)
+    if programs:
+        empty.write({'program_ids': [(6, 0, programs.ids)]})
     auto = schedules.filtered(lambda s: ' plan: ' in (s.name or ''))
     auto._compute_name()
-    _logger.info('Planning 4.0: %s schedule name(s) rebuilt from their locations.', len(auto))
-    # consolidated plans were one per program: "Consolidated weekly plan 14 Dec 2026 · Welfare"
-    renamed = 0
-    for plan in env['monthly.planning'].search([('plan_kind', '=', 'consolidated'), ('legacy', '=', False)]):
-        default = plan._default_name()
-        if plan.name and plan.name != default and plan.name.startswith(default + ' · '):
-            plan.name = default
-            renamed += 1
-    _logger.info('Planning 4.0: %s consolidated plan name(s) without their program.', renamed)
+    _logger.info('Planning 4.0: %s schedule(s) given every program, %s name(s) rebuilt.', len(empty), len(auto))
 
 
 def migrate(cr, version):
@@ -115,7 +113,7 @@ def migrate(cr, version):
     _central_store(env)
     _consolidated(env)
     _drafts(env)
-    _schedule_names(env)
+    _schedules(env)
     cr.execute('DELETE FROM mail_followers WHERE res_model IN %s', (GONE,))
     cr.execute('DELETE FROM mail_activity WHERE res_model IN %s', (GONE,))
     cr.execute('DELETE FROM mail_message WHERE model IN %s', (GONE,))

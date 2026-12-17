@@ -8,9 +8,11 @@
         <field name="arch" type="xml">
             <form string="Planning Settings">
                 <div class="alert alert-info" role="status">
-                    A new plan fills its products by itself from what its location <b>used</b> before:
-                    goods given out or consumed there (customers, beneficiaries, kitchen, production), less
-                    returns. Transfers to other locations, stock counts and scrap are not use.
+                    A new plan fills its products by itself from what its <b>program used</b> at its location
+                    before: the goods that left the location through the program's operation types (Welfare
+                    Delivery, Medical Equipment, Kitchen...), wherever they went, less returns. A program without
+                    operation types counts what the location gave to customers or production. Stock counts and
+                    scrap are never use. Draft plans read it again every night and when they are confirmed.
                     <br/><b>Requested Qty</b> = Avg. Used × (1 + Adjustment %) − On Hand, never below 0,
                     rounded up. The location can change it before confirming.
                 </div>
@@ -48,6 +50,7 @@
                 <field name="sequence" widget="handle"/>
                 <field name="name"/>
                 <field name="period"/>
+                <field name="program_ids" widget="many2many_tags"/>
                 <field name="location_ids" widget="many2many_tags"/>
                 <field name="periods_ahead"/>
                 <field name="plan_count" string="Plans"/>
@@ -75,9 +78,9 @@
                     </div>
                     <widget name="web_ribbon" title="Paused" bg_color="text-bg-warning" invisible="active"/>
                     <div class="alert alert-info" role="status">
-                        A schedule creates the plan of each location below for every day, week or month, with
-                        its products and quantities already filled. A location that already has a plan on those
-                        days is skipped. New plans are Draft: the location checks the quantities and confirms.
+                        A schedule creates the plan of each location and program below for every day, week or
+                        month, with its products and quantities already filled. A location that already has a plan
+                        of the program on those days is skipped. New plans are Draft: the location checks the quantities and confirms.
                     </div>
                     <div class="oe_title">
                         <label for="name"/>
@@ -90,7 +93,8 @@
                             <field name="month_day" invisible="period != 'monthly'"/>
                             <field name="periods_ahead"/>
                         </group>
-                        <group string="2. Which locations">
+                        <group string="2. Which programs and locations">
+                            <field name="program_ids" widget="many2many_tags" options="{'no_create': True}"/>
                             <field name="location_ids" widget="many2many_tags" options="{'no_create': True}"/>
                             <field name="active" widget="boolean_toggle" string="Running"/>
                         </group>
@@ -119,6 +123,7 @@
         <field name="arch" type="xml">
             <search>
                 <field name="name"/>
+                <field name="program_ids"/>
                 <field name="location_ids"/>
                 <filter name="filter_daily" string="Daily" domain="[('period', '=', 'daily')]"/>
                 <filter name="filter_weekly" string="Weekly" domain="[('period', '=', 'weekly')]"/>
@@ -138,8 +143,81 @@
         <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Create your first Plan Schedule</p>
-            <p>Choose <b>how often</b> (daily, weekly or monthly) and the <b>locations</b>. Their plans are then
-                created for you, filled from what each location used before.</p>
+            <p>Choose <b>how often</b> (daily, weekly or monthly), the <b>programs</b> and the <b>locations</b>.
+                Their plans are then created for you, filled from what each program used there before.</p>
+        </field>
+    </record>
+
+    <!-- ═══════ Programs ═══════ -->
+    <record id="view_planning_program_tree" model="ir.ui.view">
+        <field name="name">planning.program.tree</field>
+        <field name="model">planning.program</field>
+        <field name="arch" type="xml">
+            <tree decoration-muted="not active">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="operation_type_ids" widget="many2many_tags"/>
+                <field name="category_ids" widget="many2many_tags" optional="show"/>
+                <field name="plan_count"/>
+                <field name="active" column_invisible="1"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_planning_program_form" model="ir.ui.view">
+        <field name="name">planning.program.form</field>
+        <field name="model">planning.program</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_plans" type="object" class="oe_stat_button" icon="fa-calendar">
+                            <field name="plan_count" widget="statinfo" string="Plans"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="e.g. Welfare"/></h1>
+                    </div>
+                    <group>
+                        <group string="What counts as used">
+                            <field name="operation_type_ids" widget="many2many_tags"
+                                   options="{'no_create': True}"/>
+                            <field name="category_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                        </group>
+                        <group>
+                            <field name="active" invisible="1"/>
+                            <field name="code" readonly="1" invisible="not code" groups="base.group_no_one"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-info" role="status">
+                        <field name="how_it_works" readonly="1" nolabel="1"/>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_planning_program_search" model="ir.ui.view">
+        <field name="name">planning.program.search</field>
+        <field name="model">planning.program</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <filter name="filter_archived" string="Archived" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_planning_program" model="ir.actions.act_window">
+        <field name="name">Programs</field>
+        <field name="res_model">planning.program</field>
+        <field name="view_mode">tree,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Create a Program</p>
+            <p>A plan is made for one program. Its <b>Operation Types</b> say which stock moves are its use
+                (e.g. Welfare Delivery); <b>Product Categories</b> limit the products.</p>
         </field>
     </record>
 
@@ -149,5 +227,7 @@
               parent="planning_config_menu" sequence="0" groups="bn_planning.group_planning_manager"/>
     <menuitem id="planning_schedule_menu" name="Plan Schedules" action="action_planning_schedule"
               parent="planning_config_menu" sequence="1" groups="bn_planning.group_planning_manager"/>
+    <menuitem id="planning_program_menu" name="Programs" action="action_planning_program"
+              parent="planning_config_menu" sequence="2" groups="bn_planning.group_planning_manager"/>
 
 </odoo>

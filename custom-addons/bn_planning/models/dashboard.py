@@ -52,7 +52,9 @@ class PlanningDashboard(models.AbstractModel):
                 continue
             city = next((x for x in path if x in city_ids), False)
             branches.append({'id': node.id, 'name': node.name, 'city_id': city})
+        programs = self.env['planning.program'].search([])
         return {
+            'programs': [{'id': p.id, 'name': p.name} for p in programs],
             'provinces': [{'id': p.id, 'name': p.name} for p in provinces.sorted('name')],
             'cities': [{'id': c.id, 'name': c.name, 'province_id': c.parent_id.id} for c in cities.sorted('name')],
             'branches': sorted(branches, key=lambda b: b['name'] or ''),
@@ -71,6 +73,7 @@ class PlanningDashboard(models.AbstractModel):
             'date_to': date_to,
             'location_id': int(location) if location else False,
             'plan_kind': filters.get('plan_kind') or False,
+            'program_id': int(filters['program_id']) if filters.get('program_id') else False,
         }
 
     @api.model
@@ -84,6 +87,8 @@ class PlanningDashboard(models.AbstractModel):
             # a consolidated plan has no Branch / Site: it follows its location plans
             domain += ['|', ('node_id', 'child_of', f['location_id']),
                        ('location_plan_ids.node_id', 'child_of', f['location_id'])]
+        if f.get('program_id'):
+            domain.append(('program_id', '=', f['program_id']))
         if f['date_from']:
             domain.append(('to_date', '>=', f['date_from']))
         if f['date_to']:
@@ -246,6 +251,7 @@ class PlanningDashboard(models.AbstractModel):
                 'kind': kinds.get(plan.plan_kind, ''),
                 'node': plan.node_id.name or '',
                 'location': plan.location_dest_id.display_name if plan.plan_kind == 'location' else '',
+                'program': plan.program_id.name or '',
                 'from_date': fields.Date.to_string(plan.from_date) if plan.from_date else '',
                 'state': plan.state,
                 'state_label': names.get(plan.state, plan.state),

@@ -48,6 +48,14 @@
                             <option value="location">Location Plans</option>
                             <option value="consolidated">Consolidated Plans</option>
                         </select>
+                        <label class="fw-bold m-0 small ms-2">Program:</label>
+                        <select class="form-select form-select-sm" name="program_id"
+                                t-model="state.program_id" t-on-change="loadData">
+                            <option value="">All</option>
+                            <t t-foreach="state.options.programs or []" t-as="p" t-key="p.id">
+                                <option t-att-value="p.id" t-esc="p.name"/>
+                            </t>
+                        </select>
                         <label class="fw-bold m-0 small ms-2">Province:</label>
                         <select class="form-select form-select-sm" name="province_id"
                                 t-model="state.province_id" t-on-change="onProvinceChange">

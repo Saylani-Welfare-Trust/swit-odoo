@@ -6,7 +6,8 @@ import { loadBundle, loadJS } from "@web/core/assets";
 import { Component, onWillStart, useEffect, useRef, useState } from "@odoo/owl";
 
 const STORAGE_KEY = "bn_planning_dashboard_filters";
-const FILTER_KEYS = ["date_from", "date_to", "active_preset", "province_id", "city_id", "branch_id", "plan_kind"];
+const FILTER_KEYS = ["date_from", "date_to", "active_preset", "province_id", "city_id", "branch_id", "plan_kind",
+    "program_id"];
 
 function iso(d) {
     const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -38,7 +39,7 @@ export class PlanningDashboard extends Component {
         this.state = useState({
             loading: true,
             data: null,
-            options: { provinces: [], cities: [], branches: [] },
+            options: { provinces: [], cities: [], branches: [], programs: [] },
             date_from: iso(new Date(today.getFullYear(), today.getMonth(), 1)),
             date_to: iso(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
             active_preset: "this_month",
@@ -46,6 +47,7 @@ export class PlanningDashboard extends Component {
             city_id: "",
             branch_id: "",
             plan_kind: "",
+            program_id: "",
             ...saved,
         });
 
@@ -165,7 +167,7 @@ export class PlanningDashboard extends Component {
             date_from: iso(new Date(today.getFullYear(), today.getMonth(), 1)),
             date_to: iso(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
             active_preset: "this_month", province_id: "", city_id: "", branch_id: "",
-            plan_kind: "",
+            plan_kind: "", program_id: "",
         });
         this.loadData();
     }

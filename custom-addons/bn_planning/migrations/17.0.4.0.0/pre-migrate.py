@@ -1,11 +1,12 @@
-"""Planning 4.0: no more programs, program lines, planning types or cash
-forecast. Their records go with their models when Odoo removes them; what Odoo
-keeps (data loaded once: the program list, the program-line job) goes here."""
+"""Planning 4.0: no more program lines or planning types (the programs stay:
+each plan is for one program). Their records go with their models when Odoo
+removes them; what Odoo keeps (data loaded once: the program-line job) goes
+here."""
 import logging
 
 _logger = logging.getLogger(__name__)
 
-GONE = ('planning.program', 'planning.type', 'planning.line')
+GONE = ('planning.type', 'planning.line')
 
 
 def migrate(cr, version):
@@ -24,6 +25,6 @@ def migrate(cr, version):
         DELETE FROM ir_model_data WHERE module = 'bn_planning'
            AND name IN ('ir_cron_planning_resync', 'ir_cron_planning_resync_ir_actions_server')
     """)
-    # the programs loaded once (noupdate): Odoo would keep their references
+    # the planning types loaded once (noupdate): Odoo would keep their references
     cr.execute("DELETE FROM ir_model_data WHERE module = 'bn_planning' AND model IN %s", (GONE,))
-    _logger.info('Planning 4.0: program data removed.')
+    _logger.info('Planning 4.0: program line and planning type data removed.')

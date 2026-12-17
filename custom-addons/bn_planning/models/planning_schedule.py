@@ -20,8 +20,9 @@ MAX_AHEAD = {'daily': 31, 'weekly': 8, 'monthly': 3}
 class PlanningSchedule(models.Model):
     """A standing order for plans: "a weekly plan for these locations,
     starting on Mondays". Each day it creates the location plans of the coming
-    periods that do not exist yet (one per location), their lines filled from
-    what each location used, ready for the locations to confirm."""
+    periods that do not exist yet (one per location and program), their lines
+    filled from what each program used there, ready for the locations to
+    confirm."""
     _name = 'planning.schedule'
     _inherit = ['mail.thread']
     _description = 'Plan Schedule'
@@ -29,7 +30,7 @@ class PlanningSchedule(models.Model):
 
     name = fields.Char(compute='_compute_name', store=True, readonly=False, precompute=True, required=True,
                        tracking=True,
-                       help='Proposed from the period and locations; you may change it.')
+                       help='Proposed from the period, programs and locations; you may change it.')
     sequence = fields.Integer(default=10)
     active = fields.Boolean(default=True, tracking=True)
     period = fields.Selection(PERIODS, string='Plan Every', required=True, default='monthly', tracking=True,
@@ -40,6 +41,9 @@ class PlanningSchedule(models.Model):
                                     domain="[('usage', '=', 'internal')]",
                                     help='One plan is created for each location; its Branch / Site and '
                                          "warehouse are the location's.")
+    program_ids = fields.Many2many('planning.program', 'planning_schedule_program_rel', 'schedule_id',
+                                   'program_id', string='Programs', required=True, tracking=True,
+                                   help='One plan is created for each location and program.')
     weekday = fields.Selection(WEEKDAYS, string='Week Starts On', default='0', tracking=True,
                                help='The first day of each weekly plan.')
     month_day = fields.Integer(string='Month Starts On Day', default=1, tracking=True,
@@ -60,13 +64,18 @@ class PlanningSchedule(models.Model):
     ]
 
     # ── computes / onchanges ───────────────────────────────────────────────
-    @api.depends('period', 'location_ids')
+    @api.depends('period', 'location_ids', 'program_ids')
     def _compute_name(self):
         labels = dict(PERIODS)
+
+        def short(names):
+            return ', '.join(names[:3]) + (_(' and %s more', len(names) - 3) if len(names) > 3 else '')
         for schedule in self:
-            names = schedule.location_ids.mapped('display_name')
-            what = ', '.join(names[:3]) + (_(' and %s more', len(names) - 3) if len(names) > 3 else '')
-            schedule.name = _('%(period)s plan: %(what)s', period=labels.get(schedule.period, ''), what=what)
+            what = short(schedule.location_ids.mapped('display_name'))
+            programs = short(schedule.program_ids.mapped('name'))
+            schedule.name = _('%(period)s plan: %(programs)s · %(what)s', period=labels.get(schedule.period, ''),
+                              programs=programs, what=what) if programs else \
+                _('%(period)s plan: %(what)s', period=labels.get(schedule.period, ''), what=what)
 
     def _compute_plan_count(self):
         data = self.env['monthly.planning']._read_group(
@@ -137,13 +146,14 @@ class PlanningSchedule(models.Model):
         return starts
 
     # ── plan creation ──────────────────────────────────────────────────────
-    def _clashing_plan(self, location, start):
-        """A plan of ``location`` on these days (a location has one plan for
-        any day), or False."""
+    def _clashing_plan(self, location, program, start):
+        """A plan of ``location`` and ``program`` on these days (a location has
+        one plan per program for any day), or False."""
         self.ensure_one()
         end = period_end(self.period, start)
         return self.env['monthly.planning'].sudo().search([
-            ('location_dest_id', '=', location.id), ('plan_kind', '=', 'location'), ('legacy', '=', False),
+            ('location_dest_id', '=', location.id), ('program_id', '=', program.id),
+            ('plan_kind', '=', 'location'), ('legacy', '=', False),
             ('from_date', '<=', end), ('to_date', '>=', start)], limit=1)
 
     def _create_plans(self, today=None):
@@ -156,22 +166,25 @@ class PlanningSchedule(models.Model):
             if not schedule.active:
                 continue
             new, notes = Plan, []
+            if not schedule.program_ids:
+                notes.append(_('Choose the programs of the schedule.'))
             for location in schedule.location_ids:
                 node = Plan._node_of(location)
                 if not node:
                     notes.append(_('%s has no Branch / Site: skipped.', location.display_name))
                     continue
-                for start in schedule._starts(today):
-                    clash = schedule._clashing_plan(location, start)
-                    if clash:
-                        if clash.schedule_id != schedule:
-                            notes.append(_('%(loc)s %(date)s: %(plan)s already plans these days.',
-                                           loc=location.display_name, date=start, plan=clash.display_name))
-                        continue
-                    new |= Plan.create({
-                        'period': schedule.period, 'from_date': start, 'location_dest_id': location.id,
-                        'schedule_id': schedule.id,
-                    })
+                for program in schedule.program_ids:
+                    for start in schedule._starts(today):
+                        clash = schedule._clashing_plan(location, program, start)
+                        if clash:
+                            if clash.schedule_id != schedule:
+                                notes.append(_('%(loc)s %(date)s: %(plan)s already plans these days.',
+                                               loc=location.display_name, date=start, plan=clash.display_name))
+                            continue
+                        new |= Plan.create({
+                            'period': schedule.period, 'from_date': start, 'location_dest_id': location.id,
+                            'program_id': program.id, 'schedule_id': schedule.id,
+                        })
             for plan in new:
                 plan.message_post(body=_('Created by the schedule %s.', schedule._get_html_link()))
             summary = _('%s plan(s) created.', len(new))

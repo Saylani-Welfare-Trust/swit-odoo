@@ -16,3 +16,11 @@ class StockWarehouse(models.Model):
             },
         })
         return specs
+
+    @api.model
+    def _setup_program_types(self):
+        """Each program module installed or upgraded: the planning programs
+        get its operation types (once)."""
+        res = super()._setup_program_types()
+        self.env['planning.program']._setup_default_types()
+        return res

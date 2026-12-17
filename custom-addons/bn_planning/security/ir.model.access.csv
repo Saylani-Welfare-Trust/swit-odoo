@@ -22,3 +22,5 @@ access_cash_forecast_manager,planning.cash.forecast manager,model_planning_cash_
 access_cash_forecast_hod,planning.cash.forecast hod,model_planning_cash_forecast,group_planning_hod,1,0,0,0
 access_cash_forecast_audit,planning.cash.forecast audit,model_planning_cash_forecast,group_planning_audit,1,0,0,0
 access_cash_forecast_finance,planning.cash.forecast finance,model_planning_cash_forecast,group_planning_finance,1,0,0,0
+access_planning_program_read,planning.program read,model_planning_program,group_planning_user,1,0,0,0
+access_planning_program_manager,planning.program manager,model_planning_program,group_planning_manager,1,1,1,1

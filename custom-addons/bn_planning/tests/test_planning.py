@@ -58,6 +58,8 @@ class PlanningCase(NodeFixture):
                                     'uom_po_id': ref('uom.product_uom_kgm').id})
         cls.customers = ref('stock.stock_location_customers')
 
+        # a program without operation types: what goes to customers / production counts
+        cls.general = env['planning.program'].create({'name': 'PL General'})
         cls.central = env['stock.warehouse'].create({'name': 'PL Central Store', 'code': 'PLC'})
         cls.store = cls.central.lot_stock_id
         env.company.write({'planning_source_location_id': cls.store.id, 'planning_trend_periods': 3,
@@ -66,7 +68,7 @@ class PlanningCase(NodeFixture):
     # ── helpers ────────────────────────────────────────────────────────────
     def _plan(self, warehouse=None, period='monthly', start=None, user=None, **vals):
         return self.env['monthly.planning'].with_user(user or self.planner).create(dict({
-            'period': period, 'from_date': start or self.d(1),
+            'period': period, 'from_date': start or self.d(1), 'program_id': self.general.id,
             'location_dest_id': (warehouse or self.wh_gulshan).lot_stock_id.id}, **vals))
 
     def _stock(self, product, location, qty):
@@ -242,6 +244,105 @@ class TestTrend(PlanningCase):
 
 
 @tagged('post_install', '-at_install')
+class TestPrograms(PlanningCase):
+    """Each plan is for one program: Avg. Used reads the program's own
+    operation types, wherever the goods went."""
+
+    def _type(self, warehouse, name='PL Delivery'):
+        return self.env['stock.picking.type'].create({
+            'name': name, 'code': 'outgoing', 'sequence_code': 'PLD', 'warehouse_id': warehouse.id,
+            'default_location_src_id': warehouse.lot_stock_id.id})
+
+    def test_program_counts_its_operation_types_wherever_goods_go(self):
+        here = self.wh_gulshan.lot_stock_id
+        delivery = self._type(self.wh_gulshan)
+        program = self.env['planning.program'].create({'name': 'PL Medical', 'operation_type_ids': [(6, 0, delivery.ids)]})
+        transit = self.env['stock.location'].create({'name': 'PL ME Transit', 'usage': 'transit'})
+        shelf = self.env['stock.location'].create({'name': 'PL Shelf', 'usage': 'internal', 'location_id': here.id})
+        self._stock(self.rice, here, 100)
+        out = self._move(self.rice, here, transit, 40, 5, picking_type_id=delivery.id)  # to a transit: use
+        self._move(self.rice, transit, here, 10, 4, origin_returned_move_id=out.id)  # came back
+        self._move(self.rice, here, self.customers, 20, 5)  # another program's (no type): not this one
+        self._move(self.rice, here, shelf, 5, 5, picking_type_id=delivery.id)  # stays in the location
+        plan = self._plan(program_id=program.id)
+        self.assertEqual(self._line(plan).used_qty, 30, '40 out − 10 back (a new location: one month)')
+        self.assertIn('PL Delivery', plan.program_how)
+        general = self._plan()  # the program without types: what went to customers
+        self.assertEqual(self._line(general).used_qty, 20)
+
+    def test_a_program_type_counts_in_every_warehouse(self):
+        kind_gulshan = self.wh_gulshan._program_type('planning')
+        kind_lahore = self.wh_lahore._program_type('planning')
+        self.assertTrue(kind_gulshan and kind_lahore and kind_gulshan != kind_lahore)
+        program = self.env['planning.program'].create({'name': 'PL Kind',
+                                                       'operation_type_ids': [(6, 0, kind_gulshan.ids)]})
+        lahore = self.wh_lahore.lot_stock_id
+        self._stock(self.oil, lahore, 9)
+        self._move(self.oil, lahore, self.customers, 9, 5, picking_type_id=kind_lahore.id)
+        plan = self._plan(warehouse=self.wh_lahore, program_id=program.id, period='weekly')
+        self.assertEqual(self._line(plan, self.oil).used_qty, 9, "Lahore's type of the same kind counts")
+
+    def test_product_categories_limit_the_products(self):
+        category = self.env['product.category'].create({'name': 'PL Grains'})
+        self.rice.categ_id = category
+        program = self.env['planning.program'].create({'name': 'PL Ration', 'category_ids': [(6, 0, category.ids)]})
+        self._use(self.rice, 6, 3)
+        self._use(self.oil, 6, 3)
+        plan = self._plan(program_id=program.id, period='weekly')
+        self.assertEqual(plan.product_line_ids.product_id, self.rice)
+
+    def test_drafts_follow_new_use_every_night_and_on_confirm(self):
+        plan = self._plan(period='weekly', start=self.d(1))
+        self.assertFalse(plan.product_line_ids)
+        self._use(self.rice, 7, 2)
+        self._use(self.oil, 3, 2)
+        self.env['monthly.planning']._cron_refresh_drafts()
+        self.assertEqual(self._line(plan).used_qty, 7, 'the nightly refresh reads the new use')
+        self._request(plan, 50)  # typed: kept
+        self._use(self.oil, 4, 1)
+        plan.with_user(self.planner).action_submit()
+        self.assertEqual(self._line(plan, self.oil).used_qty, 7, 'read again on Confirm')
+        self.assertEqual(self._line(plan).requested_qty, 50)
+        self.assertNotIn(plan, self.env['monthly.planning']._cron_refresh_drafts(), 'confirmed: not refreshed')
+
+    def test_one_consolidated_plan_per_program(self):
+        kitchen = self.env['planning.program'].create({'name': 'PL Kitchen'})
+        a, b = self._plan(), self._plan(program_id=kitchen.id)
+        self._request(a, 1)
+        self._request(b, 2)
+        (a | b).with_user(self.planner).action_submit()
+        self.assertNotEqual(a.consolidated_id, b.consolidated_id)
+        self.assertEqual(b.consolidated_id.program_id, kitchen)
+        self.assertIn('PL Kitchen', b.consolidated_id.name)
+        self.assertIn('PL Kitchen', b.name)
+        nxt = self.env['monthly.planning'].browse(b.with_user(self.planner).action_copy_next()['res_id'])
+        self.assertEqual(nxt.program_id, kitchen)
+
+    def test_schedule_one_plan_per_location_and_program(self):
+        kitchen = self.env['planning.program'].create({'name': 'PL Kitchen'})
+        schedule = self.env['planning.schedule'].with_user(self.head).create({
+            'period': 'weekly', 'weekday': str(self.today.weekday()), 'periods_ahead': 1,
+            'location_ids': [(6, 0, self.wh_gulshan.lot_stock_id.ids)],
+            'program_ids': [(6, 0, (self.general | kitchen).ids)]})
+        plans = schedule._create_plans()
+        self.assertEqual(plans.program_id, self.general | kitchen)
+        self.assertFalse(schedule._create_plans(), 'once')
+
+    def test_default_operation_types_of_the_program_modules(self):
+        welfare = self.env.ref('bn_planning.program_welfare')
+        Type = self.env['stock.picking.type'].with_context(active_test=False)
+        types = Type.search([('program_type', '=', 'welfare')])
+        if not types:
+            self.skipTest('Welfare is not installed')
+        welfare.operation_type_ids = False
+        self.env['planning.program']._setup_default_types()
+        self.assertEqual(welfare.operation_type_ids, types)
+        welfare.operation_type_ids = types[:1]
+        self.env['planning.program']._setup_default_types()
+        self.assertEqual(welfare.operation_type_ids, types[:1], 'changed by hand: kept')
+
+
+@tagged('post_install', '-at_install')
 class TestPlans(PlanningCase):
 
     def test_period_end_dates(self):
@@ -256,17 +357,23 @@ class TestPlans(PlanningCase):
 
     def test_one_plan_per_location_for_any_day(self):
         self._plan()
-        with self.assertRaisesRegex(ValidationError, 'one plan for any day'), self.env.cr.savepoint():
+        with self.assertRaisesRegex(ValidationError, 'one plan per program for any day'), self.env.cr.savepoint():
             self._plan(start=self.d(10))
-        with self.assertRaisesRegex(ValidationError, 'one plan for any day'), self.env.cr.savepoint():
+        with self.assertRaisesRegex(ValidationError, 'one plan per program for any day'), self.env.cr.savepoint():
             self._plan(period='weekly', start=self.d(5))  # a week inside the month
+        kitchen = self.env['planning.program'].create({'name': 'PL Kitchen'})
+        self._plan(program_id=kitchen.id)  # another program, same days
         self._plan(warehouse=self.wh_lahore)  # another location
         self._plan(start=self.d(40))  # after this one
 
     def test_a_location_is_required_and_must_have_a_branch(self):
         Plan = self.env['monthly.planning'].with_user(self.planner)
         with self.assertRaisesRegex(ValidationError, 'Location'):
-            Plan.create({'period': 'monthly', 'from_date': self.d(1)})
+            Plan.create({'period': 'monthly', 'from_date': self.d(1), 'program_id': self.general.id})
+        self.env.transaction.clear()
+        with self.assertRaisesRegex(ValidationError, 'Program'):
+            Plan.create({'period': 'monthly', 'from_date': self.d(1),
+                         'location_dest_id': self.wh_gulshan.lot_stock_id.id})
         self.env.transaction.clear()
         bare = self.env['stock.location'].create({'name': 'PL Bare', 'usage': 'internal'})
         with self.assertRaisesRegex(ValidationError, 'no Branch / Site'):
@@ -582,7 +689,8 @@ class TestSchedules(PlanningCase):
     def _schedule(self, period, locations=None, **vals):
         locations = locations or self.wh_gulshan.lot_stock_id
         return self.env['planning.schedule'].with_user(self.head).create(
-            dict({'period': period, 'location_ids': [(6, 0, locations.ids)]}, **vals))
+            dict({'period': period, 'location_ids': [(6, 0, locations.ids)],
+                  'program_ids': [(6, 0, self.general.ids)]}, **vals))
 
     def test_dates_and_defaults(self):
         wed = date(2026, 12, 2)
@@ -594,7 +702,7 @@ class TestSchedules(PlanningCase):
                          [date(2026, 11, 15), date(2026, 12, 15)])
         self.assertEqual(self._schedule('daily').periods_ahead, 7)
         schedule = self._schedule('weekly', (self.wh_gulshan | self.wh_lahore).lot_stock_id)
-        self.assertTrue(schedule.name.startswith('Weekly plan: '))
+        self.assertTrue(schedule.name.startswith('Weekly plan: PL General · '))
         self.assertIn(self.wh_lahore.lot_stock_id.display_name, schedule.name)
         with self.assertRaises(ValidationError):
             self._schedule('monthly', month_day=30)
@@ -656,7 +764,11 @@ class TestDashboard(PlanningCase):
         mine = self._data(user=self.branch_planner)
         self.assertEqual({Plan.browse(r['id']).node_id for r in mine['recent_plans']
                           if r['kind'] == 'Location Plan'}, {self.gulshan})
-        self.assertNotIn('programs', self.env['planning.dashboard'].with_user(self.head).get_filter_options())
+        options = self.env['planning.dashboard'].with_user(self.head).get_filter_options()
+        self.assertIn({'id': self.general.id, 'name': 'PL General'}, options['programs'])
+        self.assertEqual(recent[draft.id]['program'], 'PL General')
+        other = self.env['planning.program'].create({'name': 'PL Other'})
+        self.assertFalse(self._data(program_id=other.id)['recent_plans'], 'filtered by program')
 
 
 @tagged('post_install', '-at_install')
@@ -667,8 +779,11 @@ class TestMigration(PlanningCase):
         merged, the typed quantities added up, then filled from the trend."""
         self._use(self.oil, 12, 3)
         Plan = self.env['monthly.planning'].with_context(planning_migration=True)
-        vals = {'period': 'monthly', 'from_date': self.d(1), 'location_dest_id': self.wh_gulshan.lot_stock_id.id}
+        vals = {'period': 'monthly', 'from_date': self.d(1), 'location_dest_id': self.wh_gulshan.lot_stock_id.id,
+                'program_id': self.general.id}
         first, second = Plan.create(vals), Plan.create(vals)
+        kitchen = self.env['planning.program'].create({'name': 'PL Kitchen'})
+        own = Plan.create(dict(vals, program_id=kitchen.id))  # another program: kept apart
         Line = self.env['monthly.planning.product'].with_context(planning_sync=True)
         Line.create([{'plan_id': first.id, 'product_id': self.rice.id, 'requested_qty': 5, 'requested_edited': True},
                      {'plan_id': second.id, 'product_id': self.rice.id, 'requested_qty': 7, 'requested_edited': True},
@@ -676,6 +791,7 @@ class TestMigration(PlanningCase):
                       'requested_edited': True}])
         _migration('17.0.4.0.0').migrate(self.env.cr, '17.0.3.3.0')
         self.assertFalse(second.exists())
+        self.assertTrue(own.exists(), 'one plan per location and program')
         self.assertEqual(self._line(first).requested_qty, 12)
         self.assertEqual(self._line(first, self.flour).requested_qty, 2)
         self.assertEqual(self._line(first, self.oil).used_qty, 12, 'filled from the trend')
@@ -685,7 +801,7 @@ class TestMigration(PlanningCase):
         self._request(a, 1)
         self._request(b, 2)
         (a | b).with_user(self.planner).action_submit()
-        # two consolidated plans of the same period (one per program before 4.0)
+        # two consolidated plans of the same program and period (made by an older version)
         Plan = self.env['monthly.planning'].with_context(planning_migration=True, planning_sync=True)
         other = Plan.create(a._consolidated_vals())
         b.with_context(planning_sync=True).consolidated_id = other
@@ -697,26 +813,35 @@ class TestMigration(PlanningCase):
         self.assertEqual(self._line(a.consolidated_id).requested_qty, 3)
         self.assertEqual(self.env.company.planning_source_location_id, self.store, 'Central Store set')
 
-    def test_4_0_rebuilds_program_schedule_names(self):
+    def test_4_0_schedules_keep_their_programs(self):
         Schedule = self.env['planning.schedule']
         loc = self.wh_gulshan.lot_stock_id
-        old = Schedule.create({'period': 'weekly', 'location_ids': [(6, 0, loc.ids)]})
-        typed = Schedule.create({'period': 'weekly', 'location_ids': [(6, 0, loc.ids)]})
+        old = Schedule.create({'period': 'weekly', 'location_ids': [(6, 0, loc.ids)],
+                               'program_ids': [(6, 0, self.general.ids)]})
+        typed = Schedule.create({'period': 'weekly', 'location_ids': [(6, 0, loc.ids)],
+                                 'program_ids': [(6, 0, self.general.ids)]})
+        every = Schedule.create({'period': 'weekly', 'location_ids': [(6, 0, loc.ids)],
+                                 'program_ids': [(6, 0, self.general.ids)]})
+        every.program_ids = False  # before 4.0: no program meant every program
         old.name, typed.name = 'Weekly plan: Welfare', 'Gulshan every week'
         _migration('17.0.4.0.0').migrate(self.env.cr, '17.0.3.3.0')
-        self.assertEqual(old.name, 'Weekly plan: %s' % loc.display_name)
+        self.assertEqual(old.name, 'Weekly plan: PL General · %s' % loc.display_name)
         self.assertEqual(typed.name, 'Gulshan every week', 'a typed name is kept')
+        self.assertEqual(every.program_ids, self.env['planning.program'].search([]))
 
-    def test_4_0_drops_the_program_from_consolidated_names(self):
-        a = self._plan()
-        self._request(a, 1)
-        a.with_user(self.planner).action_submit()
-        consolidated = a.consolidated_id
-        consolidated.name = consolidated._default_name() + ' · Welfare'
-        _migration('17.0.4.0.0').migrate(self.env.cr, '17.0.3.3.0')
-        self.assertEqual(consolidated.name, consolidated._default_name())
+    def test_4_2_gives_plans_their_program_back(self):
+        Plan = self.env['monthly.planning'].with_context(planning_migration=True)
+        welfare = self.env.ref('bn_planning.program_welfare')
+        named = Plan.create({'period': 'monthly', 'from_date': self.d(1), 'name': 'Monthly plan · Welfare · X',
+                             'location_dest_id': self.wh_gulshan.lot_stock_id.id})
+        bare = Plan.create({'period': 'monthly', 'from_date': self.d(1), 'name': 'Monthly plan · X',
+                            'location_dest_id': self.wh_lahore.lot_stock_id.id})
+        _migration('17.0.4.2.0').migrate(self.env.cr, '17.0.4.1.0')
+        self.assertEqual(named.program_id, welfare)
+        self.assertFalse(bare.program_id)
 
     def test_4_0_pre_removes_the_program_line_job(self):
         _migration('17.0.4.0.0', 'pre').migrate(self.env.cr, '17.0.3.3.0')
         self.assertFalse(self.env.ref('bn_planning.ir_cron_planning_resync', raise_if_not_found=False))
         self.assertTrue(self.env.ref('bn_planning.ir_cron_planning_close'))
+        self.assertTrue(self.env.ref('bn_planning.program_welfare'), 'the programs stay')

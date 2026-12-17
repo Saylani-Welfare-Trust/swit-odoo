@@ -1,8 +1,9 @@
 {
     'name': 'Planning',
-    'version': '17.0.4.1.0',
-    'summary': 'Goods plans per location, filled from what each location used before, consolidated per '
-               'period, approved by the Manager and the HOD, transferred to the locations; '
+    'version': '17.0.4.2.0',
+    'summary': 'Goods plans per location and program, filled from what the program used there before, '
+               'consolidated per program and period, '
+               'approved by the Manager and the HOD, transferred to the locations; '
                'Cash Forecast of the cash the programs have promised',
     'author': 'Syed Owais Noor',
     'website': 'http://bytesnode.com',
@@ -22,6 +23,7 @@
         'data/stock_location.xml',
         'data/ir_cron.xml',
         'data/program_types.xml',
+        'data/planning_program_data.xml',
 
         'views/monthly_planning_views.xml',
         'views/planning_dashboard_views.xml',

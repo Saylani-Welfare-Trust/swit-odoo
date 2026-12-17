@@ -20,8 +20,7 @@ LOCKED_WRITABLE = {'state', 'first_approved_by_id', 'first_approved_on', 'approv
                    'activity_ids', 'name'}
 # the steps before the HOD decides: a location plan can still leave the consolidated plan
 OPEN_STEPS = ('submitted', 'manager')
-# where used goods go: given out (customers, beneficiaries) or consumed (kitchen, production)
-USED_USAGES = ('customer', 'production')
+from .planning_program import USED_USAGES
 
 
 def period_end(period, start):
@@ -55,12 +54,13 @@ def round_up(quantity, uom):
 class MonthlyPlanning(models.Model):
     """A plan of goods.
 
-    Location Plan: one location, one period (a day, a week or a month), every
-    product. Its lines are filled from what the location used in its last
-    periods of the same length (Avg. Used); Requested = Avg. Used (+/- the
-    adjustment of the Settings) − On Hand, which the location may change
-    before confirming. Consolidated Plan: one per period and start date;
-    every confirmed location plan joins it. The Manager approves it, the HOD
+    Location Plan: one location, one program, one period (a day, a week or a
+    month), every product. Its lines are filled from what the program used at
+    the location in its last periods of the same length (Avg. Used); Requested
+    = Avg. Used (+/- the adjustment of the Settings) − On Hand, which the
+    location may change before confirming. Consolidated Plan: one per
+    program, period and start date; every confirmed location plan of the
+    program joins it. The Manager approves it, the HOD
     sets the approved quantity per product, shared back to the location plans
     in proportion; then the quantities are locked and the locations transfer
     up to their approved quantity."""
@@ -70,12 +70,17 @@ class MonthlyPlanning(models.Model):
     _order = 'from_date desc, id desc'
 
     name = fields.Char(string='Name', tracking=True, copy=False,
-                       help='Proposed from the period, start date and location when left empty.')
+                       help='Proposed from the period, start date, program and location when left empty.')
     legacy = fields.Boolean('Old Plan', readonly=True, copy=False,
                             help='A plan made before location and consolidated plans: kept to read.')
     plan_kind = fields.Selection([('location', 'Location Plan'), ('consolidated', 'Consolidated Plan')],
                                  string='Plan Kind', required=True, default='location', readonly=True, index=True,
                                  tracking=True)
+    program_id = fields.Many2one('planning.program', string='Program', tracking=True, index=True,
+                                 ondelete='restrict',
+                                 help='What the plan is for. Its Avg. Used is read from the stock moves of this '
+                                      "program's operation types (Planning › Configuration › Programs).")
+    program_how = fields.Text(related='program_id.how_it_works', string='How Avg. Used Is Read')
     period = fields.Selection(PERIODS, string='Period', required=True, default='monthly', tracking=True)
     from_date = fields.Date(string='Start Date', required=True, tracking=True,
                             default=lambda self: fields.Date.context_today(self) + timedelta(days=1))
@@ -159,13 +164,14 @@ class MonthlyPlanning(models.Model):
             if plan.plan_kind != 'location' or plan.legacy or not plan.from_date:
                 plan.trend_note = False
             elif not plan.trend_periods:
-                plan.trend_note = _('No earlier use at this location: add the products and type the quantities.')
+                plan.trend_note = _('No earlier use of this program at this location: add the products and type '
+                                    'the quantities.')
             else:
                 plan.trend_note = _('Average of the last %(n)s %(unit)s (%(start)s → %(end)s)',
                                     n=plan.trend_periods, unit=labels.get(plan.period, ''),
                                     start=plan.trend_from, end=plan.from_date - timedelta(days=1))
 
-    @api.depends('location_plan_ids', 'period', 'from_date', 'plan_kind')
+    @api.depends('location_plan_ids', 'period', 'from_date', 'plan_kind', 'program_id')
     def _compute_location_plans(self):
         for plan in self:
             plan.location_plan_count = len(plan.location_plan_ids)
@@ -174,7 +180,8 @@ class MonthlyPlanning(models.Model):
                 continue
             plan.waiting_plan_ids = self.sudo().search([
                 ('plan_kind', '=', 'location'), ('legacy', '=', False), ('period', '=', plan.period),
-                ('from_date', '=', plan.from_date), ('state', '=', 'draft')])
+                ('from_date', '=', plan.from_date), ('program_id', '=', plan.program_id.id),
+                ('state', '=', 'draft')])
 
     def _compute_picking_count(self):
         for plan in self:
@@ -193,11 +200,12 @@ class MonthlyPlanning(models.Model):
         self.ensure_one()
         label = dict(self._fields['period'].selection).get(self.period, '')
         start = self.from_date.strftime('%d %b %Y') if self.from_date else ''
+        program = self.program_id.name or ''
         if self.plan_kind == 'consolidated':
-            parts = (_('Consolidated'), label.lower(), _('plan'), start)
+            parts = (_('Consolidated'), label.lower(), _('plan'), start, '·' if program else '', program)
         else:
             where = self.location_dest_id.display_name or self.warehouse_id.name or ''
-            parts = (label, _('plan'), start, '·' if where else '', where)
+            parts = (label, _('plan'), start, '·' if program else '', program, '·' if where else '', where)
         return ' '.join(part for part in parts if part)
 
     def _stock_location(self):
@@ -209,40 +217,44 @@ class MonthlyPlanning(models.Model):
         return self.location_dest_id or self.warehouse_id.lot_stock_id
 
     # ── checks ─────────────────────────────────────────────────────────────
-    @api.constrains('node_id', 'location_dest_id', 'plan_kind')
+    @api.constrains('node_id', 'location_dest_id', 'plan_kind', 'program_id')
     def _check_node(self):
         if self.env.context.get('planning_migration'):
             return
         for plan in self.filtered(lambda p: p.plan_kind == 'location' and not p.legacy):
             if not plan.location_dest_id:
                 raise ValidationError(_('Choose the Location of the plan.'))
+            if not plan.program_id:
+                raise ValidationError(_('Choose the Program of the plan.'))
             if not plan.node_id:
                 raise ValidationError(_(
                     'The location %s has no Branch / Site: set the Branch / Site of its warehouse (or tag the '
                     'location) first.', plan.location_dest_id.display_name))
 
-    @api.constrains('period', 'from_date', 'location_dest_id', 'plan_kind')
+    @api.constrains('period', 'from_date', 'location_dest_id', 'plan_kind', 'program_id')
     def _check_overlap(self):
-        """A location has one plan for any day (a week inside a month would ask
-        twice for the same goods); one consolidated plan per period and start
-        date."""
+        """A location has one plan per program for any day (a week inside a
+        month would ask twice for the same goods); one consolidated plan per
+        program, period and start date."""
         if self.env.context.get('planning_migration'):
             return
         for plan in self.filtered(lambda p: p.plan_kind == 'location' and not p.legacy):
             others = self.sudo().search([
                 ('id', '!=', plan.id), ('plan_kind', '=', 'location'), ('legacy', '=', False),
-                ('location_dest_id', '=', plan.location_dest_id.id),
+                ('location_dest_id', '=', plan.location_dest_id.id), ('program_id', '=', plan.program_id.id),
                 ('from_date', '<=', plan.to_date), ('to_date', '>=', plan.from_date)])
             if others:
                 raise ValidationError(_(
-                    '%(location)s already has a plan on these days: %(plans)s. A location has one plan for any '
-                    'day.', location=plan.location_dest_id.display_name,
+                    '%(location)s already has a %(program)s plan on these days: %(plans)s. A location has one plan '
+                    'per program for any day.', location=plan.location_dest_id.display_name,
+                    program=plan.program_id.name,
                     plans=', '.join('%s (%s → %s)' % (o.display_name, o.from_date, o.to_date) for o in others)))
         for plan in self.filtered(lambda p: p.plan_kind == 'consolidated' and not p.legacy):
             if self.sudo().search_count([('id', '!=', plan.id), ('plan_kind', '=', 'consolidated'),
                                          ('legacy', '=', False), ('period', '=', plan.period),
+                                         ('program_id', '=', plan.program_id.id),
                                          ('from_date', '=', plan.from_date)]):
-                raise ValidationError(_('There is one consolidated plan per period and start date.'))
+                raise ValidationError(_('There is one consolidated plan per program, period and start date.'))
 
     @api.constrains('from_date')
     def _check_no_backdate(self):
@@ -287,7 +299,7 @@ class MonthlyPlanning(models.Model):
                 elif plan.state != 'draft' and keys - allowed:
                     raise UserError(_('The plan %s is confirmed: it is changed in Draft only (a Planning Manager '
                                       'sends it back).', plan.display_name))
-        moved = set(vals) & {'period', 'from_date', 'location_dest_id'}
+        moved = set(vals) & {'period', 'from_date', 'location_dest_id', 'program_id'}
         res = super().write(vals)
         if moved and not self.env.context.get('planning_migration'):
             self.filtered(lambda p: p.plan_kind == 'location' and p.state == 'draft'
@@ -323,32 +335,49 @@ class MonthlyPlanning(models.Model):
         first = self.env['stock.move'].sudo().search([
             ('state', '=', 'done'), '|', ('location_id', 'child_of', self.location_dest_id.id),
             ('location_dest_id', 'child_of', self.location_dest_id.id)], order='date asc', limit=1)
+        # (the location's first move, not the program's: a program not used for
+        # a while is averaged with its empty periods)
         if not first:
             return []
         first_day = fields.Date.context_today(self, first.date)
         return [(start, end) for start, end in windows if end >= first_day]
 
     def _used(self, date_from, date_to):
-        """{product: quantity} used at this plan's location from ``date_from``
-        to ``date_to``: what left it to be given out or consumed (customers,
-        beneficiaries, kitchen, production), less what came back from there
-        (returns). Transfers to other locations, stock counts and scrap are
-        not use. In each product's own unit."""
+        """{product: quantity} the plan's program used at its location from
+        ``date_from`` to ``date_to``, in each product's own unit, less what
+        came back (returns).
+
+        A program with operation types: what left the location through them,
+        wherever it went (beneficiaries, a transit or ME location, production,
+        a department). A program without: what the location gave to customers
+        or production. Its Product Categories, if any, limit the products.
+        Transfers between the stock locations of the location itself, stock
+        counts and scrap are never use."""
         self.ensure_one()
         Move = self.env['stock.move'].sudo()
         start = datetime.combine(date_from, time.min)
         end = datetime.combine(date_to + timedelta(days=1), time.min)
         location = self.location_dest_id
+        program = self.program_id
         base = [('state', '=', 'done'), ('date', '>=', start), ('date', '<', end),
                 ('product_id.type', 'in', ('product', 'consu'))]
+        program_moves = program._move_domain() if program else []
+        if program and program.operation_type_ids:
+            inside = self.env['stock.location'].sudo().with_context(active_test=False).search(
+                [('id', 'child_of', location.id)]).ids
+            out = [('location_id', 'in', inside), ('location_dest_id', 'not in', inside),
+                   ('location_dest_id.usage', '!=', 'inventory')] + program_moves
+            back = [('location_dest_id', 'in', inside), ('location_id', 'not in', inside),
+                    ('origin_returned_move_id', '!=', False)] + program._move_domain('origin_returned_move_id.')
+        else:
+            out = [('location_id', 'child_of', location.id), ('location_dest_id.usage', 'in', USED_USAGES)] \
+                + program_moves
+            back = [('location_dest_id', 'child_of', location.id), ('location_id.usage', 'in', USED_USAGES),
+                    ('origin_returned_move_id', '!=', False)] + program_moves
         used = defaultdict(float)
-        for product, quantity in Move._read_group(base + [
-                ('location_id', 'child_of', location.id), ('location_dest_id.usage', 'in', USED_USAGES)],
-                ['product_id'], ['product_qty:sum']):
+        for product, quantity in Move._read_group(base + out, ['product_id'], ['product_qty:sum']):
             used[product] += quantity
-        for product, quantity in Move._read_group(base + [
-                ('location_dest_id', 'child_of', location.id), ('location_id.usage', 'in', USED_USAGES),
-                ('origin_returned_move_id', '!=', False)], ['product_id'], ['product_qty:sum']):
+        for product, quantity in Move._read_group(base + back, ['product_id'], ['product_qty:sum']):
             used[product] -= quantity
         return {product: qty for product, qty in used.items() if qty > 0}
 
@@ -441,14 +470,17 @@ class MonthlyPlanning(models.Model):
                                   dict(self._fields['plan_kind'].selection)[kind].lower()))
 
     def action_submit(self):
-        """Location user: Confirm. The plan joins the consolidated plan of its
-        period and start date (created when it is the first)."""
+        """Location user: Confirm. Avg. Used is read again, then the plan
+        joins the consolidated plan of its program, period and start date
+        (created when it is the first)."""
         self._require(USER, _('confirm plans'))
         self._require_kind('location')
         self._require_state(('draft',), _('confirmed'))
         for plan in self:
             if plan.to_date < fields.Date.context_today(self):
                 raise UserError(_('%s has ended: it cannot be confirmed.', plan.display_name))
+            # what was used since the plan was made counts too (typed quantities are kept)
+            plan._fill_lines(refresh=True)
             if not plan.product_line_ids.filtered(lambda l: l.requested_qty > 0):
                 raise UserError(_('%s requests nothing: type a Requested Qty first.', plan.display_name))
             plan._central_store()
@@ -468,6 +500,7 @@ class MonthlyPlanning(models.Model):
         source = self._central_store()
         return {
             'plan_kind': 'consolidated', 'period': self.period, 'from_date': self.from_date,
+            'program_id': self.program_id.id,
             'warehouse_id': (source.warehouse_id or self.warehouse_id).id,
             'source_location_id': source.id, 'location_dest_id': source.id, 'state': 'submitted',
         }
@@ -477,7 +510,8 @@ class MonthlyPlanning(models.Model):
         self.ensure_one()
         Plan = self.with_context(planning_sync=True)
         consolidated = Plan.search([('plan_kind', '=', 'consolidated'), ('legacy', '=', False),
-                                    ('period', '=', self.period), ('from_date', '=', self.from_date)], limit=1)
+                                    ('period', '=', self.period), ('from_date', '=', self.from_date),
+                                    ('program_id', '=', self.program_id.id)], limit=1)
         if consolidated and consolidated.state not in OPEN_STEPS:
             raise UserError(_('%(plan)s is already approved by the HOD: a new location plan cannot join it. '
                               'Ask a Planning Manager.', plan=consolidated.display_name))
@@ -655,13 +689,13 @@ class MonthlyPlanning(models.Model):
 
     # ── copy to next period ────────────────────────────────────────────────
     def action_copy_next(self):
-        """The next location plan of the same location and period (start = end
-        + 1 day); its lines are filled from the trend."""
+        """The next location plan of the same location, program and period
+        (start = end + 1 day); its lines are filled from the trend."""
         self.ensure_one()
         self._require(USER, _('create plans'))
         self._require_kind('location')
         next_plan = self.create({'period': self.period, 'from_date': self.to_date + timedelta(days=1),
-                                 'location_dest_id': self.location_dest_id.id})
+                                 'location_dest_id': self.location_dest_id.id, 'program_id': self.program_id.id})
         next_plan.message_post(body=_('Copied from %s.', self._get_html_link()))
         return {'type': 'ir.actions.act_window', 'res_model': self._name, 'res_id': next_plan.id,
                 'view_mode': 'form', 'target': 'current'}
@@ -718,4 +752,22 @@ class MonthlyPlanning(models.Model):
         plans.with_context(planning_sync=True).write({'state': 'closed', 'closed_on': today})
         if plans:
             _logger.info('Planning: %d plan(s) closed.', len(plans))
+        return plans
+
+    @api.model
+    def _cron_refresh_drafts(self):
+        """Every night: the Draft location plans read Avg. Used again, so a
+        plan made ahead (by a schedule) follows what was used since. The
+        quantities typed by hand are kept."""
+        today = fields.Date.context_today(self)
+        plans = self.sudo().search([('plan_kind', '=', 'location'), ('legacy', '=', False), ('state', '=', 'draft'),
+                                    ('to_date', '>=', today)])
+        for plan in plans:
+            try:
+                with self.env.cr.savepoint():
+                    plan._fill_lines(refresh=True)
+            except Exception:  # one plan must not stop the others
+                _logger.exception('Planning: refreshing %s failed.', plan.display_name)
+        if plans:
+            _logger.info('Planning: %d draft plan(s) refreshed.', len(plans))
         return plans
