@@ -34,6 +34,11 @@ class ManagementDashboard extends Component {
         }
     }
 
+    formatAmount(amount) {
+        const value = Number(amount || 0);
+        return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
     openDashboard(card) {
         this.action.doAction({
             type: "ir.actions.client",

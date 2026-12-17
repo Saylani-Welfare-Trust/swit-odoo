@@ -44,57 +44,78 @@ class BnManagementDashboard(models.AbstractModel):
     ]
 
     @api.model
-    def _count_amount(self, model_name, domain=None):
-        """(count, amount) for a model, never raising: a missing model,
-        renamed field or access error just yields zeros so one broken
-        dependency can't take the whole hub down."""
+    def _model_summary(self, model_name, domain=None, state_field=None):
+        """Return reliable count/amount totals using Odoo's _read_group API."""
         domain = domain or []
         if not model_name or model_name not in self.env:
-            return 0, 0.0
+            return {'count': 0, 'amount': 0.0, 'states': []}
+
         Model = self.env[model_name].sudo()
+        if not Model.check_access_rights('read', raise_exception=False):
+            return {'count': 0, 'amount': 0.0, 'states': []}
+
+        amount_field = next(
+            (name for name in ('amount', 'amount_total', 'total_amount') if name in Model._fields),
+            None,
+        )
+        actual_state = state_field if state_field in Model._fields else None
+        if not actual_state:
+            actual_state = next((name for name in ('state', 'status') if name in Model._fields), None)
+
+        aggregates = ['__count']
+        if amount_field:
+            aggregates.append(f'{amount_field}:sum')
+        groupby = [actual_state] if actual_state else []
+
         try:
-            count = Model.search_count(domain)
+            groups = Model._read_group(domain, groupby, aggregates)
         except Exception:
-            return 0, 0.0
-        amount = 0.0
-        for fname in ('amount', 'amount_total', 'total_amount'):
-            if fname in Model._fields:
-                try:
-                    res = Model.read_group(domain, [f'{fname}:sum'], [])
-                    amount = (res[0].get(f'{fname}_sum') or 0.0) if res else 0.0
-                except Exception:
-                    amount = 0.0
-                break
-        return count, amount
+            return {'count': 0, 'amount': 0.0, 'states': []}
+
+        total_count = 0
+        total_amount = 0.0
+        states = []
+        for group in groups:
+            if actual_state:
+                state_value, count = group[0], group[1]
+                amount = (group[2] or 0.0) if amount_field else 0.0
+                state_label = dict(Model._fields[actual_state].selection).get(state_value, state_value) if Model._fields[actual_state].type == 'selection' else str(state_value or 'Undefined')
+                states.append({'label': state_label or 'Undefined', 'count': count, 'amount': amount})
+            else:
+                count = group[0]
+                amount = (group[1] or 0.0) if amount_field else 0.0
+            total_count += count
+            total_amount += amount
+
+        return {'count': total_count, 'amount': total_amount, 'states': states}
 
     @api.model
     def get_cards(self):
-        """Cards the current user may see.
-
-        Card visibility follows the same groups used by each dashboard's own
-        menu item, so a user sees exactly the dashboards they already have
-        access to. A card either shows a single KPI (count_model) or a
-        per-model breakdown (lines): both are best-effort and never raise.
-        """
+        """Return cards visible to the current user, with consistent KPIs."""
         user = self.env.user
         cards = []
         for card in self._CARDS:
             if not user.has_group(card['group']):
                 continue
 
-            value = None
             lines = None
-
+            summary = {'count': 0, 'amount': 0.0, 'states': []}
             if card.get('lines'):
                 lines = []
                 for label, model_name, domain in card['lines']:
-                    count, amount = self._count_amount(model_name, domain)
-                    lines.append({'label': label, 'count': count, 'amount': amount})
+                    # Treasury's transfer model uses `status`; the others use `state`.
+                    state_field = 'status' if model_name == 'journal.transfer' else 'state'
+                    data = self._model_summary(model_name, domain, state_field)
+                    lines.append({
+                        'label': label,
+                        'count': data['count'],
+                        'amount': data['amount'],
+                        'states': data['states'],
+                    })
             elif card.get('count_model'):
-                count, _amount = self._count_amount(
+                summary = self._model_summary(
                     card['count_model'], card.get('count_domain', [])
                 )
-                value = count
 
             cards.append({
                 'key': card['key'],
@@ -102,7 +123,9 @@ class BnManagementDashboard(models.AbstractModel):
                 'icon': card['icon'],
                 'color': card['color'],
                 'tag': card['tag'],
-                'value': value,
+                'value': summary['count'],
+                'amount': summary['amount'],
+                'states': summary['states'],
                 'lines': lines,
             })
         return cards
