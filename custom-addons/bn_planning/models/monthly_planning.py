@@ -1,6 +1,6 @@
 import logging
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from dateutil.relativedelta import relativedelta
 
@@ -8,22 +8,20 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import float_is_zero, float_round
 
-from .planning_line import COUNTED, PERIOD_RANK
-from .planning_program import MODES, PERIODS
-
 _logger = logging.getLogger(__name__)
 
 MANAGER = 'bn_planning.group_planning_manager'
 HOD = 'bn_planning.group_planning_hod'
 USER = 'bn_planning.group_planning_user'
+PERIODS = [('daily', 'Daily'), ('weekly', 'Weekly'), ('monthly', 'Monthly')]
 # what may still change on a plan past Draft (steps, links)
 LOCKED_WRITABLE = {'state', 'first_approved_by_id', 'first_approved_on', 'approved_by_id', 'approved_on',
                    'submitted_by_id', 'consolidated_id', 'closed_on', 'message_main_attachment_id',
                    'activity_ids', 'name'}
 # the steps before the HOD decides: a location plan can still leave the consolidated plan
 OPEN_STEPS = ('submitted', 'manager')
-# how many earlier plans the history forecast averages
-HISTORY_PLANS = 3
+# where used goods go: given out (customers, beneficiaries) or consumed (kitchen, production)
+USED_USAGES = ('customer', 'production')
 
 
 def period_end(period, start):
@@ -39,54 +37,54 @@ def period_end(period, start):
     return start + relativedelta(months=1) - timedelta(days=1)
 
 
+def period_step(period):
+    return {'daily': relativedelta(days=1), 'weekly': relativedelta(weeks=1)}.get(period, relativedelta(months=1))
+
+
+def round_up(quantity, uom):
+    """``quantity`` rounded up to what can be requested: whole pieces for
+    counted goods (Units, Dozens...), the unit's rounding for weights and
+    volumes."""
+    rounding = uom.rounding or 0.01
+    units = uom.env.ref('uom.product_uom_categ_unit', raise_if_not_found=False)
+    if units and uom.category_id == units:
+        rounding = max(rounding, 1.0)
+    return float_round(quantity, precision_rounding=rounding, rounding_method='UP')
+
+
 class MonthlyPlanning(models.Model):
     """A plan of goods.
 
-    Location Plan: one Branch / Site location, one program, one period. Its
-    product lines are filled from the forecast; the location types what it
-    requests and confirms. Consolidated Plan: one per program, period and
-    start date; every confirmed location plan joins it. The Manager approves
-    it, the HOD sets the approved quantity per product, shared back to the
-    location plans in proportion; then the quantities are locked and the
-    locations transfer up to their approved quantity.
-
-    Money is not planned here: cash program lines are in the Cash Forecast
-    only."""
+    Location Plan: one location, one period (a day, a week or a month), every
+    product. Its lines are filled from what the location used in its last
+    periods of the same length (Avg. Used); Requested = Avg. Used (+/- the
+    adjustment of the Settings) − On Hand, which the location may change
+    before confirming. Consolidated Plan: one per period and start date;
+    every confirmed location plan joins it. The Manager approves it, the HOD
+    sets the approved quantity per product, shared back to the location plans
+    in proportion; then the quantities are locked and the locations transfer
+    up to their approved quantity."""
     _name = 'monthly.planning'
     _description = 'Plan'
     _inherit = ['mail.thread', 'mail.activity.mixin']
     _order = 'from_date desc, id desc'
 
     name = fields.Char(string='Name', tracking=True, copy=False,
-                       help='Proposed from the period, start date, program and Branch / Site when left empty.')
+                       help='Proposed from the period, start date and location when left empty.')
     legacy = fields.Boolean('Old Plan', readonly=True, copy=False,
                             help='A plan made before location and consolidated plans: kept to read.')
     plan_kind = fields.Selection([('location', 'Location Plan'), ('consolidated', 'Consolidated Plan')],
                                  string='Plan Kind', required=True, default='location', readonly=True, index=True,
                                  tracking=True)
     period = fields.Selection(PERIODS, string='Period', required=True, default='monthly', tracking=True)
-    planning_mode = fields.Selection(
-        MODES, string='Planning Mode', readonly=True, copy=False, tracking=True,
-        help="The program's planning mode the forecast of this plan was made with (taken again when a Draft "
-             "plan is refreshed).")
-    program_planning_mode = fields.Selection(related='program_id.planning_mode', string='Program Planning Mode')
-    program_how_it_works = fields.Text(related='program_id.how_it_works', string='How this program is planned')
     from_date = fields.Date(string='Start Date', required=True, tracking=True,
                             default=lambda self: fields.Date.context_today(self) + timedelta(days=1))
     to_date = fields.Date(string='End Date', compute='_compute_to_date', store=True, readonly=True, tracking=True,
                           help='Computed from the period and start date.')
     warehouse_id = fields.Many2one('stock.warehouse', string='Warehouse', tracking=True,
                                    compute='_compute_warehouse_id', store=True, readonly=True,
-                                   help="Location Plan: the warehouse of its Location (its transfers use this "
-                                        "warehouse's operation types). Consolidated Plan: the warehouse the goods "
-                                        "are sent from.")
-    program_id = fields.Many2one('planning.program', string='Program', tracking=True, index=True,
-                                 help='The program this plan is for.')
-    planning_type_id = fields.Many2one('planning.type', string='Planning Type', tracking=True,
-                                       help='Old plans: the programs they covered.')
-    program_ids = fields.Many2many('planning.program', 'monthly_planning_program_rel', 'plan_id', 'program_id',
-                                   string='Programs', tracking=True,
-                                   help='The programs whose lines join this plan (its Program).')
+                                   help="Location Plan: the warehouse of its Location. Consolidated Plan: the "
+                                        "warehouse the goods are sent from.")
     state = fields.Selection([
         ('draft', 'Draft'),
         ('submitted', 'Confirmed'),
@@ -100,16 +98,6 @@ class MonthlyPlanning(models.Model):
              'for the HOD) → Approved → Done.')
 
     product_line_ids = fields.One2many('monthly.planning.product', 'plan_id', string='Products')
-    line_ids = fields.One2many('planning.line', 'plan_id', string='Lines')
-    manual_line_ids = fields.One2many('planning.line', 'plan_id', string='Manual Lines (old)',
-                                      domain=[('is_auto', '=', False)])
-    auto_line_ids = fields.One2many('planning.line', 'plan_id', string='Program Lines',
-                                    domain=[('is_auto', '=', True)])
-    child_plan_ids = fields.Many2many('monthly.planning', compute='_compute_child_plan_ids',
-                                      string='Shorter Plans Inside',
-                                      help='The daily and weekly plans of the same Branch / Site inside this one: '
-                                           'their lines are counted there, not here.')
-
     consolidated_id = fields.Many2one('monthly.planning', string='Consolidated Plan', readonly=True, copy=False,
                                       index='btree_not_null', ondelete='set null',
                                       domain=[('plan_kind', '=', 'consolidated')])
@@ -118,18 +106,25 @@ class MonthlyPlanning(models.Model):
     location_plan_count = fields.Integer(compute='_compute_location_plans')
     waiting_plan_ids = fields.Many2many('monthly.planning', compute='_compute_location_plans',
                                         string='Not Confirmed Yet',
-                                        help='Location plans of this program and period still in Draft: '
+                                        help='Location plans of this period and start date still in Draft: '
                                              'they join once confirmed.')
     picking_count = fields.Integer('Transfers', compute='_compute_picking_count')
 
     location_dest_id = fields.Many2one('stock.location', string='Location',
                                        domain="[('usage', '=', 'internal')]",
-                                       help="Location Plan: the location it plans for. Its goods go there, its stock "
-                                            "on hand is read there, and the plan's Branch / Site and warehouse are "
-                                            "this location's.")
+                                       help="Location Plan: the location it plans for. What it used is read "
+                                            "there, its goods go there; the plan's Branch / Site and warehouse "
+                                            "are this location's.")
     source_location_id = fields.Many2one('stock.location', string='Source Location',
                                          domain="[('usage', '=', 'internal')]",
-                                         help='Consolidated Plan: where the goods are sent from (central store).')
+                                         help='Consolidated Plan: where the goods are sent from (the Central '
+                                              'Store of the Settings).')
+    trend_from = fields.Date('Trend From', readonly=True, copy=False,
+                             help='The first day of the periods the Avg. Used was read from.')
+    trend_periods = fields.Integer('Trend Periods', readonly=True, copy=False,
+                                   help='How many earlier periods the Avg. Used is the average of (fewer when '
+                                        'the location is newer).')
+    trend_note = fields.Char('Trend', compute='_compute_trend_note')
 
     created_by = fields.Many2one('res.users', string='Created By', default=lambda self: self.env.user,
                                  readonly=True, copy=False)
@@ -140,16 +135,7 @@ class MonthlyPlanning(models.Model):
     approved_on = fields.Datetime(string='HOD Approved On', readonly=True, copy=False)
     closed_on = fields.Date(readonly=True, copy=False)
 
-    line_count = fields.Integer(compute='_compute_totals')
-    tentative_count = fields.Integer('Tentative Lines', compute='_compute_totals')
-    overdue_count = fields.Integer('Overdue Lines', compute='_compute_totals')
-    planned_amount = fields.Float('Planned (frozen)', compute='_compute_totals')
-    current_amount = fields.Float('Current', compute='_compute_totals')
-    variance_amount = fields.Float('Variance', compute='_compute_totals')
-    done_amount = fields.Float('Actual (Done)', compute='_compute_totals')
-    currency_id = fields.Many2one('res.currency', default=lambda self: self.env.company.currency_id, readonly=True)
-
-    # ── warehouse ──────────────────────────────────────────────────────────
+    # ── computes ───────────────────────────────────────────────────────────
     @api.depends('location_dest_id', 'plan_kind', 'legacy')
     def _compute_warehouse_id(self):
         """A location plan: the warehouse of its Location (its transfers use
@@ -166,62 +152,29 @@ class MonthlyPlanning(models.Model):
         for plan in self:
             plan.to_date = period_end(plan.period, plan.from_date)
 
-    @api.onchange('program_id')
-    def _onchange_program_id(self):
-        if self.program_id and self.state == 'draft' and not self._origin.id:
-            self.period = self.program_id.default_period
-
-    @api.constrains('period', 'program_id', 'plan_kind', 'state')
-    def _check_period_allowed(self):
-        """A location plan is made only on a period its program allows (checked
-        while Draft: a plan confirmed before a change keeps its period)."""
-        if self.env.context.get('planning_migration'):
-            return
-        for plan in self.filtered(lambda p: p.plan_kind == 'location' and not p.legacy and p.program_id
-                                  and p.state == 'draft'):
-            if plan.period not in plan.program_id._allowed_periods():
-                raise ValidationError(_('%(program)s is planned %(allowed)s only: a %(period)s plan is not '
-                                        'allowed (Configuration › Planning Setup).', program=plan.program_id.name,
-                                        allowed=plan.program_id._allowed_period_names(),
-                                        period=dict(PERIODS)[plan.period].lower()))
-
-    @api.depends('node_id', 'from_date', 'to_date', 'period', 'plan_kind')
-    def _compute_child_plan_ids(self):
+    @api.depends('trend_from', 'trend_periods', 'period', 'from_date', 'plan_kind', 'legacy')
+    def _compute_trend_note(self):
+        labels = {'daily': _('days'), 'weekly': _('weeks'), 'monthly': _('months')}
         for plan in self:
-            if (plan.plan_kind != 'location' or not plan.node_id or not plan.from_date or not plan.to_date
-                    or plan.period == 'daily'):
-                plan.child_plan_ids = False
-                continue
-            shorter = [p for p, rank in PERIOD_RANK.items() if rank < PERIOD_RANK[plan.period]]
-            plan.child_plan_ids = self.search([
-                ('id', '!=', plan._origin.id or 0), ('node_id', '=', plan.node_id.id), ('period', 'in', shorter),
-                ('plan_kind', '=', 'location'), ('from_date', '>=', plan.from_date), ('to_date', '<=', plan.to_date)])
+            if plan.plan_kind != 'location' or plan.legacy or not plan.from_date:
+                plan.trend_note = False
+            elif not plan.trend_periods:
+                plan.trend_note = _('No earlier use at this location: add the products and type the quantities.')
+            else:
+                plan.trend_note = _('Average of the last %(n)s %(unit)s (%(start)s → %(end)s)',
+                                    n=plan.trend_periods, unit=labels.get(plan.period, ''),
+                                    start=plan.trend_from, end=plan.from_date - timedelta(days=1))
 
-    @api.depends('state', 'line_ids.status', 'line_ids.amount', 'line_ids.planned_amount', 'line_ids.date')
-    def _compute_totals(self):
-        today = fields.Date.context_today(self)
-        for plan in self:
-            lines = plan.line_ids
-            counted = lines.filtered(lambda l: l.status in COUNTED)
-            plan.line_count = len(lines)
-            plan.tentative_count = len(lines.filtered(lambda l: l.status == 'tentative'))
-            plan.overdue_count = len(lines.filtered(lambda l: l.status == 'planned' and l.date < today))
-            plan.planned_amount = sum(lines.mapped('planned_amount'))
-            plan.current_amount = sum(counted.mapped('amount'))
-            plan.variance_amount = (plan.current_amount - plan.planned_amount
-                                    if plan.state in ('approved', 'done', 'closed') else 0.0)
-            plan.done_amount = sum(lines.mapped('done_amount'))
-
-    @api.depends('location_plan_ids', 'program_id', 'period', 'from_date', 'plan_kind')
+    @api.depends('location_plan_ids', 'period', 'from_date', 'plan_kind')
     def _compute_location_plans(self):
         for plan in self:
             plan.location_plan_count = len(plan.location_plan_ids)
-            if plan.plan_kind != 'consolidated' or not plan.program_id:
+            if plan.plan_kind != 'consolidated':
                 plan.waiting_plan_ids = False
                 continue
             plan.waiting_plan_ids = self.sudo().search([
-                ('plan_kind', '=', 'location'), ('program_id', '=', plan.program_id.id),
-                ('period', '=', plan.period), ('from_date', '=', plan.from_date), ('state', '=', 'draft')])
+                ('plan_kind', '=', 'location'), ('legacy', '=', False), ('period', '=', plan.period),
+                ('from_date', '=', plan.from_date), ('state', '=', 'draft')])
 
     def _compute_picking_count(self):
         for plan in self:
@@ -241,11 +194,10 @@ class MonthlyPlanning(models.Model):
         label = dict(self._fields['period'].selection).get(self.period, '')
         start = self.from_date.strftime('%d %b %Y') if self.from_date else ''
         if self.plan_kind == 'consolidated':
-            parts = (_('Consolidated'), label.lower(), _('plan'), start, '·', self.program_id.name or '')
+            parts = (_('Consolidated'), label.lower(), _('plan'), start)
         else:
-            node = self.node_id.name or self.warehouse_id.name or ''
-            parts = (label, _('plan'), start, '·' if node else '', node,
-                     '·' if self.program_id else '', self.program_id.name or '')
+            where = self.location_dest_id.display_name or self.warehouse_id.name or ''
+            parts = (label, _('plan'), start, '·' if where else '', where)
         return ' '.join(part for part in parts if part)
 
     def _stock_location(self):
@@ -269,38 +221,28 @@ class MonthlyPlanning(models.Model):
                     'The location %s has no Branch / Site: set the Branch / Site of its warehouse (or tag the '
                     'location) first.', plan.location_dest_id.display_name))
 
-    @api.constrains('program_id', 'plan_kind', 'state')
-    def _check_program(self):
-        if self.env.context.get('planning_migration'):
-            return
-        for plan in self:
-            if not plan.program_id and not plan.legacy:
-                raise ValidationError(_('Choose the program of the plan.'))
-
-    @api.constrains('period', 'from_date', 'node_id', 'program_id', 'state', 'plan_kind')
+    @api.constrains('period', 'from_date', 'location_dest_id', 'plan_kind')
     def _check_overlap(self):
-        # old plans overlapping each other are kept as they are by the upgrade
+        """A location has one plan for any day (a week inside a month would ask
+        twice for the same goods); one consolidated plan per period and start
+        date."""
         if self.env.context.get('planning_migration'):
             return
         for plan in self.filtered(lambda p: p.plan_kind == 'location' and not p.legacy):
             others = self.sudo().search([
                 ('id', '!=', plan.id), ('plan_kind', '=', 'location'), ('legacy', '=', False),
-                ('node_id', '=', plan.node_id.id),
-                ('period', '=', plan.period), ('from_date', '<=', plan.to_date), ('to_date', '>=', plan.from_date)])
-            others = others.filtered(lambda o: not plan.program_ids or not o.program_ids
-                                     or plan.program_ids & o.program_ids)
+                ('location_dest_id', '=', plan.location_dest_id.id),
+                ('from_date', '<=', plan.to_date), ('to_date', '>=', plan.from_date)])
             if others:
                 raise ValidationError(_(
-                    '%(branch)s already has a %(period)s plan of this program on these days: %(plans)s. Plans of '
-                    'the same period cannot overlap (a week inside a month can).',
-                    branch=plan.node_id.display_name,
-                    period=dict(self._fields['period'].selection)[plan.period].lower(),
+                    '%(location)s already has a plan on these days: %(plans)s. A location has one plan for any '
+                    'day.', location=plan.location_dest_id.display_name,
                     plans=', '.join('%s (%s → %s)' % (o.display_name, o.from_date, o.to_date) for o in others)))
-        for plan in self.filtered(lambda p: p.plan_kind == 'consolidated'):
+        for plan in self.filtered(lambda p: p.plan_kind == 'consolidated' and not p.legacy):
             if self.sudo().search_count([('id', '!=', plan.id), ('plan_kind', '=', 'consolidated'),
-                                         ('program_id', '=', plan.program_id.id), ('period', '=', plan.period),
+                                         ('legacy', '=', False), ('period', '=', plan.period),
                                          ('from_date', '=', plan.from_date)]):
-                raise ValidationError(_('There is one consolidated plan per program, period and start date.'))
+                raise ValidationError(_('There is one consolidated plan per period and start date.'))
 
     @api.constrains('from_date')
     def _check_no_backdate(self):
@@ -322,15 +264,11 @@ class MonthlyPlanning(models.Model):
             elif warehouse:
                 # a location plan given only a warehouse (imports, old callers): its stock location
                 vals.setdefault('location_dest_id', warehouse.lot_stock_id.id)
-            if vals.get('program_id'):
-                vals['program_ids'] = [(6, 0, [vals['program_id']])]
         plans = super().create(vals_list)
         for plan in plans.filtered(lambda p: not p.name):
             plan.name = plan._default_name()
-        if not self.env.context.get('planning_migration'):
-            plans._collect_lines()
-            plans.filtered(lambda p: p.plan_kind == 'location' and p.program_id
-                           and not self.env.context.get('planning_no_forecast'))._fill_forecast()
+        if not self.env.context.get('planning_migration') and not self.env.context.get('planning_no_fill'):
+            plans.filtered(lambda p: p.plan_kind == 'location' and not p.legacy)._fill_lines()
         return plans
 
     def write(self, vals):
@@ -349,14 +287,11 @@ class MonthlyPlanning(models.Model):
                 elif plan.state != 'draft' and keys - allowed:
                     raise UserError(_('The plan %s is confirmed: it is changed in Draft only (a Planning Manager '
                                       'sends it back).', plan.display_name))
-        if vals.get('program_id'):
-            vals['program_ids'] = [(6, 0, [vals['program_id']])]
-        moved = set(vals) & {'period', 'from_date', 'location_dest_id', 'warehouse_id', 'program_id', 'program_ids'}
+        moved = set(vals) & {'period', 'from_date', 'location_dest_id'}
         res = super().write(vals)
         if moved and not self.env.context.get('planning_migration'):
-            self._collect_lines(reassign_own=True)
             self.filtered(lambda p: p.plan_kind == 'location' and p.state == 'draft'
-                          and p.program_id)._fill_forecast(refresh=True)
+                          and not p.legacy)._fill_lines(refresh=True)
         return res
 
     def unlink(self):
@@ -366,122 +301,103 @@ class MonthlyPlanning(models.Model):
                     raise UserError(_('A consolidated plan goes away when its location plans are sent back.'))
                 if plan.state != 'draft':
                     raise UserError(_('Only a Draft plan can be deleted: %s is not.', plan.display_name))
-        Line = self.env['planning.line'].sudo().with_context(planning_sync=True, active_test=False)
-        auto = Line.search([('plan_id', 'in', self.ids), ('is_auto', '=', True)])
-        Line.search([('plan_id', 'in', self.ids), ('is_auto', '=', False)]).unlink()
-        res = super().unlink()
-        auto.exists()._assign_plans()
-        return res
+        return super().unlink()
 
     def copy(self, default=None):
         raise UserError(_('Use "Copy to Next Period" to start the next plan.'))
 
-    # ── program lines ──────────────────────────────────────────────────────
-    def _collect_lines(self, reassign_own=False):
-        """The automatic goods lines this location plan covers join it
-        (unassigned ones, and those of a longer plan not yet approved); with
-        reassign_own, its own lines no longer covered move to their right plan."""
-        Line = self.env['planning.line'].sudo().with_context(active_test=False)
-        for plan in self:
-            if plan.state == 'closed' or not plan.node_id or plan.plan_kind != 'location' or plan.legacy:
-                continue
-            domain = [('is_auto', '=', True), ('node_id', '=', plan.node_id.id), ('kind', '=', 'goods'),
-                      ('date', '>=', plan.from_date), ('date', '<=', plan.to_date)]
-            if plan.program_ids:
-                domain.append(('program_id', 'in', plan.program_ids.ids))
-            lines = Line.search(domain)
-            if reassign_own:
-                lines |= Line.search([('plan_id', '=', plan.id), ('is_auto', '=', True)])
-            lines._assign_plans()
-
-    def action_refresh(self):
-        """Re-check the program lines of this plan's Branch / Site, then the
-        forecast (a Draft location plan)."""
-        for plan in self:
-            if plan.plan_kind != 'location':
-                continue
-            self.env['planning.line']._resync(node=plan.node_id)
-            plan._collect_lines(reassign_own=True)
-            if plan.state == 'draft' and plan.program_id:
-                plan._fill_forecast(refresh=True)
-        return True
-
-    # ── forecast ───────────────────────────────────────────────────────────
-    def _forecast(self):
-        """{product: {committed, pending, carried, history}} of this location
-        plan, by its program's planning mode:
-        - Automatic: the goods lines of its program, Branch / Site and period;
-        - Manual: the average transferred in its last plans;
-        - Both: the program lines, and the average of the last plans for the
-          products without program lines."""
+    # ── trend ──────────────────────────────────────────────────────────────
+    def _trend_windows(self):
+        """[(first day, last day)] of the earlier periods of the same length
+        the Avg. Used is read from, the latest first (Settings: how many).
+        Periods before the location's first stock move are left out: a new
+        location is not averaged with periods it did not exist in."""
         self.ensure_one()
-        mode = self.program_id.planning_mode or 'manual'
-        result = defaultdict(lambda: dict.fromkeys(('committed', 'pending', 'carried', 'history'), 0.0))
-        if mode in ('auto', 'both'):
-            Line = self.env['planning.line'].sudo()
-            base = [('program_id', '=', self.program_id.id), ('node_id', '=', self.node_id.id),
-                    ('kind', '=', 'goods'), ('product_id', '!=', False), ('direction', '=', 'out')]
-            parts = {
-                'committed': [('status', '=', 'planned'), ('date', '>=', self.from_date),
-                              ('date', '<=', self.to_date)],
-                'pending': [('status', '=', 'tentative'), ('date', '>=', self.from_date),
-                            ('date', '<=', self.to_date)],
-                'carried': [('status', '=', 'planned'), ('date', '<', self.from_date)],
-            }
-            for key, domain in parts.items():
-                for product, quantity in Line._read_group(base + domain, ['product_id'], ['quantity:sum']):
-                    result[product][key] += quantity
-        if mode in ('manual', 'both'):
-            from_records = set(result)
-            for product, average in self._history().items():
-                if product not in from_records:
-                    result[product]['history'] = average
-        return result
+        count = max(self.env.company.planning_trend_periods or 3, 1)
+        step = period_step(self.period)
+        windows = []
+        for n in range(1, count + 1):
+            start = self.from_date - step * n
+            end = self.from_date - step * (n - 1) - timedelta(days=1)
+            windows.append((start, end))
+        first = self.env['stock.move'].sudo().search([
+            ('state', '=', 'done'), '|', ('location_id', 'child_of', self.location_dest_id.id),
+            ('location_dest_id', 'child_of', self.location_dest_id.id)], order='date asc', limit=1)
+        if not first:
+            return []
+        first_day = fields.Date.context_today(self, first.date)
+        return [(start, end) for start, end in windows if end >= first_day]
 
-    def _history(self):
-        """{product: average transferred} over the last plans of the same
-        program, Branch / Site and period."""
+    def _used(self, date_from, date_to):
+        """{product: quantity} used at this plan's location from ``date_from``
+        to ``date_to``: what left it to be given out or consumed (customers,
+        beneficiaries, kitchen, production), less what came back from there
+        (returns). Transfers to other locations, stock counts and scrap are
+        not use. In each product's own unit."""
         self.ensure_one()
-        earlier = self.sudo().search([
-            ('plan_kind', '=', 'location'), ('program_id', '=', self.program_id.id),
-            ('node_id', '=', self.node_id.id), ('period', '=', self.period),
-            ('from_date', '<', self.from_date), ('state', 'in', ('approved', 'done', 'closed')),
-            ('id', '!=', self._origin.id or 0)], order='from_date desc', limit=HISTORY_PLANS)
-        if not earlier:
-            return {}
+        Move = self.env['stock.move'].sudo()
+        start = datetime.combine(date_from, time.min)
+        end = datetime.combine(date_to + timedelta(days=1), time.min)
+        location = self.location_dest_id
+        base = [('state', '=', 'done'), ('date', '>=', start), ('date', '<', end),
+                ('product_id.type', 'in', ('product', 'consu'))]
+        used = defaultdict(float)
+        for product, quantity in Move._read_group(base + [
+                ('location_id', 'child_of', location.id), ('location_dest_id.usage', 'in', USED_USAGES)],
+                ['product_id'], ['product_qty:sum']):
+            used[product] += quantity
+        for product, quantity in Move._read_group(base + [
+                ('location_dest_id', 'child_of', location.id), ('location_id.usage', 'in', USED_USAGES),
+                ('origin_returned_move_id', '!=', False)], ['product_id'], ['product_qty:sum']):
+            used[product] -= quantity
+        return {product: qty for product, qty in used.items() if qty > 0}
+
+    def _trend(self):
+        """({product: average used per period}, windows)."""
+        self.ensure_one()
+        windows = self._trend_windows()
         totals = defaultdict(float)
-        for line in earlier.product_line_ids:
-            totals[line.product_id] += line.transferred_qty
-        result = {}
-        for product, total in totals.items():
-            rounding = product.uom_id.rounding or 0.01
-            result[product] = float_round(total / len(earlier), precision_rounding=rounding)
-        return result
+        for start, end in windows:
+            for product, quantity in self._used(start, end).items():
+                totals[product] += quantity
+        average = {product: total / len(windows) for product, total in totals.items()} if windows else {}
+        return average, windows
 
-    def _fill_forecast(self, refresh=False):
-        """Fill the product lines from the forecast: new products get a line,
-        the forecast columns are updated, Requested Qty starts at Suggested
-        (Forecast − On Hand) unless the user typed it. Lines no longer in the
-        forecast and never typed are removed."""
+    def _on_hand(self, products):
+        """{product: quantity} on hand at this plan's stock location (and
+        below it), read from the stock now."""
+        self.ensure_one()
+        location = self._stock_location()
+        if not location or not products:
+            return {}
+        groups = self.env['stock.quant'].sudo()._read_group(
+            [('location_id', 'child_of', location.id), ('product_id', 'in', [p.id for p in products])],
+            ['product_id'], ['quantity:sum'])
+        return {product: quantity for product, quantity in groups}
+
+    def _fill_lines(self, refresh=False):
+        """Fill the lines of Draft location plans from the trend: a line per
+        product the location used, Avg. Used and Suggested (Avg. Used, +/-
+        the adjustment of the Settings, − On Hand, rounded up) updated;
+        Requested Qty follows Suggested unless the user typed it. On refresh,
+        the lines no longer used and never typed go away."""
         Product = self.env['monthly.planning.product'].with_context(planning_sync=True)
+        adjust = 1.0 + (self.env.company.planning_trend_adjust or 0.0) / 100.0
         for plan in self:
-            if plan.plan_kind != 'location' or plan.state != 'draft' or not plan.program_id:
+            if plan.plan_kind != 'location' or plan.state != 'draft' or plan.legacy or not plan.location_dest_id:
                 continue
-            if plan.planning_mode != plan.program_id.planning_mode:
-                plan.with_context(planning_sync=True).planning_mode = plan.program_id.planning_mode
-            forecast = plan._forecast()
-            location = plan._stock_location()
+            average, windows = plan._trend()
+            plan.with_context(planning_sync=True).write({
+                'trend_from': windows[-1][0] if windows else False, 'trend_periods': len(windows)})
+            on_hand_of = plan._on_hand(list(average))
             existing = {line.product_id: line for line in plan.product_line_ids}
             creates = []
-            for product, parts in sorted(forecast.items(), key=lambda item: item[0].display_name or ''):
-                on_hand = (product.with_context(location=location.id).qty_available
-                           if location and product.type == 'product' else 0.0)
-                total = sum(parts.values())
-                rounding = product.uom_id.rounding or 0.01
-                suggested = float_round(max(total - max(on_hand, 0.0), 0.0), precision_rounding=rounding)
-                vals = {'committed_qty': parts['committed'], 'pending_qty': parts['pending'],
-                        'carried_qty': parts['carried'], 'history_qty': parts['history'],
-                        'from_history': bool(parts['history']), 'suggested_qty': suggested}
+            for product in sorted(average, key=lambda p: p.display_name or ''):
+                uom = product.uom_id
+                used = float_round(average[product], precision_rounding=uom.rounding or 0.01)
+                on_hand = on_hand_of.get(product, 0.0)
+                suggested = round_up(max(average[product] * adjust - max(on_hand, 0.0), 0.0), uom)
+                vals = {'used_qty': used, 'suggested_qty': suggested}
                 line = existing.pop(product, None)
                 if line:
                     if not line.requested_edited:
@@ -492,18 +408,20 @@ class MonthlyPlanning(models.Model):
             if creates:
                 Product.create(creates)
             if refresh:
-                # products that left the forecast: zero, kept only when typed
                 for line in existing.values():
                     if line.requested_edited:
-                        line.with_context(planning_sync=True).write(dict.fromkeys(
-                            ('committed_qty', 'pending_qty', 'carried_qty', 'history_qty', 'suggested_qty'), 0.0))
+                        line.with_context(planning_sync=True).write({'used_qty': 0.0, 'suggested_qty': 0.0})
                     else:
                         line.with_context(planning_sync=True).unlink()
 
-    def action_fill_forecast(self):
+    def action_refresh(self):
+        """Draft location plan: read the trend again (the quantities typed by
+        hand are kept)."""
         self._require(USER, _('refresh plans'))
+        self._require_kind('location')
         self._require_state(('draft',), _('refreshed'))
-        return self.action_refresh()
+        self._fill_lines(refresh=True)
+        return True
 
     # ── steps ──────────────────────────────────────────────────────────────
     def _require(self, group, action):
@@ -524,7 +442,7 @@ class MonthlyPlanning(models.Model):
 
     def action_submit(self):
         """Location user: Confirm. The plan joins the consolidated plan of its
-        program, period and start date (created when it is the first)."""
+        period and start date (created when it is the first)."""
         self._require(USER, _('confirm plans'))
         self._require_kind('location')
         self._require_state(('draft',), _('confirmed'))
@@ -533,16 +451,24 @@ class MonthlyPlanning(models.Model):
                 raise UserError(_('%s has ended: it cannot be confirmed.', plan.display_name))
             if not plan.product_line_ids.filtered(lambda l: l.requested_qty > 0):
                 raise UserError(_('%s requests nothing: type a Requested Qty first.', plan.display_name))
+            plan._central_store()
             plan.write({'state': 'submitted', 'submitted_by_id': self.env.uid})
             plan.sudo()._join_consolidated()
         return True
 
+    def _central_store(self):
+        store = self.env.company.sudo().planning_source_location_id
+        if not store:
+            raise UserError(_('Set the Central Store (where the planned goods are sent from) in Planning › '
+                              'Configuration › Settings first.'))
+        return store
+
     def _consolidated_vals(self):
         self.ensure_one()
-        source = self.program_id.source_location_id or self.warehouse_id.lot_stock_id
+        source = self._central_store()
         return {
-            'plan_kind': 'consolidated', 'program_id': self.program_id.id, 'period': self.period,
-            'from_date': self.from_date, 'warehouse_id': (source.warehouse_id or self.warehouse_id).id,
+            'plan_kind': 'consolidated', 'period': self.period, 'from_date': self.from_date,
+            'warehouse_id': (source.warehouse_id or self.warehouse_id).id,
             'source_location_id': source.id, 'location_dest_id': source.id, 'state': 'submitted',
         }
 
@@ -550,7 +476,7 @@ class MonthlyPlanning(models.Model):
         """(superuser) This confirmed location plan joins its consolidated plan."""
         self.ensure_one()
         Plan = self.with_context(planning_sync=True)
-        consolidated = Plan.search([('plan_kind', '=', 'consolidated'), ('program_id', '=', self.program_id.id),
+        consolidated = Plan.search([('plan_kind', '=', 'consolidated'), ('legacy', '=', False),
                                     ('period', '=', self.period), ('from_date', '=', self.from_date)], limit=1)
         if consolidated and consolidated.state not in OPEN_STEPS:
             raise UserError(_('%(plan)s is already approved by the HOD: a new location plan cannot join it. '
@@ -612,19 +538,9 @@ class MonthlyPlanning(models.Model):
             plan.with_context(planning_sync=True).write(vals)
             for location in plan.location_plan_ids.sudo():
                 location.with_context(planning_sync=True).write(vals)
-                location._freeze_program_lines()
                 location.message_post(body=_('Approved by the HOD in %s: the approved quantities are set and '
                                              'locked. Transfers can start.', plan._get_html_link()))
         return True
-
-    def _freeze_program_lines(self):
-        """The figures of every counted program line are frozen (variance)."""
-        self.ensure_one()
-        Line = self.env['planning.line'].sudo().with_context(planning_sync=True)
-        for line in Line.browse(self.line_ids.ids):
-            counted = line.status in COUNTED
-            line.write({'frozen': counted, 'planned_qty': line.quantity if counted else 0.0,
-                        'planned_amount': line.amount if counted else 0.0})
 
     def action_withdraw(self):
         """Location user: takes a confirmed plan back to Draft while the HOD
@@ -650,8 +566,7 @@ class MonthlyPlanning(models.Model):
             plan.message_post(body=_('Back to Draft. Reason: %s', reason))
         for cons in consolidated:
             cons.message_post(body=_('Left the plan: %(plans)s. Reason: %(reason)s',
-                                     plans=', '.join(self.mapped('display_name')),
-                                     reason=reason))
+                                     plans=', '.join(self.mapped('display_name')), reason=reason))
             if not cons.location_plan_ids:
                 cons.with_context(planning_sync=True).unlink()
                 continue
@@ -699,8 +614,6 @@ class MonthlyPlanning(models.Model):
         if locations.product_line_ids.move_ids.filtered(lambda m: m.state != 'cancel'):
             raise UserError(_('%s has transfers already: it cannot go back to the HOD.', self.display_name))
         locations.product_line_ids.with_context(planning_sync=True).write({'approved_qty': 0.0, 'transfer_qty': 0.0})
-        Line = self.env['planning.line'].sudo().with_context(planning_sync=True)
-        Line.browse(locations.line_ids.ids).write({'frozen': False, 'planned_qty': 0.0, 'planned_amount': 0.0})
         reset = {'approved_by_id': False, 'approved_on': False}
         locations.with_context(planning_sync=True).write(dict(reset, state='submitted'))
         self.with_context(planning_sync=True).write(dict(reset, state='manager'))
@@ -742,16 +655,13 @@ class MonthlyPlanning(models.Model):
 
     # ── copy to next period ────────────────────────────────────────────────
     def action_copy_next(self):
-        """The next location plan (start = end + 1 day), same Branch / Site,
-        warehouse, location and program; its forecast is filled."""
+        """The next location plan of the same location and period (start = end
+        + 1 day); its lines are filled from the trend."""
         self.ensure_one()
         self._require(USER, _('create plans'))
         self._require_kind('location')
-        start = self.to_date + timedelta(days=1)
-        next_plan = self.create({
-            'period': self.period, 'from_date': start,
-            'program_id': self.program_id.id, 'location_dest_id': self.location_dest_id.id,
-        })
+        next_plan = self.create({'period': self.period, 'from_date': self.to_date + timedelta(days=1),
+                                 'location_dest_id': self.location_dest_id.id})
         next_plan.message_post(body=_('Copied from %s.', self._get_html_link()))
         return {'type': 'ir.actions.act_window', 'res_model': self._name, 'res_id': next_plan.id,
                 'view_mode': 'form', 'target': 'current'}
@@ -784,17 +694,6 @@ class MonthlyPlanning(models.Model):
             'res_model': 'monthly.planning.pr.wizard', 'view_mode': 'form', 'target': 'new',
             'context': {'planning_product_ids': lines.ids, 'default_mode': mode,
                         'default_origin': self.display_name},
-        }
-
-    def action_open_lines(self):
-        self.ensure_one()
-        return {
-            'type': 'ir.actions.act_window', 'name': _('Program lines of %s', self.display_name),
-            'res_model': 'planning.line', 'view_mode': 'tree,pivot,graph,form',
-            'domain': [('plan_id', '=', self.id)],
-            'context': dict({'create': False},
-                            **({'search_default_%s' % self.env.context['planning_filter']: 1}
-                               if self.env.context.get('planning_filter') else {})),
         }
 
     def action_open_location_plans(self):

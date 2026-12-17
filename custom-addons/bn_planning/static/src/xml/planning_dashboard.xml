@@ -41,15 +41,7 @@
                         </div>
                     </div>
                     <div class="d-flex flex-wrap gap-2 align-items-center">
-                        <label class="fw-bold m-0 small">Program:</label>
-                        <select class="form-select form-select-sm" name="program_id"
-                                t-model="state.program_id" t-on-change="loadData">
-                            <option value="">All</option>
-                            <t t-foreach="state.options.programs" t-as="p" t-key="p.id">
-                                <option t-att-value="p.id" t-esc="p.name"/>
-                            </t>
-                        </select>
-                        <label class="fw-bold m-0 small ms-2">Plan:</label>
+                        <label class="fw-bold m-0 small">Plan:</label>
                         <select class="form-select form-select-sm" name="plan_kind"
                                 t-model="state.plan_kind" t-on-change="loadData">
                             <option value="">Location + Consolidated</option>
@@ -98,26 +90,13 @@
                     </t>
                 </div>
 
-                <!-- program lines and cash -->
-                <h5 class="text-muted mb-2">Program lines and cash forecast</h5>
-                <div class="row g-3 mb-4">
-                    <t t-foreach="data.cards.lines" t-as="card" t-key="card.key">
-                        <t t-call="bn_planning.PlanningDashboardCard"/>
-                    </t>
-                    <t t-foreach="data.cards.money" t-as="card" t-key="card.key">
-                        <t t-call="bn_planning.PlanningDashboardCard">
-                            <t t-set="is_money" t-value="true"/>
-                        </t>
-                    </t>
-                </div>
-
                 <!-- charts -->
                 <div class="row g-3 mb-4">
                     <div class="col-lg-8">
                         <div class="card shadow-sm border-0 h-100">
-                            <div class="card-header bg-white fw-bold">Requested vs Approved vs Transferred per program (at cost)</div>
+                            <div class="card-header bg-white fw-bold">Requested vs Approved vs Transferred per Branch / Site (at cost)</div>
                             <div class="card-body">
-                                <div t-if="data.by_program.labels.length" class="o_pd_chart"><canvas t-ref="programChart"/></div>
+                                <div t-if="data.by_node.labels.length" class="o_pd_chart"><canvas t-ref="nodeChart"/></div>
                                 <div t-else="" class="text-muted text-center p-5">No location plans in these dates.</div>
                             </div>
                         </div>
@@ -133,16 +112,10 @@
                     </div>
                 </div>
                 <div class="row g-3 mb-4">
-                    <div class="col-lg-6">
+                    <div class="col-12">
                         <div class="card shadow-sm border-0 h-100">
                             <div class="card-header bg-white fw-bold">Transfers to the locations (at cost)</div>
                             <div class="card-body"><div class="o_pd_chart"><canvas t-ref="transferChart"/></div></div>
-                        </div>
-                    </div>
-                    <div class="col-lg-6">
-                        <div class="card shadow-sm border-0 h-100">
-                            <div class="card-header bg-white fw-bold">Cash forecast: in and out</div>
-                            <div class="card-body"><div class="o_pd_chart"><canvas t-ref="cashChart"/></div></div>
                         </div>
                     </div>
                 </div>
@@ -193,7 +166,7 @@
                                     <thead class="table-light">
                                         <tr>
                                             <th>Plan</th>
-                                            <th>Program</th>
+                                            <th>Location</th>
                                             <th>Branch / Site</th>
                                             <th>Start</th>
                                             <th>Status</th>
@@ -207,7 +180,7 @@
                                                 <span t-esc="plan.name"/>
                                                 <div class="small text-muted" t-esc="plan.kind"/>
                                             </td>
-                                            <td t-esc="plan.program"/>
+                                            <td t-esc="plan.location or '—'"/>
                                             <td t-esc="plan.node or '—'"/>
                                             <td t-esc="plan.from_date"/>
                                             <td>
@@ -236,7 +209,7 @@
                 <div class="card-body d-flex align-items-center gap-3">
                     <div class="o_pd_icon flex-shrink-0"><i t-attf-class="fa #{card.icon}"/></div>
                     <div>
-                        <div t-attf-class="o_pd_value #{is_money ? 'o_pd_money' : ''}" t-esc="is_money ? money(card.amount) : number(card.count)"/>
+                        <div class="o_pd_value" t-esc="number(card.count)"/>
                         <div class="small text-muted" t-esc="card.label"/>
                     </div>
                 </div>

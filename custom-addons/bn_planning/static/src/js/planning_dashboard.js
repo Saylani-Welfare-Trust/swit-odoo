@@ -6,8 +6,7 @@ import { loadBundle, loadJS } from "@web/core/assets";
 import { Component, onWillStart, useEffect, useRef, useState } from "@odoo/owl";
 
 const STORAGE_KEY = "bn_planning_dashboard_filters";
-const FILTER_KEYS = ["date_from", "date_to", "active_preset", "program_id", "province_id", "city_id",
-    "branch_id", "plan_kind"];
+const FILTER_KEYS = ["date_from", "date_to", "active_preset", "province_id", "city_id", "branch_id", "plan_kind"];
 
 function iso(d) {
     const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -15,8 +14,8 @@ function iso(d) {
     return `${d.getFullYear()}-${m}-${day}`;
 }
 
-/** Planning Dashboard: plans by step, program lines due, cash forecast,
- *  charts and the latest plans, in the look of the bn_dashboard screens. */
+/** Planning Dashboard: plans by step, charts per Branch / Site and status,
+ *  transfers and the latest plans, in the look of the bn_dashboard screens. */
 export class PlanningDashboard extends Component {
     static template = "bn_planning.PlanningDashboard";
     static props = ["*"];
@@ -24,10 +23,9 @@ export class PlanningDashboard extends Component {
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
-        this.programRef = useRef("programChart");
+        this.nodeRef = useRef("nodeChart");
         this.stateRef = useRef("stateChart");
         this.transferRef = useRef("transferChart");
-        this.cashRef = useRef("cashChart");
         this.charts = {};
 
         const today = new Date();
@@ -40,11 +38,10 @@ export class PlanningDashboard extends Component {
         this.state = useState({
             loading: true,
             data: null,
-            options: { programs: [], provinces: [], cities: [], branches: [] },
+            options: { provinces: [], cities: [], branches: [] },
             date_from: iso(new Date(today.getFullYear(), today.getMonth(), 1)),
             date_to: iso(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
             active_preset: "this_month",
-            program_id: "",
             province_id: "",
             city_id: "",
             branch_id: "",
@@ -167,7 +164,7 @@ export class PlanningDashboard extends Component {
         Object.assign(this.state, {
             date_from: iso(new Date(today.getFullYear(), today.getMonth(), 1)),
             date_to: iso(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
-            active_preset: "this_month", program_id: "", province_id: "", city_id: "", branch_id: "",
+            active_preset: "this_month", province_id: "", city_id: "", branch_id: "",
             plan_kind: "",
         });
         this.loadData();
@@ -183,13 +180,12 @@ export class PlanningDashboard extends Component {
 
     // ── drill-down ───────────────────────────────────────────────────────
     openCard(card) {
-        const isPlan = card.model === "monthly.planning";
         this.action.doAction({
             type: "ir.actions.act_window",
             name: card.label,
             res_model: card.model,
             domain: card.domain,
-            views: isPlan ? [[false, "list"], [false, "form"]] : [[false, "list"], [false, "pivot"], [false, "form"]],
+            views: [[false, "list"], [false, "form"]],
             context: { create: false },
             target: "current",
         });
@@ -243,19 +239,19 @@ export class PlanningDashboard extends Component {
         }
         const data = this.state.data;
         const money = (value) => this.money(value);
-        const moneyAxis = { y: { beginAtZero: true, ticks: { callback: (v) => money(v) } } };
+        const moneyAxis = { y: { beginAtZero: true, ticks: { precision: 0, callback: (v) => money(v) } } };
         const moneyTooltip = {
             tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${money(ctx.parsed.y)}` } },
         };
-        if (this.programRef.el) {
-            this.charts.program = new Chart(this.programRef.el, {
+        if (this.nodeRef.el) {
+            this.charts.node = new Chart(this.nodeRef.el, {
                 type: "bar",
                 data: {
-                    labels: data.by_program.labels,
+                    labels: data.by_node.labels,
                     datasets: [
-                        { label: "Requested", data: data.by_program.requested, backgroundColor: "#adb5bd" },
-                        { label: "Approved", data: data.by_program.approved, backgroundColor: "#0d6efd" },
-                        { label: "Transferred", data: data.by_program.transferred, backgroundColor: "#198754" },
+                        { label: "Requested", data: data.by_node.requested, backgroundColor: "#adb5bd" },
+                        { label: "Approved", data: data.by_node.approved, backgroundColor: "#0d6efd" },
+                        { label: "Transferred", data: data.by_node.transferred, backgroundColor: "#198754" },
                     ],
                 },
                 options: { responsive: true, maintainAspectRatio: false, scales: moneyAxis, plugins: moneyTooltip },
@@ -283,19 +279,6 @@ export class PlanningDashboard extends Component {
                         label: "Transferred (at cost)", data: data.transfers.values, borderColor: "#198754",
                         backgroundColor: "rgba(25, 135, 84, 0.15)", fill: true, tension: 0.3,
                     }],
-                },
-                options: { responsive: true, maintainAspectRatio: false, scales: moneyAxis, plugins: moneyTooltip },
-            });
-        }
-        if (this.cashRef.el) {
-            this.charts.cash = new Chart(this.cashRef.el, {
-                type: "bar",
-                data: {
-                    labels: data.cash.labels,
-                    datasets: [
-                        { label: "Cash In", data: data.cash.cash_in, backgroundColor: "#198754" },
-                        { label: "Cash Out", data: data.cash.cash_out, backgroundColor: "#dc3545" },
-                    ],
                 },
                 options: { responsive: true, maintainAspectRatio: false, scales: moneyAxis, plugins: moneyTooltip },
             });

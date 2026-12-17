@@ -54,14 +54,7 @@
         <field name="name">Finance Approver</field>
         <field name="category_id" ref="module_category_planning"/>
         <field name="implied_ids" eval="[(5, 0, 0)]"/>
-        <field name="comment">Reads every plan of their Branches / Sites and the Cash Forecast.</field>
-    </record>
-
-    <record id="group_planning_report_viewer" model="res.groups">
-        <field name="name">Planning Summary Report (Inventory)</field>
-        <field name="category_id" ref="module_category_planning"/>
-        <field name="implied_ids" eval="[(5, 0, 0)]"/>
-        <field name="comment">Inventory &gt; Reporting &gt; Planning Summary.</field>
+        <field name="comment">Reads every plan of their Branches / Sites.</field>
     </record>
 
     <!-- "Monthly Planning" was also the menu: on this first upgrade its users get the Menu group. -->

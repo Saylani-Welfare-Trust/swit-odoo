@@ -1,9 +1,9 @@
 """The product lines of a plan.
 
-A Location Plan has one line per product: its forecast (from the programs'
-goods lines of its Branch / Site and period, or from history), the quantity
-the location requests, the quantity approved for it (its share of the HOD's
-figure) and what was transferred to it. A Consolidated Plan has one line per
+A Location Plan has one line per product: what the location used on average
+in its last periods (Avg. Used), the quantity it requests, the quantity
+approved for it (its share of the HOD's figure) and what was transferred to
+it. A Consolidated Plan has one line per
 product too: the sum of its location plans, and the HOD's approved quantity.
 """
 import math
@@ -13,9 +13,9 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import float_compare, float_is_zero, float_round
 
 HOD = 'bn_planning.group_planning_hod'
-# what the system writes (forecast, shares); never typed by a planner
-SYSTEM_FIELDS = {'committed_qty', 'pending_qty', 'carried_qty', 'history_qty', 'from_history', 'suggested_qty',
-                 'consolidated_line_id', 'requested_edited'}
+# what the system writes (trend, shares); never typed by a planner
+SYSTEM_FIELDS = {'used_qty', 'suggested_qty', 'consolidated_line_id', 'requested_edited'}
+SUMMED = ('used_qty', 'suggested_qty', 'requested_qty')
 
 
 def share_out(total, weights, rounding):
@@ -48,35 +48,23 @@ class PlanningProduct(models.Model):
     plan_kind = fields.Selection(related='plan_id.plan_kind', store=True)
     plan_state = fields.Selection(related='plan_id.state', string='Plan Status')
     node_id = fields.Many2one(related='plan_id.node_id', store=True, index=True, string='Branch / Site')
-    program_id = fields.Many2one(related='plan_id.program_id', store=True, string='Program')
     sequence = fields.Integer(default=10)
     product_id = fields.Many2one('product.product', string='Product', required=True, index=True,
                                  domain="[('type', 'in', ('product', 'consu'))]")
     uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 
-    # ── forecast (written by Fill / Refresh Forecast) ─────────────────────
-    committed_qty = fields.Float('Committed', digits='Product Unit of Measure', readonly=True,
-                                 compute='_compute_from_locations', store=True, recursive=True,
-                                 help='Approved program lines due in the plan period.')
-    pending_qty = fields.Float('Pending Approval', digits='Product Unit of Measure', readonly=True,
-                               compute='_compute_from_locations', store=True, recursive=True,
-                               help='Program lines due in the period whose application is not approved yet.')
-    carried_qty = fields.Float('Carried Over', digits='Product Unit of Measure', readonly=True,
-                               compute='_compute_from_locations', store=True, recursive=True,
-                               help='Approved program lines of earlier periods not given out yet.')
-    history_qty = fields.Float('History', digits='Product Unit of Measure', readonly=True,
-                               compute='_compute_from_locations', store=True, recursive=True,
-                               help='No program lines: the average transferred in the last 3 plans of the same '
-                                    'period.')
-    from_history = fields.Boolean('From History', readonly=True)
-    forecast_qty = fields.Float('Forecast', digits='Product Unit of Measure', compute='_compute_forecast',
-                                store=True)
+    # ── trend (written when the plan is filled or refreshed) ──────────────
+    used_qty = fields.Float('Avg. Used', digits='Product Unit of Measure', readonly=True,
+                            compute='_compute_from_locations', store=True, recursive=True,
+                            help='The average quantity the location used per period over its last periods of '
+                                 'the same length (given out or consumed, less returns).')
     on_hand_qty = fields.Float('On Hand', digits='Product Unit of Measure', compute='_compute_on_hand_qty',
                                compute_sudo=True,
                                help='Location plan: on hand at its location. Consolidated plan: at its source.')
     suggested_qty = fields.Float('Suggested', digits='Product Unit of Measure', readonly=True,
                                  compute='_compute_from_locations', store=True, recursive=True,
-                                 help='Forecast − On Hand at the time of the forecast (never below 0).')
+                                 help='Avg. Used (+/- the adjustment of the Settings) − On Hand when the plan was '
+                                      'filled, never below 0, rounded up.')
 
     # ── what is asked, approved, transferred ──────────────────────────────
     requested_qty = fields.Float('Requested Qty', digits='Product Unit of Measure',
@@ -84,7 +72,7 @@ class PlanningProduct(models.Model):
                                  help='Location plan: typed by the location (starts at Suggested). '
                                       'Consolidated plan: the sum of its location plans.')
     requested_edited = fields.Boolean(readonly=True, copy=False,
-                                      help='Typed by the user: a forecast refresh keeps it.')
+                                      help='Typed by the user: a refresh keeps it.')
     approved_qty = fields.Float('Approved Qty', digits='Product Unit of Measure', copy=False,
                                 help='Consolidated plan: set by the HOD. Location plan: its share of the HOD '
                                      'figure, in proportion to what it requested.')
@@ -118,27 +106,15 @@ class PlanningProduct(models.Model):
     ]
 
     # ── computes ───────────────────────────────────────────────────────────
-    @api.depends('location_line_ids.requested_qty', 'location_line_ids.committed_qty',
-                 'location_line_ids.pending_qty', 'location_line_ids.carried_qty', 'location_line_ids.history_qty',
+    @api.depends('location_line_ids.requested_qty', 'location_line_ids.used_qty',
                  'location_line_ids.suggested_qty', 'plan_kind')
     def _compute_from_locations(self):
         """A consolidated line adds up its location lines; a location line
         keeps what was written on it."""
         for line in self:
-            if line.plan_kind != 'consolidated':
-                for name in ('committed_qty', 'pending_qty', 'carried_qty', 'history_qty', 'suggested_qty',
-                             'requested_qty'):
-                    line[name] = line[name]
-                continue
-            locations = line.location_line_ids
-            for name in ('committed_qty', 'pending_qty', 'carried_qty', 'history_qty', 'suggested_qty',
-                         'requested_qty'):
-                line[name] = sum(locations.mapped(name))
-
-    @api.depends('committed_qty', 'pending_qty', 'carried_qty', 'history_qty')
-    def _compute_forecast(self):
-        for line in self:
-            line.forecast_qty = line.committed_qty + line.pending_qty + line.carried_qty + line.history_qty
+            for name in SUMMED:
+                line[name] = (sum(line.location_line_ids.mapped(name)) if line.plan_kind == 'consolidated'
+                              else line[name])
 
     @api.depends('product_id', 'plan_id.location_dest_id', 'plan_id.source_location_id', 'plan_kind')
     def _compute_on_hand_qty(self):
@@ -176,7 +152,7 @@ class PlanningProduct(models.Model):
             return
         keys = set(keys) - {'remarks', 'sequence'}
         if keys & SYSTEM_FIELDS:
-            raise UserError(_('The forecast columns are filled by the system: use Refresh Forecast.'))
+            raise UserError(_('Avg. Used and Suggested are filled by the system: use Refresh.'))
         for line in self:
             plan = line.plan_id
             if plan.plan_kind == 'consolidated':
@@ -192,11 +168,6 @@ class PlanningProduct(models.Model):
             if plan.state == 'draft':
                 if keys - {'product_id', 'requested_qty', 'plan_id'}:
                     raise UserError(_('In Draft, the products and their Requested Qty are changed.'))
-                if (creating or 'product_id' in keys) and plan.program_id.planning_mode == 'auto':
-                    raise UserError(_('%(program)s is planned automatically: its products come from the '
-                                      'program records, only their quantities are changed. To add other '
-                                      'products, set its Planning Mode to Both (Configuration › Planning '
-                                      'Setup).', program=plan.program_id.name))
             elif plan.state == 'approved':
                 if keys - {'transfer_qty'}:
                     raise UserError(_('%s is approved: its quantities are locked. Only Transfer Qty is typed.',

@@ -1,12 +1,8 @@
 from odoo import _, models, fields
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import ValidationError
 from datetime import datetime, date
 import base64
 from io import BytesIO
-import logging
-
-_logger = logging.getLogger(__name__)
-
 try:
     import openpyxl
 except ImportError:
@@ -27,23 +23,6 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
     )
 
     # ─────────────────── helpers ───────────────────
-    def _import_location(self, planning, value):
-        """The location of an imported row: its full name (WH/Stock/...), else its
-        name, in the planning's warehouse first. Never the first of several
-        locations of that name across the country."""
-        Location = self.env['stock.location']
-        locations = Location.search([('complete_name', '=ilike', value)])
-        if not locations:
-            locations = Location.search([('name', '=ilike', value)])
-            warehouse = planning.warehouse_id
-            if len(locations) > 1 and warehouse:
-                locations = locations.filtered(lambda l: l.warehouse_id == warehouse) or locations
-        if len(locations) != 1:
-            raise UserError(_('Location "%(value)s": %(problem)s Use its full name (for example WH/Stock/Livestock).',
-                              value=value,
-                              problem=_('not found.') if not locations else _('several locations have this name.')))
-        return locations
-
     def _parse_date(self, value):
         if not value:
             return False
@@ -73,22 +52,9 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
             product = Product.search([('name', 'ilike', val)], limit=1)
         return product
 
-    def _match_sheet_to_program(self, sheet_name, programs):
-        """The manual program of a sheet: its name or code ("Kitchen",
-        "Kitchen Planning", "donation_in_kind"...)."""
-        sname = (sheet_name or '').strip().lower()
-        for suffix in (' planning', '_planning'):
-            if sname.endswith(suffix):
-                sname = sname[:-len(suffix)].strip()
-        for program in programs:
-            if sname in ((program.name or '').strip().lower(), program.code.lower(),
-                         program.code.replace('_', ' ').lower()):
-                return program
-        return None
-
     # ─────────────────── main action ───────────────────
     def action_import(self):
-        """The sheet of the plan's program: its rows (Date, Product, Quantity)
+        """The first sheet of the file: its rows (Date, Product, Quantity)
         inside the plan's dates are added up per product into Requested Qty."""
         self.ensure_one()
 
@@ -98,10 +64,6 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
         mp = self.monthly_planning_id
         if mp.plan_kind != 'location' or mp.state != 'draft':
             raise ValidationError(_('Quantities are imported into a Location Plan in Draft.'))
-        if mp.program_id.planning_mode == 'auto':
-            raise ValidationError(_('%s is planned automatically from its program records: nothing is imported. '
-                                    'Set its Planning Mode to Manual or Both to import quantities.',
-                                    mp.program_id.name))
 
         try:
             raw = base64.b64decode(self.file_data)
@@ -109,17 +71,11 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
         except Exception as e:
             raise ValidationError(_('Could not read the Excel file:\n%s', e))
 
-        program = mp.program_id
         today = fields.Date.context_today(self)
         skipped = out_of_range = 0
         errors = []
         totals = {}
-        found = False
-        for sheet_name in wb.sheetnames:
-            if self._match_sheet_to_program(sheet_name, program) != program:
-                _logger.info("Skipping sheet '%s' (not the program of this plan).", sheet_name)
-                continue
-            found = True
+        for sheet_name in wb.sheetnames[:1]:
             sheet = wb[sheet_name]
             for row_idx, row in enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2):
                 if not row or all(c is None or str(c).strip() == '' for c in row):
@@ -155,8 +111,6 @@ class ImportMonthlyPlanningWizard(models.TransientModel):
                     skipped += 1
                     continue
                 totals[product] = totals.get(product, 0.0) + quantity
-        if not found:
-            raise ValidationError(_('No sheet is named after the program %s.', program.name))
 
         Line = self.env['monthly.planning.product']
         if self.clear_existing:

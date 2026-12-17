@@ -6,8 +6,6 @@ from dateutil.relativedelta import relativedelta
 from odoo import _, api, fields, models
 from odoo.osv import expression
 
-from .planning_line import COUNTED
-
 STATE_COLORS = {
     'draft': '#6c757d',
     'submitted': '#0dcaf0',
@@ -21,14 +19,14 @@ STATE_COLORS = {
 class PlanningDashboard(models.AbstractModel):
     """Figures of the Planning Dashboard (an OWL screen, like the bn_dashboard
     dashboards). No records of its own: everything is read with the user's
-    rights, so a Branch / Site user only counts their own plans and lines."""
+    rights, so a Branch / Site user only counts their own plans."""
     _name = 'planning.dashboard'
     _description = 'Planning Dashboard'
 
     # ── filters ────────────────────────────────────────────────────────────
     @api.model
     def get_filter_options(self):
-        """Programs and the Location tree (Province › City › Branch / Site) the
+        """The Location tree (Province › City › Branch / Site) the
         user may filter on. Names only, read as superuser; the figures keep
         their own record rules."""
         Account = self.env['account.analytic.account'].sudo()
@@ -54,9 +52,7 @@ class PlanningDashboard(models.AbstractModel):
                 continue
             city = next((x for x in path if x in city_ids), False)
             branches.append({'id': node.id, 'name': node.name, 'city_id': city})
-        programs = self.env['planning.program'].search([])
         return {
-            'programs': [{'id': p.id, 'name': p.name} for p in programs],
             'provinces': [{'id': p.id, 'name': p.name} for p in provinces.sorted('name')],
             'cities': [{'id': c.id, 'name': c.name, 'province_id': c.parent_id.id} for c in cities.sorted('name')],
             'branches': sorted(branches, key=lambda b: b['name'] or ''),
@@ -73,7 +69,6 @@ class PlanningDashboard(models.AbstractModel):
             'today': today,
             'date_from': date_from,
             'date_to': date_to,
-            'program_id': int(filters['program_id']) if filters.get('program_id') else False,
             'location_id': int(location) if location else False,
             'plan_kind': filters.get('plan_kind') or False,
         }
@@ -85,8 +80,6 @@ class PlanningDashboard(models.AbstractModel):
         kind = kind or f['plan_kind']
         if kind:
             domain.append(('plan_kind', '=', kind))
-        if f['program_id']:
-            domain.append(('program_id', '=', f['program_id']))
         if f['location_id']:
             # a consolidated plan has no Branch / Site: it follows its location plans
             domain += ['|', ('node_id', 'child_of', f['location_id']),
@@ -97,25 +90,15 @@ class PlanningDashboard(models.AbstractModel):
             domain.append(('from_date', '<=', f['date_to']))
         return domain
 
-    @api.model
-    def _line_domain(self, f):
-        domain = []
-        if f['program_id']:
-            domain.append(('program_id', '=', f['program_id']))
-        if f['location_id']:
-            domain.append(('node_id', 'child_of', f['location_id']))
-        return domain
-
     # ── figures ────────────────────────────────────────────────────────────
     @api.model
     def get_dashboard_data(self, filters=None):
         f = self._filters(filters)
         return {
             'cards': self._cards(f),
-            'by_program': self._by_program(f),
+            'by_node': self._by_node(f),
             'by_state': self._by_state(f),
             'transfers': self._transfers(f),
-            'cash': self._cash(f),
             'top_locations': self._top_locations(f),
             'recent_plans': self._recent_plans(f),
             'currency': self._currency(),
@@ -129,14 +112,6 @@ class PlanningDashboard(models.AbstractModel):
     @api.model
     def _cards(self, f):
         Plan = self.env['monthly.planning']
-        Line = self.env['planning.line']
-        today = f['today']
-        base_line = self._line_domain(f)
-        cash_dates = []
-        if f['date_from']:
-            cash_dates.append(('date', '>=', f['date_from']))
-        if f['date_to']:
-            cash_dates.append(('date', '<=', f['date_to']))
         plan_cards = [
             ('draft', _('Draft Location Plans'), 'fa-pencil', '#6c757d', 'location',
              [('state', '=', 'draft')]),
@@ -154,34 +129,7 @@ class PlanningDashboard(models.AbstractModel):
             domain = expression.AND([self._plan_domain(f, kind=kind), extra])
             cards.append({'key': key, 'label': label, 'icon': icon, 'color': color, 'model': 'monthly.planning',
                           'count': Plan.search_count(domain), 'domain': domain})
-        line_cards = [
-            ('overdue', _('Overdue Program Lines'), 'fa-exclamation-triangle', '#dc3545',
-             [('status', '=', 'planned'), ('date', '<', today)]),
-            ('next7', _('Due in the Next 7 Days'), 'fa-calendar', '#6f42c1',
-             [('status', '=', 'planned'), ('date', '>=', today), ('date', '<=', today + timedelta(days=7))]),
-            ('tentative', _('Tentative (not approved yet)'), 'fa-hourglass-half', '#ffc107',
-             [('status', '=', 'tentative'), ('date', '>=', today)]),
-        ]
-        for key, label, icon, color, extra in line_cards:
-            domain = base_line + extra
-            cards.append({'key': key, 'label': label, 'icon': icon, 'color': color, 'model': 'planning.line',
-                          'count': Line.search_count(domain), 'domain': domain})
-        cash_domain = base_line + cash_dates + [('kind', '=', 'cash'), ('status', 'in', COUNTED)]
-        totals = Line.read_group(cash_domain, ['cash_in:sum', 'cash_out:sum'], [])
-        cash_in = (totals and totals[0]['cash_in']) or 0.0
-        cash_out = (totals and totals[0]['cash_out']) or 0.0
-        money = [
-            ('cash_in', _('Cash In (forecast)'), 'fa-arrow-down', '#198754', cash_in),
-            ('cash_out', _('Cash Out (forecast)'), 'fa-arrow-up', '#dc3545', cash_out),
-            ('net', _('Net Cash'), 'fa-balance-scale', '#0d6efd', cash_in - cash_out),
-        ]
-        return {
-            'plans': cards[:len(plan_cards)],
-            'lines': cards[len(plan_cards):],
-            'money': [{'key': key, 'label': label, 'icon': icon, 'color': color, 'amount': amount,
-                       'model': 'planning.line', 'domain': cash_domain}
-                      for key, label, icon, color, amount in money],
-        }
+        return {'plans': cards}
 
     @api.model
     def _product_lines(self, f):
@@ -190,17 +138,18 @@ class PlanningDashboard(models.AbstractModel):
         return self.env['monthly.planning.product'].search([('plan_id', 'in', plans.ids)])
 
     @api.model
-    def _by_program(self, f):
-        """Requested, approved and transferred per program, valued at cost (the
-        products have different units, so quantities cannot be added up)."""
+    def _by_node(self, f, limit=12):
+        """Requested, approved and transferred per Branch / Site, valued at
+        cost (the products have different units, so quantities cannot be
+        added up). The largest requests first."""
         totals = defaultdict(lambda: [0.0, 0.0, 0.0])
         for line in self._product_lines(f):
             cost = line.product_id.standard_price
-            row = totals[line.program_id.name or _('None')]
+            row = totals[line.plan_id.node_id.name or _('None')]
             row[0] += line.requested_qty * cost
             row[1] += line.approved_qty * cost
             row[2] += line.transferred_qty * cost
-        labels = sorted(totals)
+        labels = sorted(totals, key=lambda k: (-totals[k][0], k))[:limit]
         return {
             'labels': labels,
             'requested': [round(totals[k][0], 2) for k in labels],
@@ -261,30 +210,6 @@ class PlanningDashboard(models.AbstractModel):
                 'values': [round(values[b], 2) for b in buckets]}
 
     @api.model
-    def _cash(self, f):
-        """Cash forecast in / out per day or month (counted program lines)."""
-        step, buckets = self._buckets(f)
-        cash_in = dict.fromkeys(buckets, 0.0)
-        cash_out = dict.fromkeys(buckets, 0.0)
-        if buckets:
-            domain = self._line_domain(f) + [
-                ('kind', '=', 'cash'), ('status', 'in', COUNTED), ('date', '>=', buckets[0]),
-                ('date', '<', buckets[-1] + (timedelta(days=1) if step == 'day' else relativedelta(months=1)))]
-            groups = self.env['planning.line'].read_group(domain, ['cash_in:sum', 'cash_out:sum'], ['date:day'])
-            for group in groups:
-                day = group['__range']['date:day']['from'] if '__range' in group else False
-                day = fields.Date.to_date(day[:10]) if day else False
-                if not day:
-                    continue
-                key = self._bucket_of(step, day)
-                if key in cash_in:
-                    cash_in[key] += group['cash_in'] or 0.0
-                    cash_out[key] += group['cash_out'] or 0.0
-        return {'labels': [self._bucket_label(step, b) for b in buckets],
-                'cash_in': [round(cash_in[b], 2) for b in buckets],
-                'cash_out': [round(cash_out[b], 2) for b in buckets]}
-
-    @api.model
     def _top_locations(self, f, limit=10):
         """Branches / Sites with the most still to transfer (at cost)."""
         rows = {}
@@ -319,8 +244,8 @@ class PlanningDashboard(models.AbstractModel):
                 'id': plan.id,
                 'name': plan.name or '',
                 'kind': kinds.get(plan.plan_kind, ''),
-                'program': plan.program_id.name or '',
                 'node': plan.node_id.name or '',
+                'location': plan.location_dest_id.display_name if plan.plan_kind == 'location' else '',
                 'from_date': fields.Date.to_string(plan.from_date) if plan.from_date else '',
                 'state': plan.state,
                 'state_label': names.get(plan.state, plan.state),

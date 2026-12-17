@@ -1,10 +1,11 @@
 """Planning 3.0, after the update: the manual goods lines of the plans that keep
-working become their product lines (Requested Qty), cash lines leave the plans
-(they are in the Cash Forecast only) and the internal transfer job goes."""
+working become their product lines (Requested Qty, as typed); the internal
+transfer job goes. (The program lines themselves are gone since 4.0: their
+table is read directly, before Odoo drops it.)"""
 import logging
-from collections import defaultdict
 
 from odoo import SUPERUSER_ID, api
+from odoo.tools.sql import column_exists, table_exists
 
 _logger = logging.getLogger(__name__)
 
@@ -12,21 +13,26 @@ _logger = logging.getLogger(__name__)
 def migrate(cr, version):
     if not version:
         return
-    env = api.Environment(cr, SUPERUSER_ID, {'planning_sync': True, 'tracking_disable': True})
+    env = api.Environment(cr, SUPERUSER_ID, {'planning_migration': True, 'planning_sync': True,
+                                             'tracking_disable': True})
     cron = env.ref('bn_planning.ir_cron_monthly_planning_internal_transfer', raise_if_not_found=False)
     if cron:
         cron.unlink()
-    cash = env['planning.line'].search([('kind', '=', 'cash'), ('is_auto', '=', True), ('plan_id', '!=', False)])
-    cash.write({'plan_id': False})
-    _logger.info('Planning 3.0: %s cash line(s) left their plans.', len(cash))
-    plans = env['monthly.planning'].search([('legacy', '=', False), ('plan_kind', '=', 'location')])
-    for plan in plans:
-        quantities = defaultdict(float)
-        for line in plan.manual_line_ids.filtered(lambda l: l.kind == 'goods' and l.product_id):
-            quantities[line.product_id] += line.quantity
-        existing = plan.product_line_ids.mapped('product_id')
-        env['monthly.planning.product'].create([
-            {'plan_id': plan.id, 'product_id': product.id, 'requested_qty': qty, 'requested_edited': True}
-            for product, qty in quantities.items() if product not in existing])
-    plans.with_context(planning_sync=True)._fill_forecast(refresh=False)
-    _logger.info('Planning 3.0: %s plan(s) given their product lines.', len(plans))
+    if not table_exists(cr, 'planning_line') or not all(
+            column_exists(cr, 'planning_line', c) for c in ('is_auto', 'kind', 'plan_id', 'product_id')):
+        return
+    cr.execute("""
+        SELECT l.plan_id, l.product_id, SUM(GREATEST(COALESCE(l.quantity, 0), 0))
+          FROM planning_line l
+          JOIN monthly_planning p ON p.id = l.plan_id
+         WHERE NOT COALESCE(l.is_auto, false) AND l.kind = 'goods' AND l.product_id IS NOT NULL
+           AND NOT COALESCE(p.legacy, false) AND p.plan_kind = 'location'
+         GROUP BY l.plan_id, l.product_id
+    """)
+    rows = cr.fetchall()
+    cr.execute("SELECT plan_id, product_id FROM monthly_planning_product")
+    existing = set(cr.fetchall())
+    env['monthly.planning.product'].create([
+        {'plan_id': plan_id, 'product_id': product_id, 'requested_qty': quantity, 'requested_edited': True}
+        for plan_id, product_id, quantity in rows if (plan_id, product_id) not in existing])
+    _logger.info('Planning 3.0: %s typed product line(s) kept on the plans.', len(rows))

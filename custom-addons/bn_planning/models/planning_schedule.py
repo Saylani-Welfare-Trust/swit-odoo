@@ -6,8 +6,7 @@ from dateutil.relativedelta import relativedelta
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
-from .monthly_planning import MANAGER, period_end
-from .planning_program import PERIODS
+from .monthly_planning import MANAGER, PERIODS, period_end
 
 _logger = logging.getLogger(__name__)
 
@@ -19,10 +18,10 @@ MAX_AHEAD = {'daily': 31, 'weekly': 8, 'monthly': 3}
 
 
 class PlanningSchedule(models.Model):
-    """A standing order for plans: "a weekly Welfare plan for these Branches /
-    Sites, starting on Mondays". Each day it creates the location plans of the
-    coming periods that do not exist yet (one per location and program), with
-    their forecast filled, ready for the locations to confirm."""
+    """A standing order for plans: "a weekly plan for these locations,
+    starting on Mondays". Each day it creates the location plans of the coming
+    periods that do not exist yet (one per location), their lines filled from
+    what each location used, ready for the locations to confirm."""
     _name = 'planning.schedule'
     _inherit = ['mail.thread']
     _description = 'Plan Schedule'
@@ -30,7 +29,7 @@ class PlanningSchedule(models.Model):
 
     name = fields.Char(compute='_compute_name', store=True, readonly=False, precompute=True, required=True,
                        tracking=True,
-                       help='Proposed from the period and programs; you may change it.')
+                       help='Proposed from the period and locations; you may change it.')
     sequence = fields.Integer(default=10)
     active = fields.Boolean(default=True, tracking=True)
     period = fields.Selection(PERIODS, string='Plan Every', required=True, default='monthly', tracking=True,
@@ -39,13 +38,8 @@ class PlanningSchedule(models.Model):
     location_ids = fields.Many2many('stock.location', 'planning_schedule_location_rel', 'schedule_id',
                                     'location_id', string='Locations', required=True,
                                     domain="[('usage', '=', 'internal')]",
-                                    help='One location plan is created for each location (and program); the '
-                                         "plan's Branch / Site and warehouse are the location's.")
-    planning_type_id = fields.Many2one('planning.type', string='Planning Type', tracking=True,
-                                       help='Fills the programs.')
-    program_ids = fields.Many2many('planning.program', 'planning_schedule_program_rel', 'schedule_id',
-                                   'program_id', string='Programs', tracking=True,
-                                   help='One location plan per program. Empty: every program.')
+                                    help='One plan is created for each location; its Branch / Site and '
+                                         "warehouse are the location's.")
     weekday = fields.Selection(WEEKDAYS, string='Week Starts On', default='0', tracking=True,
                                help='The first day of each weekly plan.')
     month_day = fields.Integer(string='Month Starts On Day', default=1, tracking=True,
@@ -66,12 +60,12 @@ class PlanningSchedule(models.Model):
     ]
 
     # ── computes / onchanges ───────────────────────────────────────────────
-    @api.depends('period', 'program_ids', 'planning_type_id')
+    @api.depends('period', 'location_ids')
     def _compute_name(self):
         labels = dict(PERIODS)
         for schedule in self:
-            what = (schedule.planning_type_id.name
-                    or ', '.join(schedule.program_ids.mapped('name')) or _('All programs'))
+            names = schedule.location_ids.mapped('display_name')
+            what = ', '.join(names[:3]) + (_(' and %s more', len(names) - 3) if len(names) > 3 else '')
             schedule.name = _('%(period)s plan: %(what)s', period=labels.get(schedule.period, ''), what=what)
 
     def _compute_plan_count(self):
@@ -99,19 +93,9 @@ class PlanningSchedule(models.Model):
     def _onchange_period(self):
         self.periods_ahead = DEFAULT_AHEAD.get(self.period, 1)
 
-    @api.onchange('planning_type_id')
-    def _onchange_planning_type_id(self):
-        if self.planning_type_id:
-            self.program_ids = self.planning_type_id.program_ids
-
-    @api.constrains('month_day', 'periods_ahead', 'period', 'program_ids')
+    @api.constrains('month_day', 'periods_ahead', 'period')
     def _check_values(self):
         for schedule in self:
-            refused = schedule.program_ids.filtered(lambda p: schedule.period not in p._allowed_periods())
-            if refused:
-                raise ValidationError(_('%(programs)s cannot be planned %(period)s (Configuration › Planning '
-                                        'Setup).', programs=', '.join(refused.mapped('name')),
-                                        period=dict(PERIODS)[schedule.period].lower()))
             if not 1 <= schedule.month_day <= 28:
                 raise ValidationError(_('A month starts on a day from 1 to 28 (every month has it).'))
             limit = MAX_AHEAD[schedule.period]
@@ -122,9 +106,6 @@ class PlanningSchedule(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
-            if vals.get('planning_type_id') and 'program_ids' not in vals:
-                vals['program_ids'] = [(6, 0, self.env['planning.type'].browse(
-                    vals['planning_type_id']).program_ids.ids)]
             if 'periods_ahead' not in vals and 'default_periods_ahead' not in self.env.context:
                 period = vals.get('period') or self.env.context.get('default_period') or 'monthly'
                 vals['periods_ahead'] = DEFAULT_AHEAD.get(period, 1)
@@ -156,23 +137,14 @@ class PlanningSchedule(models.Model):
         return starts
 
     # ── plan creation ──────────────────────────────────────────────────────
-    def _programs(self):
-        """The programs of the plans: those chosen, else every active one that
-        is planned on this schedule's period."""
+    def _clashing_plan(self, location, start):
+        """A plan of ``location`` on these days (a location has one plan for
+        any day), or False."""
         self.ensure_one()
-        return self.program_ids or self.env['planning.program'].sudo().search([]).filtered(
-            lambda p: self.period in p._allowed_periods())
-
-    def _clashing_plan(self, node, start, program):
-        """A location plan of the same Branch / Site, period and program on
-        these days (the overlap rule of plans), or False."""
-        self.ensure_one()
-        Plan = self.env['monthly.planning'].sudo()
         end = period_end(self.period, start)
-        plans = Plan.search([('node_id', '=', node.id), ('period', '=', self.period),
-                             ('plan_kind', '=', 'location'), ('legacy', '=', False),
-                             ('from_date', '<=', end), ('to_date', '>=', start)])
-        return plans.filtered(lambda p: not p.program_ids or program in p.program_ids)[:1]
+        return self.env['monthly.planning'].sudo().search([
+            ('location_dest_id', '=', location.id), ('plan_kind', '=', 'location'), ('legacy', '=', False),
+            ('from_date', '<=', end), ('to_date', '>=', start)], limit=1)
 
     def _create_plans(self, today=None):
         """Create the missing plans of these schedules. Returns the new plans;
@@ -190,17 +162,16 @@ class PlanningSchedule(models.Model):
                     notes.append(_('%s has no Branch / Site: skipped.', location.display_name))
                     continue
                 for start in schedule._starts(today):
-                    for program in schedule._programs():
-                        clash = schedule._clashing_plan(node, start, program)
-                        if clash:
-                            if clash.schedule_id != schedule:
-                                notes.append(_('%(loc)s %(date)s: %(plan)s already plans these days.',
-                                               loc=location.display_name, date=start, plan=clash.display_name))
-                            continue
-                        new |= Plan.create({
-                            'period': schedule.period, 'from_date': start, 'location_dest_id': location.id,
-                            'program_id': program.id, 'schedule_id': schedule.id,
-                        })
+                    clash = schedule._clashing_plan(location, start)
+                    if clash:
+                        if clash.schedule_id != schedule:
+                            notes.append(_('%(loc)s %(date)s: %(plan)s already plans these days.',
+                                           loc=location.display_name, date=start, plan=clash.display_name))
+                        continue
+                    new |= Plan.create({
+                        'period': schedule.period, 'from_date': start, 'location_dest_id': location.id,
+                        'schedule_id': schedule.id,
+                    })
             for plan in new:
                 plan.message_post(body=_('Created by the schedule %s.', schedule._get_html_link()))
             summary = _('%s plan(s) created.', len(new))

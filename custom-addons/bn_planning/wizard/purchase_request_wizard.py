@@ -5,36 +5,11 @@ from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_compare
 
 
-class PlanningLinePr(models.Model):
-    _inherit = 'planning.line'
-
-    def _open_pr_wizard(self, mode='full'):
-        """The goods shortfall of these lines → Purchase Requisition. Only
-        planned goods count: tentative, done, cancelled lines never do."""
-        lines = self.filtered(lambda l: l.kind == 'goods' and l.status == 'planned' and l.product_id)
-        if not lines:
-            raise UserError(_('Select planned goods lines: tentative, done and cancelled lines are not purchased.'))
-        return {
-            'type': 'ir.actions.act_window',
-            'name': _('Generate Difference Purchase Requisition') if mode == 'difference'
-            else _('Generate Purchase Requisition'),
-            'res_model': 'monthly.planning.pr.wizard', 'view_mode': 'form', 'target': 'new',
-            'context': {'planning_line_ids': lines.ids, 'default_mode': mode},
-        }
-
-    def action_generate_purchase_requisition(self):
-        return self._open_pr_wizard('full')
-
-    def action_generate_difference_purchase_requisition(self):
-        return self._open_pr_wizard('difference')
-
-
 class MonthlyPlanningPrWizard(models.TransientModel):
     _name = 'monthly.planning.pr.wizard'
-    _description = 'Generate Purchase Requisition from Plan Lines'
+    _description = 'Generate Purchase Requisition from a Consolidated Plan'
 
     origin = fields.Char(string='Source', default='Planning')
-    planning_line_ids = fields.Many2many('planning.line', string='Plan Lines')
     line_ids = fields.One2many('monthly.planning.pr.wizard.line', 'wizard_id', string='Products')
     mode = fields.Selection([('full', 'Full Demand'), ('difference', 'Difference Only')], string='Mode',
                             default='full', required=True)
@@ -44,61 +19,6 @@ class MonthlyPlanningPrWizard(models.TransientModel):
         res = super().default_get(fields_list)
         if self.env.context.get('planning_product_ids'):
             return self._defaults_from_products(res)
-        line_ids = self.env.context.get('planning_line_ids')
-        if not line_ids:
-            return res
-        mode = self.env.context.get('default_mode') or 'full'
-        res['mode'] = mode
-        lines = self.env['planning.line'].browse(line_ids).filtered(
-            lambda l: l.kind == 'goods' and l.status == 'planned' and l.product_id)
-        res['planning_line_ids'] = [(6, 0, lines.ids)]
-        if mode == 'full':
-            linked = lines.filtered(lambda l: l.purchase_requisition_ids or l._open_supply_pickings())
-            if linked:
-                raise ValidationError(_(
-                    'These lines already have a Purchase Requisition or a supply transfer:\n\n%s\n\n'
-                    'Use "Difference" to top them up.',
-                    '\n'.join('• %s: %s' % (l.display_name, ', '.join(
-                        (l.purchase_requisition_ids.mapped('name') + l._open_supply_pickings().mapped('name'))))
-                              for l in linked)))
-        today = fields.Date.context_today(self)
-        aggregated = {}
-        for line in lines:
-            # own stock first: per product and warehouse
-            entry = aggregated.setdefault((line.product_id, line.warehouse_id), {
-                'product': line.product_id, 'warehouse': line.warehouse_id, 'demand': 0.0,
-                'date': line.date, 'lines': self.env['planning.line']})
-            entry['demand'] += line.quantity
-            entry['date'] = min(entry['date'], line.date)
-            entry['lines'] |= line
-        taken = {}
-        wiz_lines = []
-        for entry in sorted(aggregated.values(), key=lambda e: (e['product'].display_name or '', e['date'])):
-            product, warehouse = entry['product'], entry['warehouse']
-            # its share of the warehouse's free stock: shared out by date over
-            # every planned line of the product there (Covered / Short)
-            free = sum(entry['lines'].mapped('covered_qty'))
-            short = sum(entry['lines'].mapped('short_qty'))
-            already = 0.0
-            if mode == 'difference':
-                for pr in entry['lines'].mapped('purchase_requisition_ids'):
-                    already += sum(pr.line_ids.filtered(lambda l: l.product_id == product).mapped('product_qty'))
-                # transfers already made for them
-                already += sum(entry['lines']._open_supply_pickings().move_ids.filtered(
-                    lambda m: m.product_id == product and m.state != 'cancel').mapped('product_qty'))
-            need = max(short - already, 0.0)
-            # then the surplus of the other warehouses (after their own plans)
-            surplus = self._surplus(product, warehouse, taken, today)
-            transfer = min(need, sum(surplus.values()))
-            self._take(product, surplus, transfer, taken)
-            wiz_lines.append((0, 0, {
-                'product_id': product.id, 'uom_id': product.uom_id.id, 'warehouse_id': warehouse.id,
-                'demand_qty': entry['demand'], 'already_ordered_qty': already, 'on_hand_qty': free,
-                'need_qty': need, 'available_elsewhere_qty': sum(surplus.values()),
-                'transfer_qty': transfer, 'order_qty': need - transfer, 'date_required': entry['date'],
-                'price_unit': product.standard_price, 'source_line_ids': [(6, 0, entry['lines'].ids)],
-            }))
-        res['line_ids'] = wiz_lines
         return res
 
     def _defaults_from_products(self, res):
@@ -131,7 +51,7 @@ class MonthlyPlanningPrWizard(models.TransientModel):
                 already += sum(line.supply_picking_ids.filtered(lambda p: p.state != 'cancel').move_ids.filtered(
                     lambda m: m.product_id == product and m.state != 'cancel').mapped('product_qty'))
             need = max(demand - covered - already, 0.0)
-            surplus = self._surplus(product, plan.warehouse_id, taken, today)
+            surplus = self._surplus(product, plan.warehouse_id, taken)
             transfer = min(need, sum(surplus.values()))
             self._take(product, surplus, transfer, taken)
             wiz_lines.append((0, 0, {
@@ -154,16 +74,20 @@ class MonthlyPlanningPrWizard(models.TransientModel):
         return max(product.sudo().with_context(location=location.id).free_qty, 0.0) if location else 0.0
 
     @api.model
-    def _surplus(self, product, warehouse, taken, today):
+    def _surplus(self, product, warehouse, taken):
         """{warehouse: quantity} another warehouse can give: its free stock
-        less its own planned demand from today on, less what this wizard
-        already takes from it."""
+        less what its own approved plans still have to send from it (approved,
+        not transferred yet), less what this wizard already takes from it."""
         Warehouse = self.env['stock.warehouse'].sudo()
         others = Warehouse.search([('company_id', '=', (warehouse.company_id or self.env.company).id),
                                    ('id', '!=', warehouse.id)])
-        planned = {wh.id: qty for wh, qty in self.env['planning.line'].sudo()._read_group(
-            [('product_id', '=', product.id), ('warehouse_id', 'in', others.ids), ('kind', '=', 'goods'),
-             ('status', '=', 'planned'), ('date', '>=', today)], ['warehouse_id'], ['quantity:sum'])}
+        planned = {}
+        for line in self.env['monthly.planning.product'].sudo().search([
+                ('product_id', '=', product.id), ('plan_kind', '=', 'location'),
+                ('plan_id.state', '=', 'approved'),
+                ('plan_id.consolidated_id.source_location_id.warehouse_id', 'in', others.ids)]):
+            source = line.plan_id.consolidated_id.source_location_id.warehouse_id
+            planned[source.id] = planned.get(source.id, 0.0) + line.remaining_qty
         surplus = {}
         for other in others:
             left = self._free_qty(product, other) - planned.get(other.id, 0.0) - taken.get((product.id, other.id), 0.0)
@@ -188,11 +112,10 @@ class MonthlyPlanningPrWizard(models.TransientModel):
         """Transfers from the warehouses with a surplus to those short, one
         per (from, to) warehouse. Superuser: the planner moves stock between
         Branches / Sites; each transfer is posted on the plans."""
-        today = fields.Date.context_today(self)
         taken = {}
         by_route = {}
         for line in lines:
-            surplus = self._surplus(line.product_id, line.warehouse_id, taken, today)
+            surplus = self._surplus(line.product_id, line.warehouse_id, taken)
             allocation, missing = self._take(line.product_id, surplus, line.transfer_qty, taken)
             if float_compare(missing, 0.0, precision_rounding=line.product_id.uom_id.rounding) > 0:
                 raise ValidationError(_(
@@ -220,11 +143,9 @@ class MonthlyPlanningPrWizard(models.TransientModel):
             })
             picking.action_confirm()
             picking.action_assign()
-            source_lines = self.env['planning.line'].concat(*[line.source_line_ids for line, _qty in moves])
-            source_lines.sudo().with_context(planning_sync=True).write({'supply_picking_ids': [(4, picking.id)]})
             products = self.env['monthly.planning.product'].concat(*[line.source_product_ids for line, _qty in moves])
             products.sudo().with_context(planning_sync=True).write({'supply_picking_ids': [(4, picking.id)]})
-            for plan in source_lines.plan_id | products.plan_id:
+            for plan in products.plan_id:
                 plan.sudo().message_post(body=_('Stock transferred from %(origin)s: %(picking)s',
                                                 origin=source.display_name, picking=picking._get_html_link()))
             pickings |= picking
@@ -278,8 +199,6 @@ class MonthlyPlanningPrWizard(models.TransientModel):
             if not line.product_id.seller_ids:
                 no_vendor.append(line.product_id.display_name)
         # the history of requisitions stays on each plan line
-        lines.mapped('source_line_ids').write({
-            'purchase_requisition_id': requisition.id, 'purchase_requisition_ids': [(4, requisition.id)]})
         products = lines.mapped('source_product_ids')
         products.sudo().with_context(planning_sync=True).write({'purchase_requisition_ids': [(4, requisition.id)]})
         for plan in products.plan_id:
@@ -300,17 +219,17 @@ class MonthlyPlanningPrWizardLine(models.TransientModel):
     uom_id = fields.Many2one('uom.uom', string='UoM')
     demand_qty = fields.Float('Demand Qty')
     already_ordered_qty = fields.Float('Already Ordered Qty',
-                                       help='Requested already by the requisitions of these lines (Difference).')
+                                       help='Requested already by the requisitions of this plan (Difference).')
     warehouse_id = fields.Many2one('stock.warehouse', string='Warehouse')
     location_id = fields.Many2one('stock.location', string='Needed At',
                                   help='Where the goods transferred from other warehouses go.')
     on_hand_qty = fields.Float('Free Here', digits='Product Unit of Measure',
-                               help='On hand and not reserved in the warehouse of the lines: used first.')
-    need_qty = fields.Float('Forecast', digits='Product Unit of Measure',
+                               help='On hand and not reserved at the source location of the plan: used first.')
+    need_qty = fields.Float('Short', digits='Product Unit of Measure',
                             help='Demand (less Already Ordered) not covered by the stock here.')
     available_elsewhere_qty = fields.Float(
         'Spare Elsewhere', digits='Product Unit of Measure',
-        help="Free in the other warehouses after their own planned demand.")
+        help="Free in the other warehouses after what their own approved plans still have to send.")
     transfer_qty = fields.Float('Transfer Qty', digits='Product Unit of Measure',
                                 help='Brought from the other warehouses with spare stock (largest first).')
     order_qty = fields.Float('Order Qty', digits='Product Unit of Measure', help='To purchase: Short − Transfer Qty.')
@@ -322,6 +241,5 @@ class MonthlyPlanningPrWizardLine(models.TransientModel):
             line.order_qty = max(line.need_qty - line.transfer_qty, 0.0)
     date_required = fields.Date('Required By')
     price_unit = fields.Float('Unit Price')
-    source_line_ids = fields.Many2many('planning.line', string='Plan Lines')
     source_product_ids = fields.Many2many('monthly.planning.product', string='Plan Products')
     mode = fields.Selection(related='wizard_id.mode')

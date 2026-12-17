@@ -1,8 +1,8 @@
 {
     'name': 'Planning',
-    'version': '17.0.3.3.0',
-    'summary': 'Goods plans per location from the program forecast, consolidated per program, '
-               'approved by the Manager and the HOD, transferred to the locations; cash forecast',
+    'version': '17.0.4.0.0',
+    'summary': 'Goods plans per location, filled from what each location used before, consolidated per '
+               'period, approved by the Manager and the HOD, transferred to the locations',
     'author': 'Syed Owais Noor',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
@@ -11,16 +11,7 @@
         'bn_stock_location',
         'mail',
         'product',
-        'bn_kitchen',
-        'hr',
         'purchase_requisition',
-        # plans and program lines deleted with remarks leave the plans
-        # the programs that plan themselves (adapters in models/sources.py)
-        'bn_welfare',
-        'bn_advance_donation',
-        'bn_sadqa_e_jariya',
-        'bn_medical_equipment',
-        'bn_microfinance',
     ],
     'data': [
         'security/planning_security.xml',
@@ -28,12 +19,10 @@
         'security/node_rules.xml',
 
         'data/stock_location.xml',
-        'data/planning_program_data.xml',
         'data/ir_cron.xml',
         'data/program_types.xml',
 
         'views/monthly_planning_views.xml',
-        'views/planning_line_views.xml',
         'views/planning_dashboard_views.xml',
         'views/planning_config_views.xml',
 

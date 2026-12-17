@@ -1,180 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- ═══════ Programs ═══════ -->
-    <record id="view_planning_program_tree" model="ir.ui.view">
-        <field name="name">planning.program.tree</field>
-        <field name="model">planning.program</field>
+    <!-- ═══════ Settings ═══════ -->
+    <record id="view_planning_settings_form" model="ir.ui.view">
+        <field name="name">planning.settings.form</field>
+        <field name="model">planning.settings</field>
         <field name="arch" type="xml">
-            <tree editable="bottom" create="false" delete="false" open_form_view="1">
-                <field name="sequence" widget="handle"/>
-                <field name="name"/>
-                <field name="code" optional="hide"/>
-                <field name="kind" string="Records"/>
-                <field name="planning_mode" readonly="kind == 'manual'"/>
-                <field name="allow_daily" width="60px"/>
-                <field name="allow_weekly" width="60px"/>
-                <field name="allow_monthly" width="60px"/>
-                <field name="default_period" string="Usual Period"/>
-                <field name="source_location_id" optional="hide" options="{'no_create': True}"/>
-                <field name="schedule_count" string="Schedules" width="90px"/>
-                <field name="waiting_count" string="Waiting for a Plan" width="140px" decoration-warning="waiting_count &gt; 0"/>
-                <field name="line_count" optional="hide"/>
-                <button name="action_new_schedule" type="object" string="Plan on a Schedule" icon="fa-calendar-plus-o"
-                        class="btn-link"/>
-                <field name="active" widget="boolean_toggle"/>
-            </tree>
-        </field>
-    </record>
-
-    <record id="view_planning_program_form" model="ir.ui.view">
-        <field name="name">planning.program.form</field>
-        <field name="model">planning.program</field>
-        <field name="arch" type="xml">
-            <form create="false" delete="false">
-                <header>
-                    <button name="action_new_schedule" type="object" string="Plan on a Schedule" class="btn-primary"
-                            help="Create a schedule that makes this program's daily, weekly or monthly plans."/>
-                </header>
-                <sheet>
-                    <div class="oe_button_box" name="button_box">
-                        <button name="action_view_schedules" type="object" class="oe_stat_button" icon="fa-calendar">
-                            <field name="schedule_count" widget="statinfo" string="Schedules"/>
-                        </button>
-                        <button name="action_view_lines" type="object" class="oe_stat_button" icon="fa-list">
-                            <field name="line_count" widget="statinfo" string="Plan Lines"/>
-                        </button>
-                        <button name="action_view_waiting" type="object" class="oe_stat_button"
-                                icon="fa-hourglass-half" invisible="waiting_count == 0">
-                            <field name="waiting_count" widget="statinfo" string="Waiting for a Plan"/>
-                        </button>
-                    </div>
-                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
-                    <div class="oe_title">
-                        <h1><field name="name"/></h1>
-                    </div>
-                    <div class="alert alert-info" role="status">
-                        <field name="how_it_works" readonly="1" nolabel="1"/>
-                    </div>
-                    <group>
-                        <group string="How it is planned">
-                            <field name="kind"/>
-                            <field name="planning_mode" widget="radio" readonly="kind == 'manual'"/>
-                            <label for="allow_daily" string="Planned"/>
-                            <div class="o_row">
-                                <field name="allow_daily" nolabel="1"/><span>Daily</span>
-                                <field name="allow_weekly" nolabel="1"/><span>Weekly</span>
-                                <field name="allow_monthly" nolabel="1"/><span>Monthly</span>
-                            </div>
-                            <field name="default_period" widget="radio" options="{'horizontal': true}"/>
-                            <field name="source_location_id" options="{'no_create': True}"/>
-                        </group>
-                        <group>
-                            <field name="code"/>
-                            <field name="sequence"/>
-                            <field name="active" widget="boolean_toggle"/>
-                        </group>
-                    </group>
-                </sheet>
-            </form>
-        </field>
-    </record>
-
-    <record id="view_planning_program_search" model="ir.ui.view">
-        <field name="name">planning.program.search</field>
-        <field name="model">planning.program</field>
-        <field name="arch" type="xml">
-            <search>
-                <field name="name"/>
-                <filter name="filter_auto" string="Automatic" domain="[('planning_mode', '=', 'auto')]"/>
-                <filter name="filter_manual" string="Manual" domain="[('planning_mode', '=', 'manual')]"/>
-                <filter name="filter_both" string="Both" domain="[('planning_mode', '=', 'both')]"/>
-                <separator/>
-                <filter name="filter_records" string="Has Program Records" domain="[('kind', '=', 'auto')]"/>
-                <separator/>
-                <filter name="filter_archived" string="Archived" domain="[('active', '=', False)]"/>
-                <group expand="0" string="Group By">
-                    <filter name="group_mode" string="Planning Mode" context="{'group_by': 'planning_mode'}"/>
-                    <filter name="group_kind" string="Program Records" context="{'group_by': 'kind'}"/>
-                    <filter name="group_period" string="Usual Period" context="{'group_by': 'default_period'}"/>
-                </group>
-            </search>
-        </field>
-    </record>
-
-    <record id="action_planning_program" model="ir.actions.act_window">
-        <field name="name">Planning Setup</field>
-        <field name="res_model">planning.program</field>
-        <field name="view_mode">tree,form</field>
-        <field name="context">{}</field>
-        <field name="help" type="html">
-            <p>Each program: how its plans are filled and the periods it is planned on.</p>
-            <p><b>Automatic</b>: from the program records (Welfare, Microfinance, ... applications); planners
-                change the quantities only. <b>Manual</b>: from the average of the last plans; planners add
-                products. <b>Both</b>: the program records, plus the last plans for the other products.
-                Tick <b>Daily</b>, <b>Weekly</b> and / or <b>Monthly</b>; the <b>Usual Period</b> is proposed
-                on new plans. Click <i>Plan on a Schedule</i> to have the plans created for you.</p>
-        </field>
-    </record>
-
-    <!-- ═══════ Planning Types ═══════ -->
-    <record id="planning_type_view_tree" model="ir.ui.view">
-        <field name="name">planning.type.tree</field>
-        <field name="model">planning.type</field>
-        <field name="arch" type="xml">
-            <tree>
-                <field name="name"/>
-                <field name="program_ids" widget="many2many_tags"/>
-            </tree>
-        </field>
-    </record>
-
-    <record id="planning_type_view_form" model="ir.ui.view">
-        <field name="name">planning.type.form</field>
-        <field name="model">planning.type</field>
-        <field name="arch" type="xml">
-            <form>
-                <sheet>
-                    <div class="alert alert-info" role="status">
-                        A Planning Type is a named set of programs (e.g. "Kitchen and Food" = Kitchen, Food, Meat).
-                        Choosing it on a plan or a Plan Schedule fills the programs in one click.
-                    </div>
-                    <div class="oe_title">
-                        <label for="name"/>
-                        <h1><field name="name" placeholder="e.g. Kitchen and Food"/></h1>
-                    </div>
-                    <group>
-                        <field name="program_ids" widget="many2many_tags" options="{'no_create': True}"
-                               placeholder="All programs"/>
-                    </group>
-                </sheet>
-                <div class="oe_chatter">
-                    <field name="message_follower_ids"/>
-                    <field name="activity_ids"/>
-                    <field name="message_ids"/>
+            <form string="Planning Settings">
+                <div class="alert alert-info" role="status">
+                    A new plan fills its products by itself from what its location <b>used</b> before:
+                    goods given out or consumed there (customers, beneficiaries, kitchen, production), less
+                    returns. Transfers to other locations, stock counts and scrap are not use.
+                    <br/><b>Requested Qty</b> = Avg. Used × (1 + Adjustment %) − On Hand, never below 0,
+                    rounded up. The location can change it before confirming.
                 </div>
+                <group>
+                    <group string="Requested quantities">
+                        <field name="company_id" invisible="1"/>
+                        <field name="planning_trend_periods"/>
+                        <field name="planning_trend_adjust"/>
+                    </group>
+                    <group string="Goods">
+                        <field name="planning_source_location_id" options="{'no_create': True, 'no_open': True}"/>
+                    </group>
+                </group>
+                <footer>
+                    <button name="action_save" type="object" string="Save" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
             </form>
         </field>
     </record>
 
-    <record id="search_planning_type" model="ir.ui.view">
-        <field name="name">planning.type.search</field>
-        <field name="model">planning.type</field>
-        <field name="arch" type="xml">
-            <search>
-                <field name="name"/>
-                <field name="program_ids"/>
-            </search>
-        </field>
-    </record>
-
-    <record id="planning_type_action" model="ir.actions.act_window">
-        <field name="name">Planning Types</field>
-        <field name="res_model">planning.type</field>
-        <field name="view_mode">tree,form</field>
-        <field name="help" type="html">
-            <p class="o_view_nocontent_smiling_face">Create a Planning Type: a set of programs a plan covers.</p>
-        </field>
+    <record id="action_planning_settings" model="ir.actions.act_window">
+        <field name="name">Planning Settings</field>
+        <field name="res_model">planning.settings</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
     </record>
 
     <!-- ═══════ Plan Schedules ═══════ -->
@@ -187,7 +49,6 @@
                 <field name="name"/>
                 <field name="period"/>
                 <field name="location_ids" widget="many2many_tags"/>
-                <field name="program_ids" widget="many2many_tags" placeholder="All programs"/>
                 <field name="periods_ahead"/>
                 <field name="plan_count" string="Plans"/>
                 <field name="last_run" optional="show"/>
@@ -214,14 +75,13 @@
                     </div>
                     <widget name="web_ribbon" title="Paused" bg_color="text-bg-warning" invisible="active"/>
                     <div class="alert alert-info" role="status">
-                        A schedule creates the plans of each location below, every day, week or month, so the
-                        program lines (Welfare, Microfinance, ...) always find their plan. Plans already there
-                        are kept; one that would overlap another plan of the same Branch / Site is skipped.
-                        New plans are Draft: review and submit them as usual.
+                        A schedule creates the plan of each location below for every day, week or month, with
+                        its products and quantities already filled. A location that already has a plan on those
+                        days is skipped. New plans are Draft: the location checks the quantities and confirms.
                     </div>
                     <div class="oe_title">
                         <label for="name"/>
-                        <h1><field name="name" placeholder="e.g. Weekly plan: Welfare"/></h1>
+                        <h1><field name="name" placeholder="e.g. Weekly plan: Kitchen"/></h1>
                     </div>
                     <group>
                         <group string="1. How often">
@@ -230,11 +90,8 @@
                             <field name="month_day" invisible="period != 'monthly'"/>
                             <field name="periods_ahead"/>
                         </group>
-                        <group string="2. Where and what">
+                        <group string="2. Which locations">
                             <field name="location_ids" widget="many2many_tags" options="{'no_create': True}"/>
-                            <field name="planning_type_id" options="{'no_create': True}"/>
-                            <field name="program_ids" widget="many2many_tags" options="{'no_create': True}"
-                                   placeholder="All programs"/>
                             <field name="active" widget="boolean_toggle" string="Running"/>
                         </group>
                     </group>
@@ -263,7 +120,6 @@
             <search>
                 <field name="name"/>
                 <field name="location_ids"/>
-                <field name="program_ids"/>
                 <filter name="filter_daily" string="Daily" domain="[('period', '=', 'daily')]"/>
                 <filter name="filter_weekly" string="Weekly" domain="[('period', '=', 'weekly')]"/>
                 <filter name="filter_monthly" string="Monthly" domain="[('period', '=', 'monthly')]"/>
@@ -282,19 +138,16 @@
         <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Create your first Plan Schedule</p>
-            <p>Choose <b>how often</b> (daily, weekly or monthly), the <b>locations</b> and the <b>programs</b>
-                (e.g. Welfare weekly, Kitchen daily, Microfinance monthly). The plans are then created for you,
-                and each program line lands in the shortest plan covering its date.</p>
+            <p>Choose <b>how often</b> (daily, weekly or monthly) and the <b>locations</b>. Their plans are then
+                created for you, filled from what each location used before.</p>
         </field>
     </record>
 
     <menuitem id="planning_config_menu" name="Configuration" parent="planning_root_menu" sequence="90"
               groups="bn_planning.group_planning_manager"/>
+    <menuitem id="planning_settings_menu" name="Settings" action="action_planning_settings"
+              parent="planning_config_menu" sequence="0" groups="bn_planning.group_planning_manager"/>
     <menuitem id="planning_schedule_menu" name="Plan Schedules" action="action_planning_schedule"
               parent="planning_config_menu" sequence="1" groups="bn_planning.group_planning_manager"/>
-    <menuitem id="planning_program_menu" name="Planning Setup" action="action_planning_program"
-              parent="planning_config_menu" sequence="0" groups="bn_planning.group_planning_manager"/>
-    <menuitem id="planning_type_menu" name="Planning Types" action="planning_type_action"
-              parent="planning_config_menu" sequence="3" groups="bn_planning.group_planning_manager"/>
 
 </odoo>

@@ -6,7 +6,7 @@ Submitted with a single program keeps working (back to Draft, with its program),
 every other plan is kept as an old plan, to read."""
 import logging
 
-from odoo.tools.sql import column_exists, create_column
+from odoo.tools.sql import column_exists, create_column, table_exists
 
 _logger = logging.getLogger(__name__)
 
@@ -21,7 +21,8 @@ def migrate(cr, version):
         if not column_exists(cr, 'monthly_planning', column):
             create_column(cr, 'monthly_planning', column, kind)
     cr.execute("UPDATE monthly_planning SET plan_kind = 'location' WHERE plan_kind IS NULL")
-    cr.execute("""
+    if table_exists(cr, 'monthly_planning_program_rel'):
+        cr.execute("""
         UPDATE monthly_planning p SET program_id = r.program_id
           FROM (SELECT plan_id, MIN(program_id) AS program_id FROM monthly_planning_program_rel
                  GROUP BY plan_id HAVING COUNT(*) = 1) r
