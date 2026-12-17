@@ -27,6 +27,7 @@
         'views/shariah_dashboard_views.xml',
         'views/server_status_views.xml',
         'views/res_users_views.xml',
+        'views/balance_sheet_dashboard_views.xml',
     ],
     'assets': {
         'web.assets_backend': [
