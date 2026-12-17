@@ -8,10 +8,13 @@
         <field name="arch" type="xml">
             <!-- like the POS orders: click a row's Customer Note to type in it (the only column
                  edited from the list); the arrow at the end of the row opens the record -->
-            <tree create="0" delete="0" editable="bottom" open_form_view="1">
+            <!-- red: sent on a truck that came back with it (Not Delivered) -->
+            <tree create="0" delete="0" editable="bottom" open_form_view="1" decoration-danger="not_delivered">
                 <field name="name" readonly="1" />
                 <field name="donor_id" readonly="1" />
                 <field name="truk_number" readonly="1" />
+                <field name="not_delivered" column_invisible="True" />
+                <field name="not_delivered_location_id" optional="show" readonly="1" />
                 <field name="products_summary" />
                 <field name="product_id" optional="hide" readonly="1" />
                 <field name="location_id" readonly="1" />
@@ -43,6 +46,7 @@
                     <field name="state" widget="statusbar" statusbar_visible="draft,delivered,validate,box_open,check_item,valuation_committee,approval,box_validate" />
                 </header>
                 <sheet>
+                    <widget name="web_ribbon" title="Returned" bg_color="text-bg-danger" invisible="not not_delivered"/>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_operations_type_receipts" type="object" class="oe_stat_button" icon="fa-pencil-square-o" invisible="picking_id == False">
                             <field name="picking_id" widget="statinfo"/>
@@ -80,6 +84,10 @@
                             <field name="journal_id" style="pointer-events: none;" readonly="state in ['validate', 'box_open', 'valuation_committee', 'approval', 'box_validate', 'cancel']" options="{'no_create': True, 'no_edit': True, 'no_open': True}" />
                             <field name="account_move_id" invisible="1" />
                             <field name="picking_id" invisible="1" />
+                            <field name="not_delivered" invisible="1" />
+                            <field name="not_delivered_location_id" invisible="not not_delivered_location_id" options="{'no_open': True}" />
+                            <field name="not_delivered_truk_number" invisible="not not_delivered_truk_number" />
+                            <field name="not_delivered_date" invisible="not not_delivered" />
                         </group>
                     </group>
                     <notebook>

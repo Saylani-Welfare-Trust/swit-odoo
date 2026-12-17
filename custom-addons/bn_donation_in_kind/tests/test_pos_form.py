@@ -87,6 +87,29 @@ class TestPosForm(TransactionCase):
         din.write({'state': 'delivered', 'truk_number': 'T-1'})
         din.action_validate()
 
+    def _send_on_truck(self, din, location, truck):
+        wizard = self.env['donation.in.kind.transfer.wizard'].create({'truk_number': truck, 'location_id': location.id})
+        wizard.with_context(active_ids=din.ids).action_confirm_transfer()
+
+    def test_not_delivered_is_marked_returned(self):
+        din = self.env['donation.in.kind'].browse(self._save([{'product_id': self.rice.id, 'quantity': 5}])['id'])
+        home = din.location_id
+        hub = self.env['stock.warehouse'].create({'name': 'DIN Form Hub', 'code': 'DINH'}).lot_stock_id
+        self.env.user.groups_id |= self.env.ref('bn_donation_in_kind.donation_in_kind_manager_group')
+        self._send_on_truck(din, hub, 'T-9')
+        self.assertEqual((din.state, din.location_id), ('delivered', hub))
+        din.action_cancel()
+        self.assertEqual((din.state, din.location_id, din.truk_number), ('draft', home, False))
+        self.assertEqual(din.donation_in_kind_line_ids.location_id, home, 'the lines come back too')
+        self.assertTrue(din.not_delivered)
+        self.assertEqual((din.not_delivered_location_id, din.not_delivered_truk_number), (hub, 'T-9'))
+        self.assertTrue(din.not_delivered_date)
+        self.assertTrue(any('T-9' in str(message.body) for message in din.message_ids), 'told in the chatter')
+        self.assertEqual(self.env['donation.in.kind'].search([('not_delivered', '=', True), ('id', '=', din.id)]), din)
+        # sent again: no longer shown as returned
+        self._send_on_truck(din, hub, 'T-10')
+        self.assertFalse(din.not_delivered or din.not_delivered_location_id or din.not_delivered_truk_number)
+
     def test_validate_moves_every_product(self):
         din = self.env['donation.in.kind'].browse(self._save([{'product_id': self.rice.id, 'quantity': 5},
                                                               {'product_id': self.oil.id, 'quantity': 2}])['id'])

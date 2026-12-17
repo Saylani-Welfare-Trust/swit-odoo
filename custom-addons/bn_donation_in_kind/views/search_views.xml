@@ -30,6 +30,8 @@
                 <filter name="filter_state_box_validate" string="Box Validate" domain="[('state', '=', 'box_validate')]"/>
                 <filter name="filter_state_cancel" string="Cancelled" domain="[('state', '=', 'cancel')]"/>
                 <separator/>
+                <filter name="filter_not_delivered" string="Returned (Not Delivered)" domain="[('not_delivered', '=', True)]"/>
+                <separator/>
                 <filter name="filter_my_records" string="My Records" domain="[('create_uid', '=', uid)]"/>
                 <separator/>
                 <filter name="period_create_date" string="Created on" date="create_date"/>

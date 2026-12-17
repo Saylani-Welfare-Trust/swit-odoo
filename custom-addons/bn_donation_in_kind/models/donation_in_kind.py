@@ -107,6 +107,13 @@ class DonationInKind(models.Model):
         for line in self.donation_in_kind_line_ids:
             line.location_id = self.location_id
     previous_location_id = fields.Many2one('stock.location', string='Previous Location', readonly=True, copy=False)
+    # "Not Delivered": the truck came back with it. Shown on the Draft record
+    # until it is sent again (the chatter keeps every return)
+    not_delivered = fields.Boolean('Returned', readonly=True, copy=False,
+                                   help='Sent on a truck, but not delivered: it came back.')
+    not_delivered_location_id = fields.Many2one('stock.location', string='Not Delivered To', readonly=True, copy=False)
+    not_delivered_truk_number = fields.Char('Returned Truck', readonly=True, copy=False)
+    not_delivered_date = fields.Datetime('Returned On', readonly=True, copy=False)
     journal_id = fields.Many2one('account.journal', string='Journal', default=lambda self: self.default_set_value('journal_id'))
     account_move_id = fields.Many2one('account.move', string='Account Move')
     picking_id = fields.Many2one('stock.picking', string='Stock Picking')
@@ -336,11 +343,22 @@ class DonationInKind(models.Model):
             raise AccessError(_('You are not allowed to do this action.'))
         self._check_din_state(('delivered',), _('Not Delivered'))
         for record in self:
-            previous_location = record.previous_location_id or False
-            record.state = 'draft'
-            record.truk_number = False
-            record.location_id = previous_location
-            record.previous_location_id = False
+            sent_to, truck = record.location_id, record.truk_number
+            # one write: the lines follow the location back (they follow it in Draft)
+            record.write({
+                'state': 'draft',
+                'truk_number': False,
+                'location_id': record.previous_location_id.id,
+                'previous_location_id': False,
+                'not_delivered': True,
+                'not_delivered_location_id': sent_to.id,
+                'not_delivered_truk_number': truck,
+                'not_delivered_date': fields.Datetime.now(),
+            })
+            record.message_post(body=_(
+                'Not delivered: truck %(truck)s did not deliver it to %(sent_to)s. Returned to %(back)s.') % {
+                'truck': truck or '-', 'sent_to': sent_to.display_name or '-',
+                'back': record.location_id.display_name or '-'})
 
     def action_box_open(self):
         self._check_din_state(('validate',), _('Open Box'))
@@ -885,6 +903,11 @@ class DonationInKindTransferWizard(models.TransientModel):
                 'truk_number': self.truk_number,
                 'location_id': self.location_id.id,
                 'state': 'delivered',
+                # sent again: no longer a returned one
+                'not_delivered': False,
+                'not_delivered_location_id': False,
+                'not_delivered_truk_number': False,
+                'not_delivered_date': False,
             })
             record.donation_in_kind_line_ids.write({'location_id': self.location_id.id})
 
