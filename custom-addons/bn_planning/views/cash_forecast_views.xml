@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_cash_forecast_tree" model="ir.ui.view">
+        <field name="name">planning.cash.forecast.tree</field>
+        <field name="model">planning.cash.forecast</field>
+        <field name="arch" type="xml">
+            <tree string="Cash Forecast" create="0" edit="0" delete="0"
+                  decoration-danger="overdue" decoration-success="direction == 'in'">
+                <field name="date"/>
+                <field name="due_date" optional="show"/>
+                <field name="overdue" column_invisible="1"/>
+                <field name="program"/>
+                <field name="kind"/>
+                <field name="name"/>
+                <field name="partner_id" optional="show"/>
+                <field name="node_id" optional="show"/>
+                <field name="direction" column_invisible="1"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="amount_in" sum="In"/>
+                <field name="amount_out" sum="Out"/>
+                <field name="amount_net" sum="Net"/>
+                <button name="action_open_source" type="object" string="Open" icon="fa-external-link"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_cash_forecast_pivot" model="ir.ui.view">
+        <field name="name">planning.cash.forecast.pivot</field>
+        <field name="model">planning.cash.forecast</field>
+        <field name="arch" type="xml">
+            <pivot string="Cash Forecast" disable_linking="0" sample="1">
+                <field name="date" interval="week" type="col"/>
+                <field name="program" type="row"/>
+                <field name="amount_in" type="measure"/>
+                <field name="amount_out" type="measure"/>
+                <field name="amount_net" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_cash_forecast_graph" model="ir.ui.view">
+        <field name="name">planning.cash.forecast.graph</field>
+        <field name="model">planning.cash.forecast</field>
+        <field name="arch" type="xml">
+            <graph string="Cash Forecast" type="bar" stacked="0" sample="1">
+                <field name="date" interval="week"/>
+                <field name="amount_in" type="measure"/>
+                <field name="amount_out" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_cash_forecast_search" model="ir.ui.view">
+        <field name="name">planning.cash.forecast.search</field>
+        <field name="model">planning.cash.forecast</field>
+        <field name="arch" type="xml">
+            <search string="Cash Forecast">
+                <field name="name"/>
+                <field name="partner_id"/>
+                <field name="node_id"/>
+                <filter name="this_week" string="This Week"
+                        domain="[('date', '&lt;=', (context_today() + relativedelta(weekday=6)).strftime('%Y-%m-%d'))]"/>
+                <filter name="this_month" string="This Month"
+                        domain="[('date', '&lt;=', (context_today() + relativedelta(day=31)).strftime('%Y-%m-%d'))]"/>
+                <filter name="next_month" string="Next Month"
+                        domain="[('date', '&gt;=', (context_today() + relativedelta(months=1, day=1)).strftime('%Y-%m-%d')),
+                                 ('date', '&lt;=', (context_today() + relativedelta(months=1, day=31)).strftime('%Y-%m-%d'))]"/>
+                <filter name="next_3_months" string="Next 3 Months"
+                        domain="[('date', '&lt;=', (context_today() + relativedelta(months=3)).strftime('%Y-%m-%d'))]"/>
+                <separator/>
+                <filter name="overdue" string="Overdue" domain="[('overdue', '=', True)]"/>
+                <separator/>
+                <filter name="cash_out" string="Out" domain="[('direction', '=', 'out')]"/>
+                <filter name="cash_in" string="In" domain="[('direction', '=', 'in')]"/>
+                <separator/>
+                <filter name="welfare" string="Welfare" domain="[('program', '=', 'welfare')]"/>
+                <filter name="sadqa_jariya" string="Sadqa e Jariya" domain="[('program', '=', 'sadqa_jariya')]"/>
+                <filter name="microfinance" string="Microfinance" domain="[('program', '=', 'microfinance')]"/>
+                <filter name="medical_equipment" string="Medical Equipment"
+                        domain="[('program', '=', 'medical_equipment')]"/>
+                <group expand="0" string="Group By">
+                    <filter name="by_program" string="Program" context="{'group_by': 'program'}"/>
+                    <filter name="by_kind" string="Type" context="{'group_by': 'kind'}"/>
+                    <filter name="by_node" string="Branch / Site" context="{'group_by': 'node_id'}"/>
+                    <filter name="by_week" string="Week" context="{'group_by': 'date:week'}"/>
+                    <filter name="by_month" string="Month" context="{'group_by': 'date:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_cash_forecast" model="ir.actions.act_window">
+        <field name="name">Cash Forecast</field>
+        <field name="res_model">planning.cash.forecast</field>
+        <field name="view_mode">pivot,graph,tree</field>
+        <field name="search_view_id" ref="view_cash_forecast_search"/>
+        <field name="context">{'search_default_next_3_months': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No cash promised for these days</p>
+            <p>The cash the programs have already approved and not yet paid or received, by due date:
+                <b>Out</b>: Welfare and Sadqa e Jariya cash (one-time and recurring) and Microfinance cash loans
+                not yet given; <b>In</b>: Microfinance instalments and security deposits still due, Medical
+                Equipment security deposits awaited. Overdue items are shown under today.</p>
+        </field>
+    </record>
+
+    <menuitem id="planning_reporting_menu" name="Reporting" parent="planning_root_menu" sequence="80"
+              groups="bn_planning.group_planning_manager,bn_planning.group_planning_hod,bn_planning.group_planning_audit,bn_planning.group_planning_finance"/>
+    <menuitem id="menu_cash_forecast" name="Cash Forecast" action="action_cash_forecast"
+              parent="planning_reporting_menu" sequence="1"/>
+</odoo>

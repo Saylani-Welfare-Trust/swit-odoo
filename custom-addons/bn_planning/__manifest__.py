@@ -1,8 +1,9 @@
 {
     'name': 'Planning',
-    'version': '17.0.4.0.0',
+    'version': '17.0.4.1.0',
     'summary': 'Goods plans per location, filled from what each location used before, consolidated per '
-               'period, approved by the Manager and the HOD, transferred to the locations',
+               'period, approved by the Manager and the HOD, transferred to the locations; '
+               'Cash Forecast of the cash the programs have promised',
     'author': 'Syed Owais Noor',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
@@ -25,6 +26,7 @@
         'views/monthly_planning_views.xml',
         'views/planning_dashboard_views.xml',
         'views/planning_config_views.xml',
+        'views/cash_forecast_views.xml',
 
         'wizard/import_monthly_planning_wizard_views.xml',
         'wizard/purchase_request_wizard.xml',

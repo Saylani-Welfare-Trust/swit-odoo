@@ -82,6 +82,8 @@ class PlanningCase(NodeFixture):
         move.picked = True
         move._action_done()
         when = datetime.combine(self.d(-days_ago), datetime.min.time()) + timedelta(hours=10)
+        # write what is pending first: a later flush of the done date would undo the back-dating
+        self.env.flush_all()
         self.env.cr.execute('UPDATE stock_move SET date = %s WHERE id = %s', (when, move.id))
         move.invalidate_recordset(['date'])
         return move
@@ -284,6 +286,7 @@ class TestPlans(PlanningCase):
 
     def test_close_cron(self):
         plan = self._plan(period='daily')
+        self.env.flush_all()
         self.env.cr.execute("UPDATE monthly_planning SET from_date = %s, to_date = %s WHERE id = %s",
                             (self.d(-2), self.d(-2), plan.id))
         plan.invalidate_recordset()
