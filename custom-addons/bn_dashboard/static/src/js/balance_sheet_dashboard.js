@@ -167,7 +167,7 @@ class BalanceSheetDashboard extends Component {
             return [];
         }
         const first = this.state.datas[0];
-        if (!first || !first[section]) {
+        if (!first || !first[section] || !Array.isArray(first[section])) {
             return [];
         }
         return first[section][0] || [];
@@ -175,12 +175,20 @@ class BalanceSheetDashboard extends Component {
 
     /** Return the amount string for an account name in a given period. */
     getAmount(d, section, accountName) {
-        if (!d || !d[section]) {
+        if (!d || !d[section] || !Array.isArray(d[section])) {
             return "0.00";
         }
         const list = d[section][0] || [];
         const found = list.find((a) => a.name === accountName);
         return found ? found.amount : "0.00";
+    }
+
+    /** Return the formatted section total for a given period. */
+    getSectionTotal(d, section) {
+        if (!d || !d[section] || !Array.isArray(d[section])) {
+            return "0.00";
+        }
+        return d[section][1] || "0.00";
     }
 
     async show_gl() {
