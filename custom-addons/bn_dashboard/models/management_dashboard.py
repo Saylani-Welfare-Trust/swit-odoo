@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
+import logging
+
 from odoo import api, models
+
+_logger = logging.getLogger(__name__)
 
 
 class BnManagementDashboard(models.AbstractModel):
@@ -112,6 +116,29 @@ class BnManagementDashboard(models.AbstractModel):
                         'amount': data['amount'],
                         'states': data['states'],
                     })
+            elif card['key'] == 'shariah':
+                # Shariah Law is a ledger-style model. Its closing balance must
+                # come from the dashboard's latest-per-segment calculation;
+                # summing every historical closing_balance row would double count.
+                try:
+                    Law = self.env['shariah.law'].sudo()
+                    ShariahDashboard = self.env['shariah.dashboard']
+                    allowed_segments = ShariahDashboard._allowed_segments()
+                    law_domain = (
+                        [('analytic_account_id', 'in', allowed_segments.ids)]
+                        if allowed_segments is not False else []
+                    )
+                    record_count = Law.search_count(law_domain)
+                    figures = ShariahDashboard.get_dashboard_data()
+                    kpis = figures.get('kpis', {})
+                    summary = {
+                        'count': record_count,
+                        'amount': kpis.get('total_closing', 0.0) or 0.0,
+                        'states': [],
+                    }
+                except Exception:
+                    _logger.exception('Management Dashboard: unable to load Shariah Law summary')
+                    summary = {'count': 0, 'amount': 0.0, 'states': []}
             elif card.get('count_model'):
                 summary = self._model_summary(
                     card['count_model'], card.get('count_domain', [])

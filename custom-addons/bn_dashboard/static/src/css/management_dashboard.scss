@@ -21,7 +21,19 @@
         h4 { margin: 0; font-size: 1rem; font-weight: 600; }
     }
 
-    .oh-card-body { padding: 16px; }
+    .oh-card-body { padding: 16px; min-width: 0; }
     .o_mgmt_treasury_block:last-child { margin-bottom: 0 !important; }
-    .oh-table { font-size: .875rem; }
+
+    // Keep KPI labels and values readable in narrower dashboard columns.
+    .o_mgmt_treasury_block > .d-flex,
+    .oh-card-body > .d-flex {
+        gap: 18px;
+        flex-wrap: wrap;
+    }
+
+    .oh-kpi-label { line-height: 1.35; }
+    .oh-table { width: 100%; font-size: .82rem; table-layout: auto; }
+    .oh-table th, .oh-table td { padding: .45rem .5rem; vertical-align: middle; }
+    .oh-table th:first-child, .oh-table td:first-child { white-space: normal; }
+    .oh-table th:not(:first-child), .oh-table td:not(:first-child) { white-space: nowrap; }
 }
