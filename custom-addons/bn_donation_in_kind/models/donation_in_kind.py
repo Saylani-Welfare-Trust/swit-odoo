@@ -732,9 +732,10 @@ class DonationInKind(models.Model):
             }
 
     def action_open_transfer_wizard(self):
-        records = self.filtered(lambda rec: rec.state != 'delivered')
+        # only Draft ones go on a truck: not those already delivered or validated further
+        records = self.filtered(lambda rec: rec.state == 'draft')
         if not records:
-            raise ValidationError(_('Please select at least one record that is not already delivered.'))
+            raise ValidationError(_('Please select at least one Draft record: delivered or validated ones cannot be transferred.'))
         default_location = self.env['stock.location'].search([
             ('usage', '=', 'internal'),
             ('name', '=', 'Donation in Kind'),
@@ -893,9 +894,10 @@ class DonationInKindTransferWizard(models.TransientModel):
         records = self.env['donation.in.kind'].browse(self.env.context.get('active_ids', []))
         if not records:
             raise UserError(_('No donation records selected for transfer.'))
-        records = records.filtered(lambda rec: rec.state != 'delivered')
+        # checked again here: the wizard may be confirmed for records that moved on meanwhile
+        records = records.filtered(lambda rec: rec.state == 'draft')
         if not records:
-            raise UserError(_('Selected records are already delivered.'))
+            raise UserError(_('Only Draft records can be transferred: the selected ones are already delivered or validated.'))
 
         for record in records:
             record.write({

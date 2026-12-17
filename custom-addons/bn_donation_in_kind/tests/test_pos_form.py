@@ -110,6 +110,20 @@ class TestPosForm(TransactionCase):
         self._send_on_truck(din, hub, 'T-10')
         self.assertFalse(din.not_delivered or din.not_delivered_location_id or din.not_delivered_truk_number)
 
+    def test_only_draft_is_transferred(self):
+        din = self.env['donation.in.kind'].browse(self._save([{'product_id': self.rice.id, 'quantity': 5}])['id'])
+        self._validate(din)
+        hub = self.env['stock.warehouse'].create({'name': 'DIN Form Hub 2', 'code': 'DINJ'}).lot_stock_id
+        with self.assertRaises(UserError):
+            din.action_open_transfer_wizard()
+        with self.assertRaises(UserError):  # a wizard opened before it was validated
+            self._send_on_truck(din, hub, 'T-11')
+        self.assertEqual((din.state, din.truk_number), ('validate', 'T-1'))
+        # a mixed selection sends only the Draft one
+        draft = self.env['donation.in.kind'].browse(self._save([{'product_id': self.oil.id, 'quantity': 1}])['id'])
+        self._send_on_truck(din | draft, hub, 'T-12')
+        self.assertEqual((din.state, draft.state), ('validate', 'delivered'))
+
     def test_validate_moves_every_product(self):
         din = self.env['donation.in.kind'].browse(self._save([{'product_id': self.rice.id, 'quantity': 5},
                                                               {'product_id': self.oil.id, 'quantity': 2}])['id'])
