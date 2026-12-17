@@ -10,3 +10,4 @@ from . import res_users
 from . import pos_dd_report
 
 from . import balance_sheet_dashboard
+from . import management_dashboard

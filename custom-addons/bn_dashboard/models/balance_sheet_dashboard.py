@@ -58,3 +58,44 @@ class BnBalanceSheetDashboard(models.TransientModel):
         return self.env['dynamic.balance.sheet.report'].comparison_filter_year(
             wizard_id, count
         )
+
+    @api.model
+    def get_segment_tree(self):
+        """Province / City / Zone analytic hierarchy the current user may
+        filter the balance sheet by (their node scope, or everything when
+        unrestricted). Mirrors the location tree used by the other dashboards.
+        """
+        locations, unrestricted = self.env.user._dashboard_locations()
+        Analytic = self.env['account.analytic.account'].sudo()
+
+        provinces = Analytic.search(
+            [('parent_id', '=', False), ('plan_id.name', '=', 'Location')])
+        cities = Analytic.search([('parent_id', 'in', provinces.ids)])
+        zones = Analytic.search([('parent_id', 'in', cities.ids)])
+
+        if not unrestricted:
+            allowed = set()
+
+            def _walk(node):
+                allowed.add(node.id)
+                for child in node.child_ids:
+                    _walk(child)
+
+            for loc in locations:
+                _walk(loc)
+            ancestors = set()
+            for loc in locations:
+                p = loc.parent_id
+                while p:
+                    ancestors.add(p.id)
+                    p = p.parent_id
+            visible = allowed | ancestors
+            provinces = provinces.filtered(lambda p: p.id in visible)
+            cities = cities.filtered(lambda c: c.id in visible)
+            zones = zones.filtered(lambda z: z.id in visible)
+
+        return {
+            'provinces': [{'id': p.id, 'name': p.name} for p in provinces],
+            'cities': [{'id': c.id, 'name': c.name, 'province_id': c.parent_id.id} for c in cities],
+            'zones': [{'id': z.id, 'name': z.name, 'city_id': z.parent_id.id} for z in zones],
+        }

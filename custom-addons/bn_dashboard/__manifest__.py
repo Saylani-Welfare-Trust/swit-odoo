@@ -13,6 +13,7 @@
     'data': [
         'security/dashboard_security.xml',
         'security/ir.model.access.csv',        'security/record_rule.xml',
+        'views/management_dashboard_views.xml',
         'views/treasury_dashboard_views.xml',
         'security/pos_dd_report_rules.xml',
         'views/donation_box_dashboard_views.xml',
@@ -31,6 +32,9 @@
     ],
     'assets': {
         'web.assets_backend': [
+            'bn_dashboard/static/src/js/management_dashboard.js',
+            'bn_dashboard/static/src/xml/management_dashboard.xml',
+            'bn_dashboard/static/src/css/management_dashboard.scss',
             'bn_dashboard/static/src/js/treasury_dashboard.js',
             'bn_dashboard/static/src/xml/treasury_dashboard.xml',
             'bn_dashboard/static/src/js/donation_box_dashboard.js',

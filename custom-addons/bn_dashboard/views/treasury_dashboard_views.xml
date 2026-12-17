@@ -10,6 +10,7 @@
     <menuitem id="menu_dashboard_root"
               name="Dashboard"
               web_icon="bn_dashboard,static/description/icon_logo.png"
+              action="bn_dashboard.action_management_dashboard"
               sequence="10"/>
 
     <!-- 3. Sub menu: Treasury Dashboard under Dashboard -->

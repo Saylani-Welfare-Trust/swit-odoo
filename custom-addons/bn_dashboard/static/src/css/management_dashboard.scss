@@ -1,0 +1,16 @@
+.o_management_dashboard {
+    .o_mgmt_card {
+        cursor: pointer;
+        transition: transform .12s ease-in-out, box-shadow .12s ease-in-out;
+
+        &:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 .5rem 1rem rgba(0, 0, 0, .1) !important;
+        }
+    }
+
+    .o_mgmt_card_icon {
+        width: 48px;
+        text-align: center;
+    }
+}

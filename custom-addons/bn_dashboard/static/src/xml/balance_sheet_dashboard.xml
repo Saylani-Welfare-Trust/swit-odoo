@@ -45,6 +45,52 @@
                                 t-att-selected="state.target_move === 'draft'">Draft</option>
                     </select>
                 </div>
+                <div class="col-auto position-relative">
+                    <label class="form-label small text-muted d-block">Segment</label>
+                    <button class="btn btn-outline-secondary btn-sm" t-on-click="toggleSegmentPanel">
+                        <i class="fa fa-map-marker me-1"/>
+                        <t t-if="!state.selectedSegmentIds.length">By Location</t>
+                        <t t-else="">
+                            <span t-esc="state.selectedSegmentIds.length"/> selected
+                        </t>
+                    </button>
+                    <div t-if="state.segmentPanelOpen"
+                         class="card shadow o_bn_segment_panel position-absolute mt-1 p-2"
+                         style="z-index: 10; min-width: 280px; max-height: 320px; overflow-y: auto;">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="fw-bold small">Filter by Province / City / Zone</span>
+                            <button class="btn btn-link btn-sm text-danger p-0"
+                                    t-if="state.selectedSegmentIds.length"
+                                    t-on-click="clearSegments">Clear</button>
+                        </div>
+                        <t t-foreach="state.segments.provinces" t-as="province" t-key="province.id">
+                            <div class="form-check">
+                                <input type="checkbox" class="form-check-input"
+                                       t-att-checked="isSegmentSelected(province.id)"
+                                       t-att-data-id="province.id" t-on-change="toggleSegment"/>
+                                <label class="form-check-label fw-semibold" t-esc="province.name"/>
+                            </div>
+                            <t t-foreach="state.segments.cities.filter((c) => c.province_id === province.id)"
+                               t-as="city" t-key="city.id">
+                                <div class="form-check ms-3">
+                                    <input type="checkbox" class="form-check-input"
+                                           t-att-checked="isSegmentSelected(city.id)"
+                                           t-att-data-id="city.id" t-on-change="toggleSegment"/>
+                                    <label class="form-check-label" t-esc="city.name"/>
+                                </div>
+                                <t t-foreach="state.segments.zones.filter((z) => z.city_id === city.id)"
+                                   t-as="zone" t-key="zone.id">
+                                    <div class="form-check ms-5">
+                                        <input type="checkbox" class="form-check-input"
+                                               t-att-checked="isSegmentSelected(zone.id)"
+                                               t-att-data-id="zone.id" t-on-change="toggleSegment"/>
+                                        <label class="form-check-label small" t-esc="zone.name"/>
+                                    </div>
+                                </t>
+                            </t>
+                        </t>
+                    </div>
+                </div>
                 <div class="col-auto ms-auto">
                     <div class="input-group input-group-sm">
                         <span class="input-group-text">Compare</span>

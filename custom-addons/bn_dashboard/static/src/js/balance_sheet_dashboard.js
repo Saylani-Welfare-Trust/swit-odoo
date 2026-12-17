@@ -24,6 +24,9 @@ class BalanceSheetDashboard extends Component {
             target_move: "posted",
             date_from: null,
             date_to: null,
+            segments: { provinces: [], cities: [], zones: [] },
+            selectedSegmentIds: [],
+            segmentPanelOpen: false,
         });
 
         // Section definitions used by the template (avoids t-call scope issues)
@@ -62,10 +65,49 @@ class BalanceSheetDashboard extends Component {
                 "bn.balance.sheet.dashboard", "create_wizard", []
             );
             this.state.wizard_id = res.wizard_id;
-            await this.load_data();
+            await Promise.all([this.load_data(), this.loadSegments()]);
         } catch (e) {
             console.error("Balance Sheet Dashboard init failed", e);
         }
+    }
+
+    async loadSegments() {
+        try {
+            this.state.segments = await this.orm.call(
+                "bn.balance.sheet.dashboard", "get_segment_tree", []
+            );
+        } catch (e) {
+            console.error("Failed to load balance sheet segments", e);
+        }
+    }
+
+    toggleSegmentPanel() {
+        this.state.segmentPanelOpen = !this.state.segmentPanelOpen;
+    }
+
+    /** Segment tab: toggle a Province/City/Zone analytic node in/out of the
+     * balance sheet filter, reusing the same analytic_ids contract as
+     * toggleAnalytic. */
+    async toggleSegment(ev) {
+        const id = parseInt(ev.currentTarget.dataset.id, 10);
+        const idx = this.state.selectedSegmentIds.indexOf(id);
+        if (idx === -1) {
+            this.state.selectedSegmentIds.push(id);
+        } else {
+            this.state.selectedSegmentIds.splice(idx, 1);
+        }
+        await this.apply_filter({ analytic_ids: id });
+    }
+
+    isSegmentSelected(id) {
+        return this.state.selectedSegmentIds.includes(id);
+    }
+
+    async clearSegments() {
+        for (const id of [...this.state.selectedSegmentIds]) {
+            await this.apply_filter({ analytic_ids: id });
+        }
+        this.state.selectedSegmentIds = [];
     }
 
     async load_data() {
