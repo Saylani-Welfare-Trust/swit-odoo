@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="bn_dashboard.BalanceSheetDashboard">
+        <div class="o_bn_balance_sheet container-fluid p-3">
+
+            <!-- ===== Filter bar ===== -->
+            <div class="row mb-3 align-items-end g-2">
+                <div class="col-auto">
+                    <label class="form-label small text-muted">From</label>
+                    <input type="date" class="form-control form-control-sm"
+                           name="start_date" t-att-value="state.date_from"
+                           t-on-change="onDateChange"/>
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small text-muted">To</label>
+                    <input type="date" class="form-control form-control-sm"
+                           name="end_date" t-att-value="state.date_to"
+                           t-on-change="onDateChange"/>
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small text-muted d-block">Quick</label>
+                    <div class="btn-group btn-group-sm">
+                        <button class="btn btn-outline-secondary"
+                                data-value="month" t-on-click="onDateShortcut">This Month</button>
+                        <button class="btn btn-outline-secondary"
+                                data-value="quarter" t-on-click="onDateShortcut">This Quarter</button>
+                        <button class="btn btn-outline-secondary"
+                                data-value="year" t-on-click="onDateShortcut">This Year</button>
+                        <button class="btn btn-outline-secondary"
+                                data-value="last-month" t-on-click="onDateShortcut">Last Month</button>
+                        <button class="btn btn-outline-secondary"
+                                data-value="last-quarter" t-on-click="onDateShortcut">Last Quarter</button>
+                        <button class="btn btn-outline-secondary"
+                                data-value="last-year" t-on-click="onDateShortcut">Last Year</button>
+                    </div>
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small text-muted d-block">Entries</label>
+                    <select class="form-select form-select-sm"
+                            t-on-change="onTargetChange">
+                        <option value="posted"
+                                t-att-selected="state.target_move === 'posted'">Posted</option>
+                        <option value="draft"
+                                t-att-selected="state.target_move === 'draft'">Draft</option>
+                    </select>
+                </div>
+                <div class="col-auto ms-auto">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text">Compare</span>
+                        <input type="number" class="form-control" min="1" max="12"
+                               t-model="state.comparison_period"/>
+                        <button class="btn btn-outline-primary"
+                                t-on-click="applyComparisonPeriod">Months</button>
+                        <button class="btn btn-outline-primary"
+                                t-on-click="applyComparisonYear">Years</button>
+                        <button class="btn btn-outline-danger"
+                                t-on-click="clearComparison">Clear</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== KPI cards ===== -->
+            <div class="row g-2 mb-3" t-if="state.data">
+                <div class="col-md-3">
+                    <div class="card border-0 shadow-sm text-center h-100">
+                        <div class="card-body">
+                            <div class="text-muted small">Total Assets</div>
+                            <div class="h4 mb-0 text-primary"
+                                 t-esc="state.data.total_assets"/>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card border-0 shadow-sm text-center h-100">
+                        <div class="card-body">
+                            <div class="text-muted small">Total Liabilities</div>
+                            <div class="h4 mb-0 text-danger"
+                                 t-esc="state.data.total_liability"/>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card border-0 shadow-sm text-center h-100">
+                        <div class="card-body">
+                            <div class="text-muted small">Total Equity</div>
+                            <div class="h4 mb-0 text-success"
+                                 t-esc="state.data.total_equity"/>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card border-0 shadow-sm text-center h-100">
+                        <div class="card-body">
+                            <div class="text-muted small">Net Profit</div>
+                            <div class="h4 mb-0"
+                                 t-attf-class="h4 mb-0 #{state.data.total >= 0 ? 'text-success' : 'text-danger'}"
+                                 t-esc="state.data.total_earnings"/>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== Loading state ===== -->
+            <div class="text-center text-muted py-5" t-if="state.loading">
+                <i class="fa fa-spinner fa-spin fa-2x"/>
+                <div class="mt-2">Loading balance sheet…</div>
+            </div>
+
+            <!-- ===== Balance sheet sections ===== -->
+            <div class="row g-3" t-if="state.data and !state.loading">
+
+                <!-- ASSETS -->
+                <div class="col-lg-6">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-header bg-primary text-white fw-bold">
+                            ASSETS
+                        </div>
+                        <div class="card-body p-0">
+                            <table class="table table-sm mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Account</th>
+                                        <th class="text-end"
+                                            t-foreach="state.year" t-as="y"
+                                            t-esc="y"/>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-call="bn_dashboard.BSDashboardSection">
+                                        <t t-set="section" value="'asset_cash'"/>
+                                        <t t-set="label" value="'Bank &amp; Cash'"/>
+                                    </t>
+                                    <t t-call="bn_dashboard.BSDashboardSection">
+                                        <t t-set="section" value="'asset_receivable'"/>
+                                        <t t-set="label" value="'Receivables'"/>
+                                    </t>
+                                    <t t-call="bn_dashboard.BSDashboardSection">
+                                        <t t-set="section" value="'asset_current'"/>
+                                        <t t-set="label" value="'Current Assets'"/>
+                                    </t>
+                                    <t t-call="bn_dashboard.BSDashboardSection">
+                                        <t t-set="section" value="'asset_prepayments'"/>
+                                        <t t-set="label" value="'Prepayments'"/>
+                                    </t>
+                                    <tr class="table-light fw-bold">
+                                        <td>Total Current Assets</td>
+                                        <td class="text-end"
+                                            t-esc="state.data.total_current_asset"/>
+                                    </tr>
+                                    <t t-call="bn_dashboard.BSDashboardSection">
+                                        <t t-set="section" value="'asset_fixed'"/>
+                                        <t t-set="label" value="'Fixed Assets'"/>
+                                    </t>
+                                    <t t-call="bn_dashboard.BSDashboardSection">
+                                        <t t-set="section" value="'asset_non_current'"/>
+                                        <t t-set="label" value="'Non-current Assets'"/>
+                                    </t>
+                                    <tr class="table-primary fw-bold">
+                                        <td>TOTAL ASSETS</td>
+                                        <td class="text-end"
+                                            t-esc="state.data.total_assets"/>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- LIABILITIES + EQUITY -->
+                <div class="col-lg-6">
+                    <div class="card border-0 shadow-sm mb-3">
+                        <div class="card-header bg-danger text-white fw-bold">
+                            LIABILITIES
+                        </div>
+                        <div class="card-body p-0">
+                            <table class="table table-sm mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Account</th>
+                                        <th class="text-end"
+                                            t-foreach="state.year" t-as="y"
+                                            t-esc="y"/>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-call="bn_dashboard.BSDashboardSection">
+                                        <t t-set="section" value="'liability_current'"/>
+                                        <t t-set="label" value="'Current Liabilities'"/>
+                                    </t>
+                                    <t t-call="bn_dashboard.BSDashboardSection">
+                                        <t t-set="section" value="'liability_payable'"/>
+                                        <t t-set="label" value="'Payables'"/>
+                                    </t>
+                                    <tr class="table-light fw-bold">
+                                        <td>Total Current Liabilities</td>
+                                        <td class="text-end"
+                                            t-esc="state.data.total_current_liability"/>
+                                    </tr>
+                                    <t t-call="bn_dashboard.BSDashboardSection">
+                                        <t t-set="section" value="'liability_non_current'"/>
+                                        <t t-set="label" value="'Non-current Liabilities'"/>
+                                    </t>
+                                    <tr class="table-danger fw-bold">
+                                        <td>TOTAL LIABILITIES</td>
+                                        <td class="text-end"
+                                            t-esc="state.data.total_liability"/>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card border-0 shadow-sm">
+                        <div class="card-header bg-success text-white fw-bold">
+                            EQUITY
+                        </div>
+                        <div class="card-body p-0">
+                            <table class="table table-sm mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Account</th>
+                                        <th class="text-end"
+                                            t-foreach="state.year" t-as="y"
+                                            t-esc="y"/>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td>Current Earnings</td>
+                                        <td class="text-end"
+                                            t-esc="state.data.total_earnings"/>
+                                    </tr>
+                                    <t t-call="bn_dashboard.BSDashboardSection">
+                                        <t t-set="section" value="'equity_unaffected'"/>
+                                        <t t-set="label" value="'Unallocated Earnings'"/>
+                                    </t>
+                                    <tr class="table-light fw-bold">
+                                        <td>Total Unallocated Earnings</td>
+                                        <td class="text-end"
+                                            t-esc="state.data.total_unallocated_earning"/>
+                                    </tr>
+                                    <t t-call="bn_dashboard.BSDashboardSection">
+                                        <t t-set="section" value="'equity'"/>
+                                        <t t-set="label" value="'Retained Earnings'"/>
+                                    </t>
+                                    <tr class="table-success fw-bold">
+                                        <td>TOTAL EQUITY</td>
+                                        <td class="text-end"
+                                            t-esc="state.data.total_equity"/>
+                                    </tr>
+                                    <tr class="table-dark text-white fw-bold">
+                                        <td>LIABILITIES + EQUITY</td>
+                                        <td class="text-end"
+                                            t-esc="state.data.total_balance"/>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </t>
+
+    <!-- Reusable section row renderer -->
+    <t t-name="bn_dashboard.BSDashboardSection">
+        <tr class="fw-semibold">
+            <td t-esc="label"/>
+            <td class="text-end">
+                <t t-foreach="state.datas" t-as="d">
+                    <span class="me-3" t-esc="d[section][1]"/>
+                </t>
+            </td>
+        </tr>
+        <t t-foreach="state.datas[0] and state.datas[0][section][0] or []"
+           t-as="acc">
+            <tr>
+                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                <td class="text-end small">
+                    <t t-foreach="state.datas" t-as="d">
+                        <t t-foreach="d[section][0]" t-as="inner">
+                            <t t-if="inner.name === acc.name">
+                                <span class="me-3" t-esc="inner.amount"/>
+                            </t>
+                        </t>
+                    </t>
+                </td>
+            </tr>
+        </t>
+    </t>
+
+</templates>

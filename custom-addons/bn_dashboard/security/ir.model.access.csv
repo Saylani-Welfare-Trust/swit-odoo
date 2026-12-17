@@ -21,3 +21,5 @@ access_dash_pos_order_dashboard_pos_payment_method,pos.payment.method read (grou
 access_dash_treasury_dashboard_pos_cheque,pos.cheque read (group_treasury_dashboard_user),bn_pos_cheque.model_pos_cheque,bn_dashboard.group_treasury_dashboard_user,1,0,0,0
 access_dash_livestock_dashboard_livestock_slaughter,livestock.slaugther read (group_livestock_dashboard_user),bn_livestock_slaugther.model_livestock_slaugther,bn_dashboard.group_livestock_dashboard_user,1,0,0,0
 access_dash_pos_order_dashboard_stock_move,stock.move read (group_pos_order_dashboard_user),stock.model_stock_move,bn_dashboard.group_pos_order_dashboard_user,1,0,0,0
+
+access_bn_balance_sheet_dashboard_user,bn.balance.sheet.dashboard.user,model_bn_balance_sheet_dashboard,bn_dashboard.group_balance_sheet_dashboard_user,1,1,1,1

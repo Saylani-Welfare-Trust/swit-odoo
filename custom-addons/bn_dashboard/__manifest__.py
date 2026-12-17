@@ -52,6 +52,8 @@
             'bn_dashboard/static/src/xml/livestock_dashboard.xml',
             'bn_dashboard/static/src/js/shariah_dashboard.js',
             'bn_dashboard/static/src/xml/shariah_dashboard.xml',
+            'bn_dashboard/static/src/js/balance_sheet_dashboard.js',
+            'bn_dashboard/static/src/xml/balance_sheet_dashboard.xml',
         ],
     },
     'installable': True,
