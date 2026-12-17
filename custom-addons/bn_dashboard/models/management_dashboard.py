@@ -94,65 +94,127 @@ class BnManagementDashboard(models.AbstractModel):
         return {'count': total_count, 'amount': total_amount, 'states': states}
 
     @api.model
+    def _safe_dashboard_data(self, model_name, method_name, args=None):
+        """Call an existing dashboard data method without hiding the failure in logs."""
+        try:
+            return getattr(self.env[model_name], method_name)(*(args or []))
+        except Exception:
+            _logger.exception('Management Dashboard: %s.%s failed', model_name, method_name)
+            return {}
+
+    @api.model
+    def _money(self, value):
+        return 'Rs. %s' % format(float(value or 0.0), ',.2f')
+
+    @api.model
     def get_cards(self):
-        """Return cards visible to the current user, with consistent KPIs."""
+        """Return management cards using the same KPI sources as each dashboard."""
         user = self.env.user
         cards = []
+
         for card in self._CARDS:
             if not user.has_group(card['group']):
                 continue
 
-            lines = None
-            summary = {'count': 0, 'amount': 0.0, 'states': []}
-            if card.get('lines'):
-                lines = []
+            metrics = []
+            if card['key'] == 'treasury':
                 for label, model_name, domain in card['lines']:
-                    # Treasury's transfer model uses `status`; the others use `state`.
                     state_field = 'status' if model_name == 'journal.transfer' else 'state'
                     data = self._model_summary(model_name, domain, state_field)
-                    lines.append({
-                        'label': label,
-                        'count': data['count'],
-                        'amount': data['amount'],
-                        'states': data['states'],
-                    })
+                    metrics.append({'label': label, 'count': data['count'],
+                                    'amount': self._money(data['amount'])})
+
+            elif card['key'] == 'balance_sheet':
+                data = self._safe_dashboard_data('bn.balance.sheet.dashboard', 'get_report_data')
+                report = data.get('data') or {}
+                metrics = [
+                    {'label': 'Total Assets', 'value': report.get('total_assets', 'Rs. 0.00')},
+                    {'label': 'Total Liabilities', 'value': report.get('total_liability', 'Rs. 0.00')},
+                    {'label': 'Total Equity', 'value': report.get('total_equity', 'Rs. 0.00')},
+                    {'label': 'Net Profit', 'value': report.get('total_earnings', 'Rs. 0.00')},
+                ]
+
+            elif card['key'] == 'profit_loss':
+                data = self._safe_dashboard_data('profit.loss.dashboard', 'get_dashboard_data')
+                income = float(data.get('total_income') or 0.0)
+                expense = float(data.get('total_expense') or 0.0)
+                profit = float(data.get('net_profit') or income - expense)
+                margin = (profit / income * 100.0) if income else 0.0
+                metrics = [
+                    {'label': 'Total Income', 'value': self._money(income)},
+                    {'label': 'Total Expenses', 'value': self._money(expense)},
+                    {'label': 'Net Profit', 'value': self._money(profit)},
+                    {'label': 'Profit Margin', 'value': '%.1f %%' % margin},
+                ]
+
+            elif card['key'] == 'donation_box':
+                data = self._safe_dashboard_data('donation.box.dashboard', 'get_dashboard_data')
+                kpi = data.get('kpi') or {}
+                metrics = [
+                    {'label': 'Total Collection', 'value': self._money(
+                        float(str(kpi.get('total_collection') or '0').replace(',', '')))},
+                    {'label': 'Available Boxes', 'value': kpi.get('available', 0)},
+                    {'label': 'Not Collected', 'value': kpi.get('not_collected_count', 0)},
+                ]
+
+            elif card['key'] == 'donation_in_kind':
+                data = self._safe_dashboard_data('donation.in.kind', 'get_din_dashboard_data')
+                kpi = data.get('kpi') or {}
+                metrics = [
+                    {'label': 'Total Records', 'value': kpi.get('total_records', 0)},
+                    {'label': 'Total Quantity', 'value': kpi.get('total_quantity', '0')},
+                    {'label': 'Total Value', 'value': kpi.get('total_value', 'Rs. 0.00')},
+                ]
+
+            elif card['key'] == 'donation_inflow':
+                data = self._safe_dashboard_data('donation.inflow.dashboard', 'get_dashboard_data')
+                kpi = data.get('kpi') or {}
+                metrics = [
+                    {'label': 'Total Amount', 'value': kpi.get('total_amount', 'Rs. 0.00')},
+                    {'label': 'Total Records', 'value': kpi.get('total_records', 0)},
+                ]
+
+            elif card['key'] == 'profile_management':
+                data = self._safe_dashboard_data('profile.management.dashboard', 'get_dashboard_data')
+                kpi = data.get('kpi') or {}
+                metrics = [
+                    {'label': 'Registered', 'value': kpi.get('registered', 0)},
+                    {'label': 'Drafts', 'value': kpi.get('draft', 0)},
+                    {'label': 'Rejected', 'value': kpi.get('rejected', 0)},
+                    {'label': 'Donors', 'value': kpi.get('donors', 0)},
+                    {'label': 'Donees', 'value': kpi.get('donees', 0)},
+                ]
+
+            elif card['key'] == 'livestock':
+                data = self._safe_dashboard_data('livestock.dashboard', 'get_dashboard_data')
+                state_counts = {row.get('key'): row.get('count', 0)
+                                for row in data.get('state_chart', [])}
+                metrics = [
+                    {'label': 'Draft', 'value': state_counts.get('not_received', 0)},
+                    {'label': 'Slaughter', 'value': state_counts.get('slaughtered', 0)},
+                    {'label': 'Cutting', 'value': state_counts.get('cutting', 0)},
+                    {'label': 'Split', 'value': state_counts.get('material_request', 0)},
+                    {'label': 'Done', 'value': state_counts.get('done', 0)},
+                ]
+
             elif card['key'] == 'shariah':
-                # Shariah Law is a ledger-style model. Its closing balance must
-                # come from the dashboard's latest-per-segment calculation;
-                # summing every historical closing_balance row would double count.
-                try:
-                    Law = self.env['shariah.law'].sudo()
-                    ShariahDashboard = self.env['shariah.dashboard']
-                    allowed_segments = ShariahDashboard._allowed_segments()
-                    law_domain = (
-                        [('analytic_account_id', 'in', allowed_segments.ids)]
-                        if allowed_segments is not False else []
-                    )
-                    record_count = Law.search_count(law_domain)
-                    figures = ShariahDashboard.get_dashboard_data()
-                    kpis = figures.get('kpis', {})
-                    summary = {
-                        'count': record_count,
-                        'amount': kpis.get('total_closing', 0.0) or 0.0,
-                        'states': [],
-                    }
-                except Exception:
-                    _logger.exception('Management Dashboard: unable to load Shariah Law summary')
-                    summary = {'count': 0, 'amount': 0.0, 'states': []}
+                data = self._safe_dashboard_data('shariah.dashboard', 'get_dashboard_data')
+                kpi = data.get('kpis') or {}
+                metrics = [
+                    {'label': 'Total Closing Balance', 'value': self._money(kpi.get('total_closing'))},
+                    {'label': 'Total Inflows', 'value': self._money(kpi.get('total_inflow'))},
+                    {'label': 'Total Outflows', 'value': self._money(kpi.get('total_outflow'))},
+                ]
+
             elif card.get('count_model'):
-                summary = self._model_summary(
-                    card['count_model'], card.get('count_domain', [])
-                )
+                summary = self._model_summary(card['count_model'], card.get('count_domain', []))
+                metrics = [
+                    {'label': 'Total Records', 'value': summary['count']},
+                    {'label': 'Total Amount', 'value': self._money(summary['amount'])},
+                ]
 
             cards.append({
-                'key': card['key'],
-                'title': card['title'],
-                'icon': card['icon'],
-                'color': card['color'],
-                'tag': card['tag'],
-                'value': summary['count'],
-                'amount': summary['amount'],
-                'states': summary['states'],
-                'lines': lines,
+                'key': card['key'], 'title': card['title'], 'icon': card['icon'],
+                'color': card['color'], 'tag': card['tag'], 'metrics': metrics,
             })
         return cards

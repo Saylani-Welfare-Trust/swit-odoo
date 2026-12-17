@@ -1,39 +1,64 @@
 .o_management_dashboard {
+    padding: 18px 20px 28px;
+
+    .o_mgmt_page_header h2 { font-size: 1.45rem; font-weight: 650; }
     .o_mgmt_card {
         cursor: pointer;
         overflow: hidden;
+        border: 1px solid #e8edf3;
         border-radius: 12px;
-        transition: transform .12s ease-in-out, box-shadow .12s ease-in-out;
-
-        &:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 .5rem 1rem rgba(0, 0, 0, .1) !important;
-        }
+        background: #fff;
+        box-shadow: 0 2px 8px rgba(31, 45, 61, .06);
+        transition: transform .15s ease, box-shadow .15s ease;
+        &:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(31, 45, 61, .11); }
     }
-
     .o_mgmt_card_header {
+        min-height: 54px;
+        padding: 14px 18px;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        min-height: 58px;
-        padding: 14px 18px;
-
-        h4 { margin: 0; font-size: 1rem; font-weight: 600; }
+        border-bottom: 1px solid #eef1f5;
+        h4 { margin: 0; font-size: 1rem; font-weight: 650; color: #263445; }
     }
-
-    .oh-card-body { padding: 16px; min-width: 0; }
-    .o_mgmt_treasury_block:last-child { margin-bottom: 0 !important; }
-
-    // Keep KPI labels and values readable in narrower dashboard columns.
-    .o_mgmt_treasury_block > .d-flex,
-    .oh-card-body > .d-flex {
-        gap: 18px;
-        flex-wrap: wrap;
+    .o_mgmt_metrics_grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+        gap: 10px;
+        padding: 15px;
+        align-content: start;
     }
-
-    .oh-kpi-label { line-height: 1.35; }
-    .oh-table { width: 100%; font-size: .82rem; table-layout: auto; }
-    .oh-table th, .oh-table td { padding: .45rem .5rem; vertical-align: middle; }
-    .oh-table th:first-child, .oh-table td:first-child { white-space: normal; }
-    .oh-table th:not(:first-child), .oh-table td:not(:first-child) { white-space: nowrap; }
+    .o_mgmt_metric {
+        min-width: 0;
+        min-height: 78px;
+        padding: 12px 13px;
+        border-radius: 8px;
+        background: #f6f8fa;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+    }
+    .o_mgmt_metric_label {
+        color: #718096;
+        font-size: .78rem;
+        line-height: 1.35;
+        margin-bottom: 7px;
+        overflow-wrap: anywhere;
+    }
+    .o_mgmt_metric_value {
+        color: #172b4d;
+        font-size: 1.12rem;
+        line-height: 1.3;
+        font-weight: 700;
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
+    }
+    .o_mgmt_metric_amount {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        margin-top: 7px;
+        font-size: .75rem;
+        strong { color: #167a52; font-size: .95rem; overflow-wrap: anywhere; }
+    }
 }

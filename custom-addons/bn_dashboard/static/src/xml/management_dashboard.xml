@@ -1,86 +1,41 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="bn_dashboard.ManagementDashboard">
-        <div class="pos-dash-v2 o_management_dashboard">
-            <div class="oh-page-header d-flex justify-content-between align-items-center mb-4">
+        <div class="o_management_dashboard container-fluid">
+            <div class="o_mgmt_page_header d-flex justify-content-between align-items-center mb-3">
                 <div>
                     <h2 class="mb-1"><i class="fa fa-th-large me-2 text-primary"/>Management Dashboard</h2>
-                    <p>Overview of every dashboard you have access to — click a card to open it</p>
+                    <p class="text-muted mb-0">Key performance indicators across your management dashboards</p>
                 </div>
                 <button class="btn btn-outline-primary btn-sm" t-on-click="loadCards" t-att-disabled="state.loading">
                     <i t-att-class="state.loading ? 'fa fa-spinner fa-spin me-1' : 'fa fa-refresh me-1'"/>Refresh
                 </button>
             </div>
-
             <div t-if="state.loading" class="text-center text-muted py-5">
-                <i class="fa fa-spinner fa-spin me-2"/>Loading...
+                <i class="fa fa-spinner fa-spin me-2"/>Loading dashboard figures...
             </div>
-            <div t-elif="!state.cards.length" class="alert alert-info">
-                No dashboards are available for your user.
-            </div>
+            <div t-elif="!state.cards.length" class="alert alert-info">No dashboards are available for your user.</div>
             <div t-else="" class="row g-3">
                 <t t-foreach="state.cards" t-as="card" t-key="card.key">
-                    <div class="col-xl-4 col-lg-6 col-md-6">
-                        <div class="card h-100 shadow-sm border-0 o_mgmt_card"
-                             t-on-click="() => this.openDashboard(card)" role="button">
-                            <div class="oh-card-header o_mgmt_card_header">
-                                <h4>
-                                    <i t-attf-class="fa {{card.icon}} me-2 text-{{card.color}}"/>
-                                    <t t-esc="card.title"/>
-                                </h4>
-                                <i class="fa fa-chevron-right text-muted small"/>
-                            </div>
-                            <div class="oh-card-body">
-                                <t t-if="card.lines">
-                                    <t t-foreach="card.lines" t-as="line" t-key="line.label">
-                                        <div class="o_mgmt_treasury_block mb-3">
-                                            <div class="d-flex justify-content-between align-items-center p-3 bg-light rounded">
-                                                <div>
-                                                    <div class="oh-kpi-label text-muted mb-1"><t t-esc="line.label"/></div>
-                                                    <div class="fw-bold fs-5 text-dark"><t t-esc="line.count.toLocaleString()"/></div>
-                                                </div>
-                                                <div class="text-end">
-                                                    <div class="oh-kpi-label text-muted mb-1">Total Amount</div>
-                                                    <div t-attf-class="fw-bold fs-5 text-{{card.color}}"><t t-esc="formatAmount(line.amount)"/></div>
-                                                </div>
-                                            </div>
-                                            <table t-if="line.states.length" class="table table-sm oh-table mb-0 mt-2">
-                                                <thead><tr><th>Status</th><th class="text-center">Count</th><th class="text-end">Amount</th></tr></thead>
-                                                <tbody>
-                                                    <tr t-foreach="line.states" t-as="status" t-key="status.label">
-                                                        <td t-esc="status.label"/>
-                                                        <td class="text-center fw-semibold" t-esc="status.count"/>
-                                                        <td class="text-end fw-semibold" t-esc="formatAmount(status.amount)"/>
-                                                    </tr>
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    </t>
-                                </t>
-                                <t t-else="">
-                                    <div class="d-flex justify-content-between align-items-center p-3 bg-light rounded">
-                                        <div>
-                                            <div class="oh-kpi-label text-muted mb-1">Total Records</div>
-                                            <div class="fw-bold fs-3 text-dark"><t t-esc="(card.value || 0).toLocaleString()"/></div>
-                                        </div>
-                                        <div class="text-end">
-                                            <div class="oh-kpi-label text-muted mb-1">Total Amount</div>
-                                            <div t-attf-class="fw-bold fs-5 text-{{card.color}}"><t t-esc="formatAmount(card.amount)"/></div>
+                    <div class="col-12 col-md-6 col-xxl-4">
+                        <section class="card o_mgmt_card h-100" t-on-click="() => this.openDashboard(card)" role="button">
+                            <header class="o_mgmt_card_header">
+                                <h4><i t-attf-class="fa {{card.icon}} me-2 text-{{card.color}}"/><t t-esc="card.title"/></h4>
+                                <i class="fa fa-chevron-right text-muted"/>
+                            </header>
+                            <div class="o_mgmt_metrics_grid">
+                                <t t-foreach="card.metrics" t-as="metric" t-key="metric.label">
+                                    <div class="o_mgmt_metric">
+                                        <div class="o_mgmt_metric_label"><t t-esc="metric.label"/></div>
+                                        <div class="o_mgmt_metric_value" t-esc="metric.value !== undefined ? metric.value : metric.count"/>
+                                        <div t-if="metric.amount !== undefined" class="o_mgmt_metric_amount">
+                                            <span class="text-muted">Total Amount</span>
+                                            <strong t-esc="metric.amount"/>
                                         </div>
                                     </div>
-                                    <table t-if="card.states.length" class="table table-sm oh-table mb-0 mt-3">
-                                        <thead><tr><th>Status</th><th class="text-center">Count</th><th class="text-end">Amount</th></tr></thead>
-                                        <tbody>
-                                            <tr t-foreach="card.states" t-as="status" t-key="status.label">
-                                                <td t-esc="status.label"/>
-                                                <td class="text-center fw-semibold" t-esc="status.count"/>
-                                                <td class="text-end fw-semibold" t-esc="formatAmount(status.amount)"/>
-                                            </tr>
-                                        </tbody>
-                                    </table>
                                 </t>
                             </div>
-                        </div>
+                        </section>
                     </div>
                 </t>
             </div>
