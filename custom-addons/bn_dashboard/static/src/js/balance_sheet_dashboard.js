@@ -161,6 +161,28 @@ class BalanceSheetDashboard extends Component {
         this.load_data();
     }
 
+    /** Return the list of accounts for a section (from the first period). */
+    getAccounts(section) {
+        if (!this.state.datas || !this.state.datas.length) {
+            return [];
+        }
+        const first = this.state.datas[0];
+        if (!first || !first[section]) {
+            return [];
+        }
+        return first[section][0] || [];
+    }
+
+    /** Return the amount string for an account name in a given period. */
+    getAmount(d, section, accountName) {
+        if (!d || !d[section]) {
+            return "0.00";
+        }
+        const list = d[section][0] || [];
+        const found = list.find((a) => a.name === accountName);
+        return found ? found.amount : "0.00";
+    }
+
     async show_gl() {
         return this.action.doAction({
             type: "ir.actions.client",
