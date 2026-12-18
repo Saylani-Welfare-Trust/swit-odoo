@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Report Payment Cheque',
-    'version': '17.0.1.0.1',
+    'version': '17.0.1.0.2',
     'summary': 'Module holding custom cheque report',
     'author': 'Muhammad Abdullah',
     'website': 'https://bytesnode.com/',

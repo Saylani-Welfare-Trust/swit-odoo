@@ -171,8 +171,12 @@
                         <div><i class="fa fa-line-chart me-1" title="Trend"/><field name="trend_note" nolabel="1" readonly="1" class="d-inline"/></div>
                         <div class="mt-1" invisible="not program_id"><i class="fa fa-info-circle me-1" title="Program"/><field name="program_how" nolabel="1" readonly="1" class="d-inline"/></div>
                         <div class="mt-1"><b>Avg. Used</b> = what the program used at this location per period, on
-                            average (read again every night and when you confirm). <b>Suggested</b> = Avg. Used − On Hand (with the adjustment of the Settings).
+                            average (read again every night and when you confirm). <b>Suggested</b> = Avg. Used × Cover − On Hand (with the adjustment and Cover of the Settings); <b>Covered by Stock</b> = On Hand is already enough.
                             Check the <b>Requested Qty</b> (add or remove products if needed), then <b>Confirm</b>.</div>
+                    </div>
+                    <div class="alert alert-warning" role="status" invisible="not fill_note">
+                        <i class="fa fa-question-circle me-1" title="Why"/><b>Why nothing is suggested</b>
+                        <field name="fill_note" nolabel="1" readonly="1" class="d-block mt-1"/>
                     </div>
                     <div class="alert alert-info" role="status" invisible="plan_kind != 'location' or state != 'approved'">
                         Type the <b>Transfer Qty</b> of the goods to send now, then press <b>Transfer</b>.
@@ -190,14 +194,20 @@
                                       decoration-muted="requested_qty == 0 and approved_qty == 0">
                                     <field name="plan_kind" column_invisible="1"/>
                                     <field name="plan_state" column_invisible="1"/>
+                                    <field name="from_trend" column_invisible="1" force_save="1"/>
+                                    <field name="requested_edited" column_invisible="1"/>
                                     <field name="product_id" options="{'no_create': True, 'no_open': True}"
                                            readonly="plan_kind != 'location' or plan_state != 'draft' or id"/>
                                     <field name="uom_id" optional="show"/>
-                                    <field name="used_qty"/>
+                                    <field name="used_qty" force_save="1"/>
                                     <field name="on_hand_qty" optional="show"/>
-                                    <field name="suggested_qty" optional="show"/>
+                                    <field name="suggested_qty" optional="show" force_save="1"/>
                                     <field name="requested_qty" sum="Requested"
                                            readonly="plan_kind != 'location' or plan_state != 'draft'"/>
+                                    <field name="status" widget="badge"
+                                           decoration-success="status == 'request'"
+                                           decoration-info="status == 'covered'"
+                                           decoration-muted="status == 'nothing'"/>
                                     <field name="approved_qty" sum="Approved"
                                            readonly="plan_kind != 'consolidated' or plan_state != 'manager'"
                                            column_invisible="parent.state == 'draft'"/>

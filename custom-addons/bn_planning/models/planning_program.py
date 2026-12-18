@@ -1,9 +1,13 @@
+from datetime import timedelta
+
 from odoo import _, api, fields, models
 from odoo.osv import expression
 
 # where used goods go when a program has no operation type: given out
 # (customers, beneficiaries) or consumed (kitchen, production)
 USED_USAGES = ('customer', 'production')
+# how far back the operation types used but in no program are looked for
+UNASSIGNED_DAYS = 90
 
 
 class PlanningProgram(models.Model):
@@ -31,6 +35,11 @@ class PlanningProgram(models.Model):
         help='Only products of these categories (and their sub-categories) count. Empty: every product.')
     plan_count = fields.Integer('Plans', compute='_compute_plan_count')
     how_it_works = fields.Text(compute='_compute_how_it_works')
+    setup_warning = fields.Char('Set-up', compute='_compute_setup_warning')
+    unassigned_types = fields.Text(
+        'Operation Types In No Program', compute='_compute_unassigned_types',
+        help='Operation types that took goods out of a location in the last %s days and belong to no program: '
+             'their goods count in no plan. Add each to the program it was for.' % UNASSIGNED_DAYS)
 
     _sql_constraints = [('code_unique', 'UNIQUE(code)', 'Each program code is used once.')]
 
@@ -55,6 +64,42 @@ class PlanningProgram(models.Model):
             if program.category_ids:
                 text += ' ' + _('Products of %s only.', ', '.join(program.category_ids.mapped('display_name')))
             program.how_it_works = text
+
+    @api.depends('operation_type_ids')
+    def _compute_setup_warning(self):
+        for program in self:
+            program.setup_warning = False if program.operation_type_ids else _(
+                'No Operation Types: only what the locations gave to customers or production counts as used. '
+                'Choose the operation types this program gives out or consumes through.')
+
+    def _compute_unassigned_types(self):
+        text = self._unassigned_types_text()
+        for program in self:
+            program.unassigned_types = text
+
+    @api.model
+    def _unassigned_types(self):
+        """[(operation type, moves)] that took goods out of an internal
+        location in the last days (to a customer, transit, production...) and
+        belong to no active program, most used first."""
+        programs = self.sudo().search([])
+        exact = programs.operation_type_ids.filtered(lambda t: not t.program_type)
+        kinds = set(programs.operation_type_ids.mapped('program_type')) - {False}
+        since = fields.Datetime.now() - timedelta(days=UNASSIGNED_DAYS)
+        groups = self.env['stock.move'].sudo()._read_group(
+            [('state', '=', 'done'), ('date', '>=', since), ('picking_type_id', '!=', False),
+             ('picking_type_id.code', 'in', ('outgoing', 'internal', 'mrp_operation')),
+             ('location_id.usage', '=', 'internal'),
+             ('location_dest_id.usage', 'not in', ('internal', 'inventory', 'view'))],
+            ['picking_type_id'], ['__count'])
+        found = [(picking_type, count) for picking_type, count in groups
+                 if picking_type not in exact and not (picking_type.program_type and picking_type.program_type in kinds)]
+        return sorted(found, key=lambda item: (-item[1], item[0].display_name or ''))
+
+    @api.model
+    def _unassigned_types_text(self):
+        return '\n'.join('%s: %s' % (picking_type.display_name, _('%s move(s)', count))
+                         for picking_type, count in self._unassigned_types()) or False
 
     def _operation_kinds(self):
         """The program kinds of the chosen types (Welfare Delivery...): those

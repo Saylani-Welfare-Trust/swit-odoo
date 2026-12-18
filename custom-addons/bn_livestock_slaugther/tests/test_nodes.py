@@ -1,3 +1,6 @@
+import importlib.util
+
+from odoo.modules.module import get_module_path
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import TransactionCase, tagged
 
@@ -194,7 +197,9 @@ class TestLivestockNodes(LivestockCase):
         self.assertEqual(self.env['stock.quant']._get_available_quantity(self.product, self.lahore_cutting), 0,
                          "Lahore is untouched")
 
-    def test_order_transfer_defaults_to_head_office(self):
+    def test_order_transfer_defaults_to_the_setting(self):
+        """Transfer proposes Inventory › Settings › Livestock Transfer Destination;
+        the upgrade fills it with the location once found by its name."""
         Location = self.env['stock.location']
         sdc = Location.create({'name': 'SDC', 'usage': 'view'})
         # a view location's full name is its own name only (Odoo): Karachi is a
@@ -210,10 +215,23 @@ class TestLivestockNodes(LivestockCase):
             'quantity': 1,
             'source_location_id': self.wh_karachi.lot_stock_id.id,
         })
-        wizard = self.env['livestock.slaugther.wizard'].create({
-            'livestock_slaughter_id': record.id,
-        })
-        self.assertEqual(wizard.dest_location_id, head_office)
+        Wizard = self.env['livestock.slaugther.wizard']
+        ICP = self.env['ir.config_parameter'].sudo()
+        ICP.set_param('bn_livestock_slaugther.transfer_location_id', False)
+        self.assertFalse(Wizard.create({'livestock_slaughter_id': record.id}).dest_location_id,
+                         'no setting: nothing proposed (no name lookup)')
+        path = get_module_path('bn_livestock_slaugther') + '/migrations/17.0.1.23.6/post-migrate.py'
+        spec = importlib.util.spec_from_file_location('bn_livestock_1_23_6', path)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        migration.migrate(self.env.cr, '17.0.1.23.5')
+        self.assertEqual(Wizard.create({'livestock_slaughter_id': record.id}).dest_location_id, head_office)
+        settings = self.env['res.config.settings'].create({'livestock_transfer_location_id': self.wh_karachi.lot_stock_id.id})
+        settings.execute()
+        self.assertEqual(Wizard.create({'livestock_slaughter_id': record.id}).dest_location_id,
+                         self.wh_karachi.lot_stock_id)
+        self.assertFalse(Wizard.with_context(default_is_bulk=True).create(
+            {'livestock_slaughter_id': record.id, 'is_bulk': True}).dest_location_id)
 
     def test_order_transfer_then_bulk_transfer(self):
         record = self.env['livestock.slaugther'].create({

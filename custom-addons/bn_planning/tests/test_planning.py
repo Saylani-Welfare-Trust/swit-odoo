@@ -3,7 +3,7 @@ import importlib.util
 import io
 from datetime import date, datetime, timedelta
 
-from odoo import fields
+from odoo import Command, fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.modules.module import get_module_path
 from odoo.tests import tagged
@@ -772,6 +772,182 @@ class TestDashboard(PlanningCase):
 
 
 @tagged('post_install', '-at_install')
+class TestPreview(PlanningCase):
+    """Planning 4.3: the lines appear in the form before it is saved; why a
+    plan suggests nothing is said; programs warn about their set-up."""
+
+    def _type(self, name, warehouse=None):
+        warehouse = warehouse or self.wh_gulshan
+        return self.env['stock.picking.type'].create({
+            'name': name, 'code': 'outgoing', 'sequence_code': name[:3].upper(), 'warehouse_id': warehouse.id,
+            'default_location_src_id': warehouse.lot_stock_id.id})
+
+    def _new(self, **vals):
+        """A plan being made in the form (not saved)."""
+        return self.env['monthly.planning'].with_user(self.planner).new(dict({
+            'period': 'monthly', 'from_date': self.d(1), 'location_dest_id': self.wh_gulshan.lot_stock_id.id},
+            **vals))
+
+    @staticmethod
+    def _sent(new):
+        """The line commands the form sends when it saves ``new``."""
+        return [Command.create({'product_id': line.product_id.id, 'used_qty': line.used_qty,
+                                'suggested_qty': line.suggested_qty, 'requested_qty': line.requested_qty,
+                                'from_trend': line.from_trend}) for line in new.product_line_ids]
+
+    def test_lines_appear_before_saving(self):
+        self._use(self.rice, 30, 5)
+        self._use(self.oil, 6, 5)
+        new = self._new()
+        new._onchange_preview_lines()
+        self.assertFalse(new.product_line_ids, 'no program yet: nothing read')
+        self.assertIn('Choose the Program', new.fill_note)
+        new.program_id = self.general
+        new._onchange_preview_lines()
+        self.assertEqual(len(new.product_line_ids), 2, 'the lines are there before Save')
+        rice = new.product_line_ids.filtered(lambda l: l.product_id == self.rice)
+        self.assertEqual((rice.used_qty, rice.suggested_qty, rice.requested_qty, rice.status),
+                         (30, 30, 30, 'request'))
+        self.assertIn('1 months', new.trend_note)
+        plan = self.env['monthly.planning'].with_user(self.planner).create({
+            'period': 'monthly', 'from_date': self.d(1), 'location_dest_id': self.wh_gulshan.lot_stock_id.id,
+            'program_id': self.general.id, 'product_line_ids': self._sent(new)})
+        rice = self._line(plan)
+        self.assertEqual(len(plan.product_line_ids), 2, 'saved once, not twice')
+        self.assertEqual((rice.used_qty, rice.suggested_qty, rice.requested_qty), (30, 30, 30))
+        self.assertTrue(rice.from_trend)
+        self.assertFalse(rice.requested_edited)
+
+    def test_typed_and_added_lines_stay_when_the_program_changes(self):
+        self._use(self.rice, 30, 5)
+        new = self._new(program_id=self.general.id)
+        new._onchange_preview_lines()
+        new.product_line_ids.requested_qty = 45
+        new.product_line_ids += self.env['monthly.planning.product'].new(
+            {'product_id': self.flour.id, 'requested_qty': 2})
+        unused = self._type('PL Unused Out')
+        other = self.env['planning.program'].create({'name': 'PL Other', 'operation_type_ids': [(6, 0, unused.ids)]})
+        new.program_id = other  # used nothing: the previewed lines go, typed / added stay
+        new._onchange_preview_lines()
+        self.assertEqual(len(new.product_line_ids), 2)
+        plan = self.env['monthly.planning'].with_user(self.planner).create({
+            'period': 'monthly', 'from_date': self.d(1), 'location_dest_id': self.wh_gulshan.lot_stock_id.id,
+            'program_id': other.id, 'product_line_ids': self._sent(new)})
+        self.assertEqual(self._line(plan).requested_qty, 45)
+        self.assertTrue(self._line(plan).requested_edited)
+        self.assertEqual(self._line(plan).used_qty, 0, 'not used by this program')
+        self.assertEqual(self._line(plan, self.flour).requested_qty, 2)
+
+    def test_a_saved_plan_previews_its_new_program(self):
+        self._use(self.rice, 30, 5)
+        plan = self._plan()
+        kitchen_type = self._type('PL Kitchen Out')
+        kitchen = self.env['planning.program'].create({'name': 'PL Kitchen',
+                                                       'operation_type_ids': [(6, 0, kitchen_type.ids)]})
+        self._stock(self.oil, self.wh_gulshan.lot_stock_id, 8)
+        self._move(self.oil, self.wh_gulshan.lot_stock_id, self.customers, 8, 5, picking_type_id=kitchen_type.id)
+        new = plan.with_user(self.planner).new(origin=plan)
+        new.program_id = kitchen
+        new._onchange_preview_lines()
+        self.assertEqual(new.product_line_ids.product_id, self.oil, 'rice was the other program: oil only')
+        # what the form sends: the previewed rice line deleted, the oil line created
+        plan.with_user(self.planner).write({'program_id': kitchen.id, 'product_line_ids': [
+            Command.delete(self._line(plan).id)] + self._sent(new)})
+        self.assertEqual(plan.product_line_ids.product_id, self.oil)
+        self.assertEqual(self._line(plan, self.oil).requested_qty, 8)
+
+    def test_a_previewed_line_sent_back_unchanged_is_read_again(self):
+        """Program chosen again (no change saved): the preview still saves."""
+        self._use(self.rice, 30, 5)
+        plan = self._plan()
+        plan.with_user(self.planner).write({'product_line_ids': [Command.delete(self._line(plan).id), Command.create({
+            'product_id': self.rice.id, 'used_qty': 30, 'suggested_qty': 30, 'requested_qty': 30,
+            'from_trend': True})]})
+        self.assertEqual(len(plan.product_line_ids), 1)
+        self.assertEqual(self._line(plan).requested_qty, 30)
+
+    def test_the_form_cannot_set_avg_used(self):
+        plan = self._plan()
+        plan.with_user(self.planner).write({'product_line_ids': [Command.create({
+            'product_id': self.oil.id, 'used_qty': 99, 'suggested_qty': 5, 'requested_qty': 3, 'from_trend': True})]})
+        oil = self._line(plan, self.oil)
+        self.assertEqual((oil.used_qty, oil.requested_qty), (0, 3), 'Avg. Used is read by the server only')
+        with self.assertRaises(UserError):
+            oil.with_user(self.planner).used_qty = 99
+
+    def test_a_later_plan_reads_the_periods_up_to_today(self):
+        self._use(self.rice, 30, 5)
+        self._use(self.rice, 60, 35)
+        plan = self._plan(start=self.d(40))
+        self.assertEqual(self._line(plan).used_qty, 45, 'the last 2 months up to today, not empty future weeks')
+        self.assertIn(str(self.today), plan.trend_note)
+
+    def test_cover_asks_for_more_periods(self):
+        self._use(self.rice, 10, 5)
+        self._stock(self.rice, self.wh_gulshan.lot_stock_id, 4)
+        self.env.company.planning_cover_periods = 2
+        plan = self._plan()
+        self.assertEqual(self._line(plan).suggested_qty, 16, '10 × 2 − 4')
+        with self.assertRaises(ValidationError):
+            self.env.company.planning_cover_periods = 0
+        settings = self.env['planning.settings'].with_user(self.head).create({'planning_cover_periods': 3})
+        settings.action_save()
+        self.assertEqual(self.env.company.planning_cover_periods, 3)
+
+    def test_covered_by_stock_is_said(self):
+        self._use(self.rice, 10, 5)
+        self._stock(self.rice, self.wh_gulshan.lot_stock_id, 50)
+        plan = self._plan()
+        rice = self._line(plan)
+        self.assertEqual((rice.suggested_qty, rice.status), (0, 'covered'))
+        self.assertIn('Covered by stock: PL Rice', plan.fill_note)
+        with self.assertRaisesRegex(UserError, 'Covered by stock'):
+            plan.with_user(self.planner).action_submit()
+        self._request(plan, 5)
+        self.assertEqual(rice.status, 'request')
+        self.assertFalse(plan.fill_note)
+
+    def test_why_empty_names_the_types_missing_from_the_program(self):
+        here = self.wh_gulshan.lot_stock_id
+        mine, generic = self._type('PL Welfare Out'), self._type('PL Generic Delivery')
+        program = self.env['planning.program'].create({'name': 'PL Aid', 'operation_type_ids': [(6, 0, mine.ids)]})
+        self._stock(self.rice, here, 20)
+        self._move(self.rice, here, self.customers, 20, 5, picking_type_id=generic.id)
+        plan = self._plan(program_id=program.id)
+        self.assertFalse(plan.product_line_ids)
+        self.assertIn('none through the operation types of PL Aid', plan.fill_note)
+        self.assertIn('PL Generic Delivery', plan.fill_note)
+        with self.assertRaisesRegex(UserError, 'PL Generic Delivery'):
+            plan.with_user(self.planner).action_submit()
+
+    def test_why_empty_without_types_and_without_moves(self):
+        here = self.wh_gulshan.lot_stock_id
+        transit = self.env['stock.location'].create({'name': 'PL Transit', 'usage': 'transit'})
+        generic = self._type('PL Generic Delivery')
+        self._stock(self.rice, here, 20)
+        self._move(self.rice, here, transit, 20, 5, picking_type_id=generic.id)
+        plan = self._plan()
+        self.assertIn('PL General has no Operation Types', plan.fill_note)
+        self.assertIn('PL Generic Delivery', plan.fill_note)
+        lahore = self._plan(warehouse=self.wh_lahore)
+        self.assertIn('Nothing was ever moved', lahore.fill_note)
+
+    def test_programs_warn_about_their_set_up(self):
+        here = self.wh_gulshan.lot_stock_id
+        generic = self._type('PL Generic Delivery')
+        self._stock(self.rice, here, 20)
+        self._move(self.rice, here, self.customers, 20, 5, picking_type_id=generic.id)
+        self.assertIn('No Operation Types', self.general.setup_warning)
+        self.general.invalidate_recordset(['unassigned_types'])
+        self.assertIn('PL Generic Delivery', self.general.unassigned_types)
+        self.assertIn(self.general, self.env['planning.program'].search([('operation_type_ids', '=', False)]))
+        self.general.operation_type_ids = generic
+        self.assertFalse(self.general.setup_warning)
+        self.general.invalidate_recordset(['unassigned_types'])
+        self.assertNotIn('PL Generic Delivery', self.general.unassigned_types or '')
+
+
+@tagged('post_install', '-at_install')
 class TestMigration(PlanningCase):
 
     def test_4_0_merges_overlapping_drafts_and_refills_them(self):
@@ -845,3 +1021,96 @@ class TestMigration(PlanningCase):
         self.assertFalse(self.env.ref('bn_planning.ir_cron_planning_resync', raise_if_not_found=False))
         self.assertTrue(self.env.ref('bn_planning.ir_cron_planning_close'))
         self.assertTrue(self.env.ref('bn_planning.program_welfare'), 'the programs stay')
+
+    def test_4_3_clears_program_ids_left_by_the_first_4_0(self):
+        """The first 4.0 dropped the programs table with its foreign keys:
+        plans kept ids pointing at nothing. They are cleared before the update
+        and matched again by name after it."""
+        welfare = self.env.ref('bn_planning.program_welfare')
+        Plan = self.env['monthly.planning'].with_context(planning_migration=True)
+        plan = Plan.create({'period': 'monthly', 'from_date': self.d(1), 'name': 'Monthly plan · Welfare · X',
+                            'location_dest_id': self.wh_gulshan.lot_stock_id.id, 'program_id': self.general.id})
+        self.env.flush_all()
+        cr = self.env.cr
+        cr.execute("""SELECT conname FROM pg_constraint WHERE conrelid = 'monthly_planning'::regclass
+                      AND contype = 'f' AND conkey = ARRAY[(SELECT attnum FROM pg_attribute
+                      WHERE attrelid = 'monthly_planning'::regclass AND attname = 'program_id')]""")
+        cr.execute('ALTER TABLE monthly_planning DROP CONSTRAINT "%s"' % cr.fetchone()[0])
+        cr.execute('UPDATE monthly_planning SET program_id = 987654 WHERE id = %s', (plan.id,))
+        _migration('17.0.4.3.0', 'pre').migrate(cr, '17.0.4.0.0')
+        cr.execute('SELECT program_id FROM monthly_planning WHERE id = %s', (plan.id,))
+        self.assertIsNone(cr.fetchone()[0])
+        plan.invalidate_recordset()
+        _migration('17.0.4.2.0').migrate(cr, '17.0.4.0.0')
+        _migration('17.0.4.3.0').migrate(cr, '17.0.4.0.0')
+        self.assertEqual(plan.program_id, welfare)
+
+    def test_4_3_puts_back_the_program_of_the_history(self):
+        """Programs made again under other ids: a plan pointing at the wrong
+        one gets the program its history (or its name) records."""
+        kitchen = self.env['planning.program'].create({'name': 'PL Kitchen'})
+        Plan = self.env['monthly.planning'].with_context(planning_migration=True)
+        start = {'period': 'monthly', 'from_date': self.d(1)}
+        tracked = Plan.create(dict(start, name='Gulshan plan', program_id=kitchen.id,
+                                   location_dest_id=self.wh_gulshan.lot_stock_id.id))
+        message = tracked.message_post(body='old change')
+        self.env['mail.tracking.value'].sudo().create({
+            'mail_message_id': message.id, 'field_id': False, 'old_value_char': '', 'new_value_char': 'PL General',
+            'field_info': {'name': 'program_id', 'desc': 'Program', 'type': 'many2one', 'sequence': 100}})
+        named = Plan.create(dict(start, name='Monthly plan · PL General · Lahore', program_id=kitchen.id,
+                                 location_dest_id=self.wh_lahore.lot_stock_id.id))
+        agreed = Plan.create(dict(start, name='Monthly plan · PL Kitchen · Johar', program_id=kitchen.id,
+                                  location_dest_id=self.wh_johar.lot_stock_id.id))
+        line = self.env['monthly.planning.product'].with_context(planning_sync=True).create(
+            {'plan_id': agreed.id, 'product_id': self.rice.id, 'used_qty': 4, 'suggested_qty': 4, 'requested_qty': 4})
+        _migration('17.0.4.3.0').migrate(self.env.cr, '17.0.4.2.0')
+        self.assertEqual(tracked.program_id, self.general, 'from its history')
+        self.assertEqual(named.program_id, self.general, 'from its name')
+        self.assertEqual(agreed.program_id, kitchen, 'its name agrees: kept')
+        line.invalidate_recordset(['from_trend'])
+        self.assertTrue(line.from_trend, 'filled from Avg. Used, not typed')
+
+
+class TestReadOnlyRoles(PlanningCase):
+
+    def _role(self, login, group):
+        """A planning role without Inventory rights (Audit, Finance Approver)."""
+        return self.env['res.users'].create({'name': login, 'login': login, 'all_nodes': True, 'groups_id': [(6, 0, [
+            self.env.ref('base.group_user').id, self.env.ref('bn_planning.group_planning_root').id,
+            self.env.ref('bn_planning.%s' % group).id])]})
+
+    def test_audit_and_finance_open_a_plan(self):
+        """Why Nothing Is Suggested reads the plan's program: Audit and Finance
+        read programs too; the transfer moves are only for Inventory users."""
+        plan = self._plan()
+        self._line(plan)
+        form = self.env['monthly.planning'].get_views([(False, 'form')])['views']['form']
+        self.assertTrue(form)
+        for group in ('group_planning_audit', 'group_planning_finance'):
+            user = self._role('pl_ro_%s' % group, group)
+            self.env.invalidate_all()
+            as_user = plan.with_user(user)
+            as_user.read(['fill_note', 'program_id'])
+            self.assertTrue(as_user.program_id.with_user(user).name)
+            as_user.product_line_ids.read(['transferred_qty', 'received_qty'])
+            self.assertNotIn('move_ids', self.env['monthly.planning.product'].with_user(user).fields_get())
+
+
+class TestStaleCronAction(PlanningCase):
+
+    def test_stale_transfer_action_is_removed(self):
+        """4.4 removes the server action of the monthly transfer cron removed in 3.0
+        (it called a method that no longer exists)."""
+        xmlid = 'bn_planning.ir_cron_monthly_planning_internal_transfer_ir_actions_server'
+        action = self.env['ir.actions.server'].create({
+            'name': 'Monthly Planning: Auto Internal Transfers', 'model_id': self.env.ref('bn_planning.model_monthly_planning').id,
+            'state': 'code', 'code': 'model._cron_generate_internal_transfers()'})
+        self.env['ir.model.data'].search([('module', '=', 'bn_planning'),
+                                         ('name', '=', xmlid.split('.')[1])]).unlink()
+        self.env['ir.model.data'].create({'module': 'bn_planning', 'name': xmlid.split('.')[1],
+                                          'model': 'ir.actions.server', 'res_id': action.id, 'noupdate': True})
+        module = _migration('17.0.4.4.0')
+        self.assertEqual(module.remove_stale_actions(self.env), 1)
+        self.assertFalse(action.exists())
+        self.assertFalse(self.env.ref(xmlid, raise_if_not_found=False))
+        self.assertEqual(module.remove_stale_actions(self.env), 0, 'nothing left the second time')

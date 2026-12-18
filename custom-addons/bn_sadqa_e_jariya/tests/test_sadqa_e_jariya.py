@@ -459,3 +459,15 @@ class TestSadqaEJariya(TransactionCase):
             with self.assertRaisesRegex(UserError, 'one at a time'):
                 (a1 | b).action_reset_portal_password()
             portal.assert_not_called()
+
+
+    def test_hod_lines_take_the_bank_category_after_a_rename(self):
+        """HOD lines get the module's own Bank category (by xml id), renamed or not."""
+        bank = self.env.ref('bn_sadqa_e_jariya.disbursement_category_cash')
+        bank.name = 'Bank Transfer'
+        self.env['product.product'].create({'name': 'SJ HOD T', 'is_sadqa_jariya_hod': True})
+        application = self.env['sadqa.jariya'].create({'donee_id': self._institution('SJ Bank Inst').id})
+        application._add_hod_lines()
+        hod = application.line_ids.filtered('is_hod')
+        self.assertTrue(hod)
+        self.assertEqual(hod.disbursement_category_id, bank)

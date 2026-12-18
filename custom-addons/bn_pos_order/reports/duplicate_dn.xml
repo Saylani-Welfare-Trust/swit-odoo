@@ -126,7 +126,7 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <t t-foreach="order.lines" t-as="line" t-key="line.id">
+                                    <t t-foreach="order.lines" t-as="line">
                                         <tr>
                                             <td><t t-esc="line.full_product_name"/></td>
                                             <td class="text-end"><t t-esc="int(line.qty)"/></td>

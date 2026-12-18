@@ -3,6 +3,8 @@ from collections import defaultdict
 from odoo import models, fields, _
 from odoo.exceptions import ValidationError, UserError
 
+from ..models.res_config_settings import TRANSFER_LOCATION_PARAM
+
 
 class LivestockSlaugtherWizard(models.TransientModel):
     _name = 'livestock.slaugther.wizard'
@@ -24,17 +26,10 @@ class LivestockSlaugtherWizard(models.TransientModel):
     def _default_dest_location(self):
         if self.env.context.get('default_is_bulk'):
             return self.env['stock.location']
-        location = self.env['stock.location'].search([
-            ('usage', '=', 'internal'),
-            ('complete_name', '=', 'SDC/Karachi/Head Office'),
-        ], limit=1)
-        if location:
-            return location
-        return self.env['stock.location'].search([
-            ('usage', '=', 'internal'),
-            ('name', '=', 'Head Office'),
-            ('complete_name', 'ilike', 'SDC/Karachi/Head Office'),
-        ], limit=1)
+        # Inventory › Settings › Livestock Transfer Destination (no longer found by its name)
+        location_id = self.env['ir.config_parameter'].sudo().get_param(TRANSFER_LOCATION_PARAM)
+        location = self.env['stock.location'].browse(int(location_id)).exists() if location_id else False
+        return location or self.env['stock.location']
 
     def _compute_total_quantity(self):
         for wizard in self:

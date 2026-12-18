@@ -18,8 +18,10 @@ class AdvanceDonationSync(models.Model):
         they are linked by hand (Select Advance Donation). Run again, it creates
         nothing more."""
         Slaughter = self.env['livestock.slaugther'].sudo()
-        department_vals = self.env['pos.order']._get_livestock_department_vals
-        for donation in self.filtered(lambda d: d.state == 'approved' and d.contract_type != 'open_contract'):
+        department_vals = self.env['pos.order'].sudo()._get_livestock_department_vals
+        # the approval itself was checked: the approver may not see the products
+        # (product categories), so the bookkeeping reads them as the system
+        for donation in self.sudo().filtered(lambda d: d.state == 'approved' and d.contract_type != 'open_contract'):
             lines = donation.advance_donation_lines.filtered(
                 lambda l: l.product_id.is_livestock and l.quantity > 0
                 and not l.is_reserved and not l.reserved_amount)

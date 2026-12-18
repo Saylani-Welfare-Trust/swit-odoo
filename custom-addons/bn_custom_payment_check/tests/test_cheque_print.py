@@ -57,3 +57,20 @@ class TestChequePrint(AccountTestInvoicingCommon):
         })
         with self.assertRaises(UserError):
             inbound.action_print_check()
+
+    def test_double_cheque_flag_without_bank_setup_rights(self):
+        """Users who read payments but not the bank cheque set-up (e.g. the Balance
+        Sheet dashboard role) open the payment: the flag reads the set-up as the system."""
+        self.env['bank.double.cheque.config'].create({'bank_name': 'Double T', 'journal_ids': [(6, 0, self.bank.ids)]})
+        reader = self.env['res.groups'].create({'name': 'Payment Reader T'})
+        for model in ('account.payment', 'account.journal', 'account.move'):
+            self.env['ir.model.access'].create({'name': 'payment reader %s' % model, 'group_id': reader.id,
+                                                'perm_read': True, 'model_id': self.env['ir.model']._get(model).id})
+        user = self.env['res.users'].create({'name': 'pay_reader', 'login': 'pay_reader', 'groups_id': [
+            (6, 0, [self.env.ref('base.group_user').id, reader.id])], 'company_ids': [(6, 0, self.env.company.ids)],
+            'company_id': self.env.company.id})
+        self.assertFalse(self.env['bank.double.cheque.config'].with_user(user).check_access_rights(
+            'read', raise_exception=False))
+        self.env.invalidate_all()
+        payment = self.payment.with_user(user)
+        self.assertTrue(payment.sudo(False).show_double_cheque)

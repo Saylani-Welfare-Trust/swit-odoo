@@ -254,7 +254,9 @@ class SadqaJariya(models.Model):
     def _add_hod_lines(self):
         """Add an HOD line for every HOD product that has none yet (manual lines of the same product are separate)."""
         hod_products = self.env['product.product'].search([('product_tmpl_id.is_sadqa_jariya_hod', '=', True)])
-        bank_category = self.env['sadqa.jariya.disbursement.category'].search([('name', '=', 'Bank')], limit=1)
+        # the module's own Bank category (found by its xml id: it may be renamed)
+        bank_category = self.env.ref('bn_sadqa_e_jariya.disbursement_category_cash', raise_if_not_found=False) \
+            or self.env['sadqa.jariya.disbursement.category'].search([('name', '=', 'Bank')], limit=1)
         for record in self:
             new_products = hod_products - record.line_ids.filtered('is_hod').product_id
             if not new_products:

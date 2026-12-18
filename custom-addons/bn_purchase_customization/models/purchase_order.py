@@ -73,7 +73,8 @@ class PurchaseOrder(models.Model):
             rec.comparative_count = 0
 
             if rec.requisition_id:
-                rec.comparative_count = len(rec.requisition_id.purchase_ids.filtered(lambda p: p.id != rec.id))
+                # a count only: roles that read orders may not read requisitions
+                rec.comparative_count = len(rec.requisition_id.sudo().purchase_ids.filtered(lambda p: p.id != rec.id))
 
     def action_open_comparative_analysis(self):
         purchase_ids = self.requisition_id.purchase_ids.filtered(lambda p: p.id != self.id)

@@ -236,3 +236,29 @@ class TestPosForm(TransactionCase):
         self.assertTrue(products[self.rice.id]['is_donation_in_kind'])
         self.assertTrue(products[self.rice.id]['bn_pos_process'], 'hidden from the product list')
         self.assertEqual(sum(1 for p in products.values() if p['id'] == self.oil.id), 1, 'loaded once')
+
+    def test_zero_quantity_line_is_refused(self):
+        """Checked on the line itself (Odoo ignored the donation's dotted constraint)."""
+        result = self._save([{'product_id': self.rice.id, 'quantity': 5}])
+        line = self.env['donation.in.kind'].browse(result['id']).donation_in_kind_line_ids
+        with self.assertRaisesRegex(Exception, 'more than zero'):
+            with self.env.cr.savepoint():
+                line.write({'quantity': 0})
+        with self.assertRaisesRegex(Exception, 'more than zero'):
+            with self.env.cr.savepoint():
+                line.write({'quantity': -1})
+        line.write({'quantity': 3})
+        self.assertEqual(line.quantity, 3)
+
+    def test_transfer_proposes_the_configured_destination(self):
+        """Transfer proposes the configuration's Default Transfer Destination,
+        else the donation's own location (no location found by its name)."""
+        result = self._save([{'product_id': self.rice.id, 'quantity': 5}])
+        din = self.env['donation.in.kind'].browse(result['id'])
+        action = din.action_open_transfer_wizard()
+        self.assertEqual(action['context']['default_location_id'], din.location_id.id)
+        hub = self.env['stock.location'].create({'name': 'DIN Hub', 'usage': 'internal',
+                                                 'location_id': self.warehouse.view_location_id.id})
+        self.env['donation.in.kind.config'].create({'transfer_location_id': hub.id})
+        action = din.action_open_transfer_wizard()
+        self.assertEqual(action['context']['default_location_id'], hub.id)

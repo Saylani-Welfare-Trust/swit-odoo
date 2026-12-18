@@ -54,7 +54,8 @@ class BnManagementDashboard(models.AbstractModel):
         if not model_name or model_name not in self.env:
             return {'count': 0, 'amount': 0.0, 'states': []}
 
-        Model = self.env[model_name].sudo()
+        # as the user: their Branch / Site rules limit the totals
+        Model = self.env[model_name]
         if not Model.check_access_rights('read', raise_exception=False):
             return {'count': 0, 'amount': 0.0, 'states': []}
 

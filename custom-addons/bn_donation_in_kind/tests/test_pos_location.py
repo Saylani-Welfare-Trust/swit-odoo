@@ -81,6 +81,9 @@ class TestPosLocation(TransactionCase):
         logistics = Location.create({'name': 'Highway Hub Logistics', 'usage': 'view', 'location_id': karachi.id})
         target = Location.create({'name': 'Donation in Kind', 'usage': 'internal', 'location_id': logistics.id})
         self.assertEqual(target.location_id.location_id.location_id.name, 'SDC')
+        # the destination is the configuration's (filled by the 1.6.10 upgrade from this location)
+        config = self.env['donation.in.kind.config'].search([], limit=1) or self.env['donation.in.kind.config'].create({})
+        config.transfer_location_id = target
 
         arch = din.get_views([(False, 'form')])['views']['form']['arch']
         self.assertNotIn('action_open_transfer_wizard', arch, 'no Transfer button on the form')

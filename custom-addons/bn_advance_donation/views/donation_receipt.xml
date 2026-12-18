@@ -20,7 +20,8 @@
                         string="Print POS Receipt"
                         type="object"
                         icon="fa-print"
-                        invisible="not has_pos_source"/>
+                        invisible="not has_pos_source"
+                        groups="point_of_sale.group_pos_user"/>
             </tree>
         </field>
     </record>
@@ -45,7 +46,8 @@
                     <button name="action_print_pos_receipt"
                             string="Print POS Receipt"
                             type="object"
-                            invisible="not has_pos_source"/>
+                            invisible="not has_pos_source"
+                        groups="point_of_sale.group_pos_user"/>
                     <field name="has_disbursement" invisible="1"/>
                     <button name="action_print_disbursement_receipt"
                             string="Print Disbursement Receipt"

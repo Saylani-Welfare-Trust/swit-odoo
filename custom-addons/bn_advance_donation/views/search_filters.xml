@@ -24,14 +24,14 @@
         <field name="inherit_id" ref="bn_advance_donation.view_advance_donation_receipt_search"/>
         <field name="arch" type="xml">
             <xpath expr="/search" position="inside">
-                <field name="pos_session_id"/>
+                <field name="pos_session_id" groups="point_of_sale.group_pos_user"/>
                 <field name="pos_cashier_id"/>
                 <field name="pos_employee_id"/>
                 <field name="pos_analytic_account_id"/>
                 <field name="category_id"/>
                 <field name="deposit_move_id"/>
                 <group expand="0" string="Group By">
-                    <filter name="bn_groupby_pos_session_id" string="POS Session" context="{'group_by': 'pos_session_id'}"/>
+                    <filter name="bn_groupby_pos_session_id" groups="point_of_sale.group_pos_user" string="POS Session" context="{'group_by': 'pos_session_id'}"/>
                     <filter name="bn_groupby_pos_cashier_id" string="Cashier" context="{'group_by': 'pos_cashier_id'}"/>
                     <filter name="bn_groupby_pos_employee_id" string="Cashier (Employee)" context="{'group_by': 'pos_employee_id'}"/>
                     <filter name="bn_groupby_pos_analytic_account_id" string="Branch (Shop)" context="{'group_by': 'pos_analytic_account_id'}"/>

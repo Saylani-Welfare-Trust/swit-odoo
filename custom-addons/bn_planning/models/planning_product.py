@@ -14,7 +14,7 @@ from odoo.tools import float_compare, float_is_zero, float_round
 
 HOD = 'bn_planning.group_planning_hod'
 # what the system writes (trend, shares); never typed by a planner
-SYSTEM_FIELDS = {'used_qty', 'suggested_qty', 'consolidated_line_id', 'requested_edited'}
+SYSTEM_FIELDS = {'used_qty', 'suggested_qty', 'consolidated_line_id', 'requested_edited', 'from_trend'}
 SUMMED = ('used_qty', 'suggested_qty', 'requested_qty')
 
 
@@ -73,12 +73,19 @@ class PlanningProduct(models.Model):
                                       'Consolidated plan: the sum of its location plans.')
     requested_edited = fields.Boolean(readonly=True, copy=False,
                                       help='Typed by the user: a refresh keeps it.')
+    from_trend = fields.Boolean('From Avg. Used', readonly=True, copy=False,
+                                help='Added by the plan from what the location used (not by hand).')
+    status = fields.Selection([('request', 'To Request'), ('covered', 'Covered by Stock'),
+                               ('nothing', 'Nothing Requested')], compute='_compute_status',
+                              help='Covered by Stock: On Hand is at least what the plan needs (Avg. Used × Cover), '
+                                   'so Suggested is 0. Type a Requested Qty to ask anyway.')
     approved_qty = fields.Float('Approved Qty', digits='Product Unit of Measure', copy=False,
                                 help='Consolidated plan: set by the HOD. Location plan: its share of the HOD '
                                      'figure, in proportion to what it requested.')
     transfer_qty = fields.Float('Transfer Qty', digits='Product Unit of Measure', copy=False,
                                 help='Type the quantity to send now, then press Transfer.')
-    move_ids = fields.One2many('stock.move', 'planning_product_id', string='Transfer Moves', readonly=True)
+    move_ids = fields.One2many('stock.move', 'planning_product_id', string='Transfer Moves', readonly=True,
+                               groups='stock.group_stock_user')
     transferred_qty = fields.Float('Transferred', digits='Product Unit of Measure',
                                    compute='_compute_transferred', store=True, recursive=True)
     received_qty = fields.Float('Received', digits='Product Unit of Measure', compute='_compute_transferred',
@@ -112,9 +119,30 @@ class PlanningProduct(models.Model):
         """A consolidated line adds up its location lines; a location line
         keeps what was written on it."""
         for line in self:
+            # a form's copy of a saved line keeps the saved values
+            kept = line._origin if not line.id and line._origin else line
             for name in SUMMED:
                 line[name] = (sum(line.location_line_ids.mapped(name)) if line.plan_kind == 'consolidated'
-                              else line[name])
+                              else kept[name])
+
+    @api.depends('requested_qty', 'suggested_qty', 'used_qty', 'plan_kind')
+    def _compute_status(self):
+        for line in self:
+            if line.plan_kind != 'location':
+                line.status = False
+            elif line.requested_qty > 0:
+                line.status = 'request'
+            elif line.used_qty > 0 and line.suggested_qty <= 0:
+                line.status = 'covered'
+            else:
+                line.status = 'nothing'
+
+    @api.onchange('product_id')
+    def _onchange_product_id(self):
+        """A previewed line given another product is a line by hand."""
+        if self.from_trend and self.product_id != self._origin.product_id:
+            self.from_trend = False
+            self.used_qty = self.suggested_qty = 0.0
 
     @api.depends('product_id', 'plan_id.location_dest_id', 'plan_id.source_location_id', 'plan_kind')
     def _compute_on_hand_qty(self):

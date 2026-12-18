@@ -52,11 +52,13 @@ class DonationHomeServiceLine(models.Model):
 
     @api.depends('product_id', 'medical_equipment_id.warehouse_id', 'medical_equipment_id.service_node_id', 'medical_equipment_id.source_location_id')
     def _compute_allowed_lot_ids(self):
-        Lot = self.env['stock.lot']
+        # stock levels as superuser (like On Hand): approvers and auditors have no
+        # Inventory rights, and the lot search reads quants and manufacturing orders
+        Lot = self.env['stock.lot'].sudo()
         for rec in self:
             location = rec._source_location() if rec.product_id else False
-            rec.allowed_lot_ids = Lot.search(self._lots_on_hand_domain(rec.product_id, location)) \
-                if location else Lot
+            lots = Lot.search(self._lots_on_hand_domain(rec.product_id, location)) if location else Lot
+            rec.allowed_lot_ids = lots.ids
     actual_deposit_percentage = fields.Float(
         string='Actual Deposit Percentage (%)',
         related='medical_equipment_id.actual_deposit_percentage',

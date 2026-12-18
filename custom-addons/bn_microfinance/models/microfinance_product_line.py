@@ -145,14 +145,16 @@ class MicrofinanceProductLine(models.Model):
                     if 'product_id' in vals and vals['product_id'] != line.product_id.id:
                         raise UserError(_('%s is funded by an advance donation: remove the donation first.')
                                         % line.product_id.display_name)
-        old = {line: (line.product_id.display_name, line.quantity) for line in self}
+        # product names for the chatter, as the system: approvers may not see the
+        # product (product categories) and reject / remove release the donation
+        old = {line: (line.product_id.sudo().display_name, line.quantity) for line in self}
         res = super().write(vals)
         if ('product_id' in vals or 'quantity' in vals) and not self.env.context.get('mf_migration'):
             for line, (product, quantity) in old.items():
                 if line.state == 'draft':
                     continue   # prepared by the officer: logged once approval has started
                 line.microfinance_id.message_post(body=_('Product line changed: %(old)s x %(oq)s → %(new)s x %(nq)s.') % {
-                    'old': product, 'oq': quantity, 'new': line.product_id.display_name, 'nq': line.quantity})
+                    'old': product, 'oq': quantity, 'new': line.product_id.sudo().display_name, 'nq': line.quantity})
         return res
 
     def unlink(self):

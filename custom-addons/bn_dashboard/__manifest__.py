@@ -1,6 +1,6 @@
 {
     'name': 'Dashboard',
-    'version': '17.0.1.1.8',
+    'version': '17.0.1.1.9',
     'category': 'Accounting/BytesNode',
     'author': 'Abdul Hai',
     'website': 'https://bytesnode.com/',
@@ -9,12 +9,15 @@
                 'bn_donation_box','bn_profile_management','hr',
                 'bn_direct_deposit', 'account_analytic_parent',
                 # models the dashboards extend or read
-                'bn_donation_in_kind', 'bn_rider_shift', 'bn_journal_transfer', 'bn_import_donation', 'bn_livestock_slaugther', 'bn_shariah_law'],
+                'bn_donation_in_kind', 'bn_rider_shift', 'bn_journal_transfer', 'bn_import_donation', 'bn_livestock_slaugther', 'bn_shariah_law',
+                # the Balance Sheet dashboard runs its report
+                'dynamic_accounts_report'],
     'data': [
         'security/dashboard_security.xml',
         'security/ir.model.access.csv',        'security/record_rule.xml',
-        'views/management_dashboard_views.xml',
         'views/treasury_dashboard_views.xml',
+        # under the Dashboard menu of the treasury views
+        'views/management_dashboard_views.xml',
         'security/pos_dd_report_rules.xml',
         'views/donation_box_dashboard_views.xml',
         'views/profile_management_dashboard_views.xml',

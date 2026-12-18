@@ -196,9 +196,10 @@ class APIDonationWizard(models.TransientModel):
 
         self.create_fetch_log(history.id, "Processing page data", "Processing", f"Records: {len(donations_info)}")
 
-        gateway_config = self.env['gateway.config'].search([('name', '=', 'Web API')], limit=1)
-        if not gateway_config:
-            gateway_config = self.env['gateway.config'].search([('type', '=', 'api')], limit=1)
+        # the API gateway (its type), the one named Web API when there are several
+        gateways = self.env['gateway.config'].search([('type', '=', 'api')], order='id')
+        gateway_config = gateways.filtered(lambda g: g.name == 'Web API')[:1] or gateways[:1] \
+            or self.env['gateway.config'].search([('name', '=', 'Web API')], limit=1)
         # the journal set on the API gateway (no journal: stored without entry, logged below)
         journal = gateway_config._get_journal(company) if gateway_config else self.env['account.journal']
         if not gateway_config:

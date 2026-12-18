@@ -12,8 +12,11 @@ class HrEmployeeBase(models.AbstractModel):
 
         PartnerCategory = self.env['res.partner.category']
         # Ensure the "Employee, Individual, and on scenario Donor / Donee" tag exists
-        employee_tag = PartnerCategory.search([('name', '=', 'Employee')], limit=1)
-        individual_tag = PartnerCategory.search([('name', '=', 'Individual')], limit=1)
+        # the module's own tags (by xml id: they may be renamed or translated)
+        employee_tag = self.env.ref('bn_profile_management.employee_partner_category', raise_if_not_found=False) \
+            or PartnerCategory.search([('name', '=', 'Employee')], limit=1)
+        individual_tag = self.env.ref('bn_profile_management.individual_partner_category', raise_if_not_found=False) \
+            or PartnerCategory.search([('name', '=', 'Individual')], limit=1)
 
         Partner = self.env['res.partner']
         work_contacts = []

@@ -1,6 +1,8 @@
 from odoo import _, models, fields
 from odoo.exceptions import AccessError, UserError
 
+from .special_records import special_record
+
 EDIT_AMOUNT_GROUP = 'bn_rider_shift.group_foreign_currency_collection'
 
 
@@ -81,11 +83,7 @@ class ForeignCurrency(models.Model):
         lot = lot_ids[0]
 
         # Find or create "Foreign Currency" rider
-        fc_rider = self.env['hr.employee'].sudo().search([('name', '=', 'Foreign Currency')], limit=1)
-        if not fc_rider:
-            fc_rider = self.env['hr.employee'].sudo().create({
-                'name': 'Foreign Currency',
-            })
+        fc_rider = special_record(self.env, 'foreign_currency_rider')
 
         # Find the donation box registration for this lot
         # The registration in service wins over closed ones of a reused box number.

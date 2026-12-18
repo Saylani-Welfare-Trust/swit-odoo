@@ -1,4 +1,5 @@
-from odoo import models, fields, api
+from odoo import _, api, fields, models
+from odoo.exceptions import ValidationError
 
 
 class DonationInKindLine(models.Model):
@@ -20,6 +21,15 @@ class DonationInKindLine(models.Model):
     company_id = fields.Many2one('res.company', string='Company', default=lambda self: self.env.company)
 
     quantity = fields.Float('Quantity')
+
+    @api.constrains('quantity')
+    def _check_quantity(self):
+        # on the line itself: a constraint on 'donation_in_kind_line_ids.quantity'
+        # of the donation is not run by Odoo (dotted names are ignored)
+        for line in self:
+            if line.quantity <= 0:
+                raise ValidationError(_('%s: the quantity must be more than zero.')
+                                      % (line.product_id.display_name or _('Donation In Kind line')))
     avg_price = fields.Float('Average Price', required=True)
 
     price_bool = fields.Boolean('Price Bool', compute='_set_price_bool', store=True, default=False)

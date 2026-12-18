@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Inventory › Settings › Operations: where slaughtered livestock is sent -->
+    <record id="res_config_settings_view_form_livestock_transfer" model="ir.ui.view">
+        <field name="name">res.config.settings.livestock.transfer</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="stock.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@name='operations_setting_container']" position="inside">
+                <setting id="livestock_transfer_location" string="Livestock Transfer Destination"
+                         help="Proposed destination when slaughtered livestock is transferred.">
+                    <field name="livestock_transfer_location_id" options="{'no_create': True, 'no_open': True}"/>
+                </setting>
+            </xpath>
+        </field>
+    </record>
+</odoo>

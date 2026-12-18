@@ -7,7 +7,8 @@
         <field name="inherit_id" ref="bn_advance_donation.view_advance_donation_receipt_form"/>
         <field name="arch" type="xml">
             <xpath expr="//sheet" position="inside">
-                <group string="Point of Sale" name="pos_link_info" invisible="not pos_session_id and not pos_order_id">
+                <group string="Point of Sale" name="pos_link_info" invisible="not pos_session_id and not pos_order_id"
+                       groups="point_of_sale.group_pos_user">
                     <group>
                         <field name="pos_config_id" options="{'no_create': True}"/>
                         <field name="pos_session_id" options="{'no_create': True}"/>

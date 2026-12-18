@@ -211,3 +211,48 @@ class TestAdvanceDonation(TransactionCase):
         donation.action_cancel_payment()
         self.assertEqual(partly.paid_amount, paid, 'the used line keeps its payment')
         self.assertEqual(untouched.paid_amount, 0.0)
+
+    def test_audit_reads_total_balance_without_writing(self):
+        """The donor's balance (paid receipts − their usage) is read, not written:
+        an auditor opens the donation (it once wrote the receipts and crashed)."""
+        donation = self._donation()
+        self._approve(donation)
+        receipt = self._paid_receipt(sum(donation.advance_donation_lines.mapped('remaining_amount')))
+        donation.allocate_payment(500, receipt.ids)
+        used = sum(self.env['advance.donation.slip.usage'].search(
+            [('donation_slip_id', '=', receipt.id)]).mapped('usage_amount'))
+        auditor = self.env['res.users'].create({
+            'name': 'ad_t_aud', 'login': 'ad_t_aud', 'all_nodes': True, 'groups_id': [(6, 0, [
+                self.env.ref('base.group_user').id, self.env.ref('bn_advance_donation.group_adv_don_audit').id])]})
+        self.env.invalidate_all()
+        as_auditor = donation.with_user(auditor)
+        self.assertEqual(as_auditor.total_balance, receipt.amount - used)
+        self.assertTrue(used, 'the allocation used part of the receipt')
+
+    def test_receipt_pos_section_only_for_pos_users(self):
+        """The receipt's Point of Sale section and session search are for POS
+        users: Advance Donation roles without POS rights open the receipt."""
+        Receipt = self.env['advance.donation.receipt']
+        form = Receipt.with_user(self.user).get_views([(False, 'form'), (False, 'search')])['views']
+        self.assertNotIn('pos_session_id', form['search']['arch'])
+        self.assertFalse(self.env['pos.order'].with_user(self.user).check_access_rights('read', raise_exception=False))
+        cashier = self.env['res.users'].create({'name': 'ad_t_pos', 'login': 'ad_t_pos', 'all_nodes': True, 'groups_id': [
+            (6, 0, [self.env.ref('base.group_user').id, self.env.ref('bn_advance_donation.group_adv_don_menu').id,
+                    self.env.ref('point_of_sale.group_pos_user').id])]})
+        views = Receipt.with_user(cashier).get_views([(False, 'search')])['views']
+        self.assertIn('pos_session_id', views['search']['arch'])
+
+    def test_receipt_list_opens_without_pos_rights(self):
+        """Advance Donation roles without POS rights open the Donation Receipt
+        list: the 'came from POS' flag is found as system, and printing the POS
+        receipt (it renders the POS order) is offered to POS users only."""
+        receipt = self._paid_receipt(300)
+        receipt.pos_reference = 'Order 00099-001-0001'
+        self.assertFalse(self.env['pos.order'].with_user(self.user).check_access_rights('read', raise_exception=False))
+        self.env.invalidate_all()
+        rows = receipt.with_user(self.user).read(['has_pos_source'])
+        self.assertFalse(rows[0]['has_pos_source'], 'no such POS order')
+        arch = self.env['advance.donation.receipt'].with_user(self.user).get_views(
+            [(False, 'list'), (False, 'form')])['views']
+        self.assertNotIn('action_print_pos_receipt', arch['list']['arch'])
+        self.assertNotIn('action_print_pos_receipt', arch['form']['arch'])

@@ -246,8 +246,9 @@ class DonationReceipt(models.Model):
         return self.env.ref('bn_pos_order.pos_donation_receipt_report')
 
     def _compute_has_pos_source(self):
+        # only a flag: found as system so users without POS rights can open receipts
         for rec in self:
-            rec.has_pos_source = bool(rec._get_pos_source_record())
+            rec.has_pos_source = bool(rec.sudo()._get_pos_source_record())
 
     def action_print_pos_receipt(self):
         # Also called from the Print menu, so several receipts can be selected.

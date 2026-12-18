@@ -4,9 +4,9 @@ from datetime import datetime, time, timedelta
 
 from dateutil.relativedelta import relativedelta
 
-from odoo import _, api, fields, models
+from odoo import Command, _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tools import float_is_zero, float_round
+from odoo.tools import float_compare, float_is_zero, float_round
 
 _logger = logging.getLogger(__name__)
 
@@ -20,6 +20,8 @@ LOCKED_WRITABLE = {'state', 'first_approved_by_id', 'first_approved_on', 'approv
                    'activity_ids', 'name'}
 # the steps before the HOD decides: a location plan can still leave the consolidated plan
 OPEN_STEPS = ('submitted', 'manager')
+# what the form sends back of the lines it previewed: the server reads the trend itself
+TREND_KEYS = ('used_qty', 'suggested_qty', 'from_trend')
 from .planning_program import USED_USAGES
 
 
@@ -130,6 +132,9 @@ class MonthlyPlanning(models.Model):
                                    help='How many earlier periods the Avg. Used is the average of (fewer when '
                                         'the location is newer).')
     trend_note = fields.Char('Trend', compute='_compute_trend_note')
+    fill_note = fields.Text('Why Nothing Is Suggested', compute='_compute_fill_note',
+                            help='Draft location plan asking for nothing: why (stock covers it, no use found, '
+                                 'operation types missing from the program).')
 
     created_by = fields.Many2one('res.users', string='Created By', default=lambda self: self.env.user,
                                  readonly=True, copy=False)
@@ -169,7 +174,84 @@ class MonthlyPlanning(models.Model):
             else:
                 plan.trend_note = _('Average of the last %(n)s %(unit)s (%(start)s → %(end)s)',
                                     n=plan.trend_periods, unit=labels.get(plan.period, ''),
-                                    start=plan.trend_from, end=plan.from_date - timedelta(days=1))
+                                    start=plan.trend_from,
+                                    end=min(plan.from_date, fields.Date.context_today(plan) + timedelta(days=1))
+                                    - timedelta(days=1))
+
+    @api.depends('program_id', 'location_dest_id', 'period', 'from_date', 'state', 'plan_kind', 'legacy',
+                 'product_line_ids.requested_qty', 'product_line_ids.used_qty', 'product_line_ids.suggested_qty')
+    def _compute_fill_note(self):
+        for plan in self:
+            if plan.plan_kind != 'location' or plan.state != 'draft' or plan.legacy \
+                    or any(line.requested_qty > 0 for line in plan.product_line_ids):
+                plan.fill_note = False
+            else:
+                plan.fill_note = plan._diagnose() or False
+
+    def _diagnose(self):
+        """Why this Draft location plan asks for nothing, in words."""
+        self.ensure_one()
+        if not self.location_dest_id:
+            return _('Choose the Location: Avg. Used is read there.')
+        if not self.program_id:
+            return _('Choose the Program: Avg. Used is read from its operation types.')
+        if not self.from_date:
+            return False
+        notes = []
+        covered = self.product_line_ids.filtered(lambda l: l.used_qty > 0 and l.suggested_qty <= 0)
+        if covered:
+            notes.append(_('Covered by stock: %(products)s. Their On Hand is at least what %(n)s period(s) need '
+                           '(Avg. Used × Cover, Settings), so Suggested is 0. Type a Requested Qty to ask anyway.',
+                           products=', '.join(covered.mapped('product_id.display_name')[:10])
+                           + (' …' if len(covered) > 10 else ''),
+                           n=self.env.company.planning_cover_periods or 1))
+        if self.product_line_ids.filtered(lambda l: l.used_qty > 0):
+            return '\n'.join(notes)
+        windows = self._trend_windows()
+        location = self.location_dest_id.display_name
+        program = self.program_id
+        if not windows:
+            notes.append(_('Nothing was ever moved in or out of %s: there is no use to average. Add the products '
+                           'and type the quantities.', location))
+            return '\n'.join(notes)
+        start, end = windows[-1][0], windows[0][1]
+        Move = self.env['stock.move'].sudo()
+        inside = self.env['stock.location'].sudo().with_context(active_test=False).search(
+            [('id', 'child_of', self.location_dest_id.id)]).ids
+        out = [('state', '=', 'done'), ('date', '>=', datetime.combine(start, time.min)),
+               ('date', '<', datetime.combine(end + timedelta(days=1), time.min)),
+               ('location_id', 'in', inside), ('location_dest_id', 'not in', inside),
+               ('location_dest_id.usage', '!=', 'inventory')]
+        groups = Move._read_group(out, ['picking_type_id'], ['__count'])
+        total = sum(count for _type, count in groups)
+        if not total:
+            notes.append(_('Nothing left %(location)s from %(start)s to %(end)s: there is no use to average. Add '
+                           'the products and type the quantities.', location=location, start=start, end=end))
+            return '\n'.join(notes)
+        counted = program._move_domain() if program.operation_type_ids else \
+            [('location_dest_id.usage', 'in', USED_USAGES)] + program._move_domain()
+        matching = {picking_type for picking_type, _count in Move._read_group(
+            out + counted, ['picking_type_id'], ['__count'])}
+        others = ', '.join('%s (%s)' % (picking_type.display_name if picking_type else _('no operation type'), count)
+                           for picking_type, count in sorted(groups, key=lambda g: -g[1])
+                           if picking_type not in matching)
+        if not program.operation_type_ids:
+            notes.append(_('%(program)s has no Operation Types: only what %(location)s gave to customers or '
+                           'production counts. From %(start)s to %(end)s goods left it through: %(others)s. If they '
+                           'were for %(program)s, add those operation types to it (Planning › Configuration › '
+                           'Programs), then Refresh.', program=program.name, location=location, start=start,
+                           end=end, others=others or '-'))
+        elif others:
+            notes.append(_('From %(start)s to %(end)s, %(total)s stock move(s) left %(location)s, none through the '
+                           'operation types of %(program)s (%(types)s). They went through: %(others)s. If those were '
+                           'for %(program)s, add the operation types to it (Planning › Configuration › Programs), '
+                           'then Refresh.', start=start, end=end, total=total, location=location,
+                           program=program.name, types=', '.join(program.operation_type_ids.mapped('display_name')),
+                           others=others))
+        else:
+            notes.append(_('What %(program)s used at %(location)s came back (returns) or is outside its product '
+                           'categories: nothing is left to average.', program=program.name, location=location))
+        return '\n'.join(notes)
 
     @api.depends('location_plan_ids', 'period', 'from_date', 'plan_kind', 'program_id')
     def _compute_location_plans(self):
@@ -276,6 +358,8 @@ class MonthlyPlanning(models.Model):
             elif warehouse:
                 # a location plan given only a warehouse (imports, old callers): its stock location
                 vals.setdefault('location_dest_id', warehouse.lot_stock_id.id)
+            if 'product_line_ids' in vals and not self._sync_context():
+                vals['product_line_ids'] = self._strip_trend(vals['product_line_ids'])[0]
         plans = super().create(vals_list)
         for plan in plans.filtered(lambda p: not p.name):
             plan.name = plan._default_name()
@@ -300,11 +384,73 @@ class MonthlyPlanning(models.Model):
                     raise UserError(_('The plan %s is confirmed: it is changed in Draft only (a Planning Manager '
                                       'sends it back).', plan.display_name))
         moved = set(vals) & {'period', 'from_date', 'location_dest_id', 'program_id'}
+        if 'product_line_ids' in vals and not self._sync_context():
+            commands, previewed = self._strip_trend(vals['product_line_ids'])
+            vals = dict(vals, product_line_ids=commands)
+            moved = moved or previewed
         res = super().write(vals)
         if moved and not self.env.context.get('planning_migration'):
             self.filtered(lambda p: p.plan_kind == 'location' and p.state == 'draft'
                           and not p.legacy)._fill_lines(refresh=True)
         return res
+
+    def _sync_context(self):
+        return self.env.context.get('planning_sync') or self.env.context.get('planning_migration')
+
+    @api.model
+    def _strip_trend(self, commands):
+        """(commands, previewed): the line commands of a form, without what
+        the form only previewed: Avg. Used and Suggested (the server reads the
+        trend again when it saves), and the previewed lines left as they were
+        (made again by the fill). A previewed line whose Requested Qty was
+        typed is kept with it."""
+        if not isinstance(commands, (list, tuple)):
+            return commands, False
+        result, previewed = [], False
+        for command in commands:
+            if isinstance(command, (list, tuple)) and len(command) == 3 and isinstance(command[2], dict) \
+                    and command[0] in (Command.CREATE, Command.UPDATE):
+                vals = dict(command[2])
+                if command[0] == Command.CREATE and vals.get('from_trend'):
+                    previewed = True
+                    if float_compare(vals.get('requested_qty') or 0.0, vals.get('suggested_qty') or 0.0,
+                                     precision_digits=6) == 0:
+                        continue
+                for key in TREND_KEYS:
+                    vals.pop(key, None)
+                if command[0] == Command.UPDATE and not vals:
+                    continue
+                command = (command[0], command[1], vals)
+            result.append(command)
+        return result, previewed
+
+    @api.onchange('program_id', 'location_dest_id', 'period', 'from_date')
+    def _onchange_preview_lines(self):
+        """The lines appear as soon as the program, location, period or start
+        date is chosen: the trend is read now (saved, it is read again). Lines
+        added or typed by hand stay."""
+        if self.plan_kind != 'location' or self.state != 'draft' or self.legacy \
+                or not (self.location_dest_id and self.program_id and self.from_date and self.period):
+            return
+        rows, windows = self._trend_rows()
+        self.trend_from = windows[-1][0] if windows else False
+        self.trend_periods = len(windows)
+        drop = self.product_line_ids.filtered(lambda l: l.from_trend and not l.requested_edited and float_compare(
+            l.requested_qty, l.suggested_qty, precision_digits=6) == 0)
+        lines = self.product_line_ids - drop
+        kept = {line.product_id: line for line in lines}
+        for line in lines:
+            if line.product_id not in {row[0] for row in rows}:
+                line.update({'used_qty': 0.0, 'suggested_qty': 0.0, 'from_trend': False})
+        Line = self.env['monthly.planning.product']
+        for product, used, suggested in rows:
+            line = kept.get(product)
+            if line:
+                line.update({'used_qty': used, 'suggested_qty': suggested})
+            else:
+                lines |= Line.new({'product_id': product.id, 'used_qty': used, 'suggested_qty': suggested,
+                                   'requested_qty': suggested, 'from_trend': True})
+        self.product_line_ids = lines
 
     def unlink(self):
         if not self.env.context.get('planning_sync'):
@@ -327,10 +473,13 @@ class MonthlyPlanning(models.Model):
         self.ensure_one()
         count = max(self.env.company.planning_trend_periods or 3, 1)
         step = period_step(self.period)
+        # a plan starting later is read from the periods up to today: the days
+        # between today and its start have no use yet
+        anchor = min(self.from_date, fields.Date.context_today(self) + timedelta(days=1))
         windows = []
         for n in range(1, count + 1):
-            start = self.from_date - step * n
-            end = self.from_date - step * (n - 1) - timedelta(days=1)
+            start = anchor - step * n
+            end = anchor - step * (n - 1) - timedelta(days=1)
             windows.append((start, end))
         first = self.env['stock.move'].sudo().search([
             ('state', '=', 'done'), '|', ('location_id', 'child_of', self.location_dest_id.id),
@@ -404,29 +553,40 @@ class MonthlyPlanning(models.Model):
             ['product_id'], ['quantity:sum'])
         return {product: quantity for product, quantity in groups}
 
+    def _trend_rows(self):
+        """([(product, Avg. Used, Suggested)], windows) of this location
+        plan, by product name. Suggested = Avg. Used × (1 + Adjustment %) ×
+        Cover − On Hand, never below 0, rounded up."""
+        self.ensure_one()
+        company = self.env.company
+        adjust = 1.0 + (company.planning_trend_adjust or 0.0) / 100.0
+        cover = max(company.planning_cover_periods or 1, 1)
+        average, windows = self._trend()
+        on_hand_of = self._on_hand(list(average))
+        rows = []
+        for product in sorted(average, key=lambda p: p.display_name or ''):
+            uom = product.uom_id
+            used = float_round(average[product], precision_rounding=uom.rounding or 0.01)
+            on_hand = max(on_hand_of.get(product, 0.0), 0.0)
+            rows.append((product, used, round_up(max(average[product] * adjust * cover - on_hand, 0.0), uom)))
+        return rows, windows
+
     def _fill_lines(self, refresh=False):
         """Fill the lines of Draft location plans from the trend: a line per
-        product the location used, Avg. Used and Suggested (Avg. Used, +/-
-        the adjustment of the Settings, − On Hand, rounded up) updated;
+        product the location used, Avg. Used and Suggested updated;
         Requested Qty follows Suggested unless the user typed it. On refresh,
         the lines no longer used and never typed go away."""
         Product = self.env['monthly.planning.product'].with_context(planning_sync=True)
-        adjust = 1.0 + (self.env.company.planning_trend_adjust or 0.0) / 100.0
         for plan in self:
             if plan.plan_kind != 'location' or plan.state != 'draft' or plan.legacy or not plan.location_dest_id:
                 continue
-            average, windows = plan._trend()
+            rows, windows = plan._trend_rows()
             plan.with_context(planning_sync=True).write({
                 'trend_from': windows[-1][0] if windows else False, 'trend_periods': len(windows)})
-            on_hand_of = plan._on_hand(list(average))
             existing = {line.product_id: line for line in plan.product_line_ids}
             creates = []
-            for product in sorted(average, key=lambda p: p.display_name or ''):
-                uom = product.uom_id
-                used = float_round(average[product], precision_rounding=uom.rounding or 0.01)
-                on_hand = on_hand_of.get(product, 0.0)
-                suggested = round_up(max(average[product] * adjust - max(on_hand, 0.0), 0.0), uom)
-                vals = {'used_qty': used, 'suggested_qty': suggested}
+            for product, used, suggested in rows:
+                vals = {'used_qty': used, 'suggested_qty': suggested, 'from_trend': True}
                 line = existing.pop(product, None)
                 if line:
                     if not line.requested_edited:
@@ -438,8 +598,9 @@ class MonthlyPlanning(models.Model):
                 Product.create(creates)
             if refresh:
                 for line in existing.values():
-                    if line.requested_edited:
-                        line.with_context(planning_sync=True).write({'used_qty': 0.0, 'suggested_qty': 0.0})
+                    if line.requested_edited or not line.from_trend:
+                        line.with_context(planning_sync=True).write(
+                            {'used_qty': 0.0, 'suggested_qty': 0.0, 'from_trend': False})
                     else:
                         line.with_context(planning_sync=True).unlink()
 
@@ -482,7 +643,8 @@ class MonthlyPlanning(models.Model):
             # what was used since the plan was made counts too (typed quantities are kept)
             plan._fill_lines(refresh=True)
             if not plan.product_line_ids.filtered(lambda l: l.requested_qty > 0):
-                raise UserError(_('%s requests nothing: type a Requested Qty first.', plan.display_name))
+                raise UserError(_('%(plan)s requests nothing: type a Requested Qty for what you need.\n\n%(why)s',
+                                  plan=plan.display_name, why=plan._diagnose() or ''))
             plan._central_store()
             plan.write({'state': 'submitted', 'submitted_by_id': self.env.uid})
             plan.sudo()._join_consolidated()

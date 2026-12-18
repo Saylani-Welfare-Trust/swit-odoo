@@ -3,6 +3,8 @@ from datetime import timedelta
 
 from odoo import SUPERUSER_ID, _, models, fields, api
 from odoo.exceptions import AccessError, UserError
+
+from .special_records import special_record
 from odoo.tools import float_compare
 
 EDIT_AMOUNT_GROUP = 'bn_rider_shift.group_edit_rider_collection'
@@ -196,11 +198,10 @@ class RiderCollection(models.Model):
     def _pos_customer(self):
         """Customer the POS puts on the order (see key.issuance.set_donation_amount)."""
         self.ensure_one()
-        Partner = self.env['res.partner'].sudo()
         if self.remarks == 'CFB':
-            return Partner.search([('name', 'ilike', 'Counterfeit')], limit=1)
+            return special_record(self.env, 'counterfeit_donor')
         if self.remarks == 'FCB':
-            return Partner.search([('name', 'ilike', 'Foreign Currency Donor')], limit=1)
+            return special_record(self.env, 'foreign_currency_donor')
         return self.donation_box_registration_installation_id.donor_id
 
     def _paid_moment(self):

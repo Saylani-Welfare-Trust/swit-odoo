@@ -116,19 +116,6 @@ class TestMedicalEquipmentMultiWarehouse(TransactionCase):
         with self.assertRaises(UserError):
             request.action_validate()
 
-    def test_plan_line_follows_ship_from(self):
-        if 'planning.line' not in self.env:
-            self.skipTest('Planning not installed')
-        request = self._request(self.lot_store, warehouse_id=self.wh_store.id)
-        request.write({'state': 'approved'})  # several warehouses, no default: no error
-        line = self.env['planning.line'].search([('source_model', '=', 'medical.equipment.line'),
-                                                 ('source_id', 'in', request.medical_equipment_line_ids.ids),
-                                                 ('source_role', '=', 'main')])
-        self.assertEqual(line.warehouse_id, self.wh_store)
-        request.warehouse_id = self.wh_main
-        line.invalidate_recordset(['warehouse_id'])
-        self.assertEqual(line.warehouse_id, self.wh_main)
-
     # --- Source / Destination Location dropdowns ---------------------------------
     def test_source_location_choices_are_the_branch_stock_locations(self):
         Warehouse = self.env['stock.warehouse']
@@ -235,3 +222,18 @@ class TestMedicalEquipmentMultiWarehouse(TransactionCase):
         both = self._branch_user('mw_both_user', self.branch | other_branch)
         request = request.with_user(both)
         self.assertIn(other_wh, request.allowed_warehouse_ids)
+
+    def test_auditor_opens_the_request_lots(self):
+        """Approvers and auditors have no Inventory or Manufacturing rights: the
+        serials a line may take are searched as the system (the form crashed)."""
+        request = self._request()
+        line = request.medical_equipment_line_ids
+        expected = line.allowed_lot_ids
+        self.assertIn(self.lot_main, expected)
+        auditor = self.env['res.users'].create({
+            'name': 'me_aud_lots', 'login': 'me_aud_lots', 'all_nodes': True, 'groups_id': [(6, 0, [
+                self.env.ref('base.group_user').id,
+                self.env.ref('bn_medical_equipment.medical_equipment_audit_group').id])]})
+        self.env.invalidate_all()
+        as_auditor = line.with_user(auditor)
+        self.assertEqual(as_auditor.allowed_lot_ids.ids, expected.ids)

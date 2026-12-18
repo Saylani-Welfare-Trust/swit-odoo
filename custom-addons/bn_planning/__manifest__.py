@@ -1,6 +1,6 @@
 {
     'name': 'Planning',
-    'version': '17.0.4.2.0',
+    'version': '17.0.4.4.0',
     'summary': 'Goods plans per location and program, filled from what the program used there before, '
                'consolidated per program and period, '
                'approved by the Manager and the HOD, transferred to the locations; '

@@ -367,15 +367,6 @@ class DonationInKind(models.Model):
         for record in self:
             record.state = 'box_open'
 
-    @api.constrains('donation_in_kind_line_ids', 'donation_in_kind_line_ids.quantity')
-    def constrains_donation_in_kind_line_ids(self):
-        for record in self:
-            for move_lines in record.donation_in_kind_line_ids:
-                if move_lines.quantity == 0.0:
-                    raise ValidationError('Quantity cannot be zero.')
-                elif not move_lines.quantity:
-                    raise ValidationError('Quantity is missing or invalid.')
-
     def action_check(self):
         self._check_din_state(('box_open',), _('Check Item'))
         for record in self:
@@ -736,13 +727,8 @@ class DonationInKind(models.Model):
         records = self.filtered(lambda rec: rec.state == 'draft')
         if not records:
             raise ValidationError(_('Please select at least one Draft record: delivered or validated ones cannot be transferred.'))
-        default_location = self.env['stock.location'].search([
-            ('usage', '=', 'internal'),
-            ('name', '=', 'Donation in Kind'),
-            ('location_id.name', '=', 'Highway Hub Logistics'),
-            ('location_id.location_id.name', '=', 'Karachi'),
-            ('location_id.location_id.location_id.name', '=', 'SDC'),
-        ], limit=1)
+        # set in Donation In Kind › Configuration (no longer a location looked up by its name)
+        default_location = self.env['donation.in.kind.config'].sudo().search([], limit=1).transfer_location_id
         return {
             'name': _('Donation In Kind Transfer'),
             'type': 'ir.actions.act_window',

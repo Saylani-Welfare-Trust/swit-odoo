@@ -11,6 +11,10 @@ class DonationInKindConfig(models.Model):
     # where in-kind donations are received: the location marked Is Donation In
     # Kind Location in each warehouse (no longer one location for the country)
     journal_id = fields.Many2one('account.journal', string='Journal')
+    transfer_location_id = fields.Many2one(
+        'stock.location', string='Default Transfer Destination', domain="[('usage', '=', 'internal')]",
+        help="Proposed destination when Draft donations in kind are sent on a truck (Transfer). "
+             "Empty: the donation's own location.")
 
     @api.model_create_multi
     def create(self, vals_list):

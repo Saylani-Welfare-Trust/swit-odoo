@@ -150,7 +150,8 @@ class AccountPayment(models.Model):
             if not rec.journal_id:
                 rec.show_double_cheque = False
                 continue
-            config = self.env['bank.double.cheque.config'].search([
+            # set-up lookup: users who read payments may not read the bank set-up
+            config = self.env['bank.double.cheque.config'].sudo().search([
                 ('journal_ids', 'in', [rec.journal_id.id])
             ], limit=1)
             rec.show_double_cheque = bool(config)

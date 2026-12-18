@@ -82,7 +82,11 @@ class ShariahTransfer(models.Model):
                 }
             }
 
-    @api.constrains('shariah_law_person_id', 'requires_approval', 'member_posted')
+    # stored fields only: Odoo does not run a constraint on a non-stored field
+    # (requires_approval), so it is checked when the transfer gets posted or its
+    # approval fields change
+    @api.constrains('state', 'shariah_law_person_id', 'member_posted',
+                    'source_analytic_account_id', 'destination_analytic_account_id', 'amount')
     def _check_approval_requirements(self):
         """Validate that if approval is required, shariah_law_person is set and member_posted is True."""
         for rec in self:

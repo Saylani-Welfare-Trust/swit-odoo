@@ -186,22 +186,18 @@ class AdvanceDonation(models.Model):
     def _compute_total_balance(self):
         """Calculate total balance from all paid donation receipts for this donor
         Note: Disbursement does not affect balance - only payment allocation does"""
+        # paid receipts minus what their usage lines took: read from the usage
+        # lines themselves (the receipts' stored amounts are not saved again
+        # here: opening a donation must not write, read-only roles open it too)
+        Receipt = self.env['advance.donation.receipt']
+        Usage = self.env['advance.donation.slip.usage'].sudo()
         for rec in self:
-            if rec.donor_id:
-                # Get all paid donation receipts for this donor
-                donation_receipts = self.env['advance.donation.receipt'].search([
-                    ('donor_id', '=', rec.donor_id.id),
-                    ('state', '=', 'paid'),
-                ])
-                
-                # Force recompute of each receipt's amounts to get fresh values
-                for receipt in donation_receipts:
-                    receipt._compute_amount()
-                
-                # Sum remaining amounts (receipt.amount - receipt.used_amount)
-                rec.total_balance = sum(donation_receipts.mapped('remaining_amount'))
-            else:
+            if not rec.donor_id:
                 rec.total_balance = 0
+                continue
+            receipts = Receipt.search([('donor_id', '=', rec.donor_id.id), ('state', '=', 'paid')])
+            used = Usage._read_group([('donation_slip_id', 'in', receipts.ids)], [], ['usage_amount:sum'])[0][0]
+            rec.total_balance = sum(receipts.mapped('amount')) - (used or 0)
     
     
     @api.onchange('contract_type')

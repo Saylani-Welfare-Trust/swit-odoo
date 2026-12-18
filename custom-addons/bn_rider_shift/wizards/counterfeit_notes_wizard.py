@@ -1,6 +1,8 @@
 from odoo import models, fields
 from odoo.exceptions import UserError
 
+from ..models.special_records import special_record
+
 
 class CounterfeitNotesWizard(models.TransientModel):
     _name = 'counterfeit.notes.wizard'
@@ -31,9 +33,7 @@ class CounterfeitNotesWizard(models.TransientModel):
         if any(not note.lot_id for note in notes):
             raise UserError('Selected counterfeit notes must have a box assigned.')
 
-        counterfeit_rider = self.env['hr.employee'].sudo().search([('name', '=', 'Counterfeit')], limit=1)
-        if not counterfeit_rider:
-            counterfeit_rider = self.env['hr.employee'].sudo().create({'name': 'Counterfeit'})
+        counterfeit_rider = special_record(self.env, 'counterfeit_rider')
 
         # Create collection with links to counterfeit notes
         collection = self.env['rider.collection'].create({
