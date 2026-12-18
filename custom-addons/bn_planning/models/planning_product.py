@@ -233,12 +233,14 @@ class PlanningProduct(models.Model):
         for line in self:
             if quantity and line.plan_id.state != 'approved':
                 raise UserError(_('Transfers start once the HOD has approved the plan.'))
-            rounding = line.product_id.uom_id.rounding or 0.01
+            # the plan's products may lie outside the user's product categories
+            product = line.product_id.sudo()
+            rounding = product.uom_id.rounding or 0.01
             if float_compare(line.transferred_qty + (quantity or 0.0), line.approved_qty,
                              precision_rounding=rounding) > 0:
                 raise ValidationError(_(
                     '%(product)s: %(qty)s cannot be transferred. Approved %(approved)s, already transferred '
-                    '%(done)s: at most %(left)s more.', product=line.product_id.display_name, qty=quantity,
+                    '%(done)s: at most %(left)s more.', product=product.display_name, qty=quantity,
                     approved=line.approved_qty, done=line.transferred_qty, left=line.remaining_qty))
 
     # ── HOD share ──────────────────────────────────────────────────────────
@@ -267,7 +269,7 @@ class PlanningProduct(models.Model):
         pickings = Picking
         for plan in self.plan_id:
             lines = self.filtered(lambda l: l.plan_id == plan and not float_is_zero(
-                l.transfer_qty, precision_rounding=l.product_id.uom_id.rounding or 0.01))
+                l.transfer_qty, precision_rounding=l.product_id.sudo().uom_id.rounding or 0.01))
             if not lines:
                 continue
             if plan.state != 'approved':
@@ -275,22 +277,23 @@ class PlanningProduct(models.Model):
                                   plan.display_name))
             for line in lines:
                 line._check_transfer_qty(line.transfer_qty)
-            source = plan.consolidated_id.source_location_id
-            dest = plan.location_dest_id
+            # the central store is another Branch's location: the user may not read it
+            source = plan.sudo().consolidated_id.source_location_id
+            dest = plan.sudo().location_dest_id
             if not source or not dest:
                 raise UserError(_('Set the source location on %s and the location on %s first.',
                                   plan.consolidated_id.display_name, plan.display_name))
             if source == dest:
                 raise UserError(_('The source and the location of %s are the same: nothing to move.',
                                   plan.display_name))
-            warehouse = source.warehouse_id or plan.warehouse_id
-            picking_type = warehouse.sudo()._program_type('planning')
+            warehouse = source.warehouse_id or plan.sudo().warehouse_id
+            picking_type = warehouse._program_type('planning')
             picking = Picking.create({
                 'picking_type_id': picking_type.id, 'location_id': source.id, 'location_dest_id': dest.id,
                 'origin': _('Plan: %s', plan.display_name), 'scheduled_date': fields.Datetime.now(),
                 'move_ids': [(0, 0, {
-                    'name': line.product_id.display_name, 'product_id': line.product_id.id,
-                    'product_uom_qty': line.transfer_qty, 'product_uom': line.product_id.uom_id.id,
+                    'name': line.product_id.sudo().display_name, 'product_id': line.product_id.id,
+                    'product_uom_qty': line.transfer_qty, 'product_uom': line.product_id.sudo().uom_id.id,
                     'location_id': source.id, 'location_dest_id': dest.id, 'picking_type_id': picking_type.id,
                     'planning_product_id': line.id,
                 }) for line in lines],

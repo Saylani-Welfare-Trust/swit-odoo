@@ -35,11 +35,12 @@ class MonthlyPlanningPrWizard(models.TransientModel):
             if linked:
                 raise ValidationError(_(
                     'These products already have a Purchase Requisition or a supply transfer: %s. '
-                    'Use "Difference" to top them up.', ', '.join(linked.product_id.mapped('display_name'))))
+                    'Use "Difference" to top them up.', ', '.join(linked.product_id.sudo().mapped('display_name'))))
         today = fields.Date.context_today(self)
         taken, wiz_lines = {}, []
-        for line in lines.sorted(lambda l: l.product_id.display_name or ''):
-            plan, product = line.plan_id, line.product_id
+        # the plan's products may lie outside the planner's product categories: read them as superuser
+        for line in lines.sorted(lambda l: l.product_id.sudo().display_name or ''):
+            plan, product = line.plan_id, line.product_id.sudo()
             location = plan._stock_location()
             demand = line.approved_qty or line.requested_qty
             free = max(product.sudo().with_context(location=location.id).free_qty, 0.0) if location else 0.0
@@ -116,12 +117,13 @@ class MonthlyPlanningPrWizard(models.TransientModel):
         by_route = {}
         for line in lines:
             surplus = self._surplus(line.product_id, line.warehouse_id, taken)
+            product = line.product_id.sudo()
             allocation, missing = self._take(line.product_id, surplus, line.transfer_qty, taken)
-            if float_compare(missing, 0.0, precision_rounding=line.product_id.uom_id.rounding) > 0:
+            if float_compare(missing, 0.0, precision_rounding=product.uom_id.rounding) > 0:
                 raise ValidationError(_(
                     '%(product)s: only %(qty)s %(unit)s can be transferred from the other warehouses now '
-                    '(Transfer Qty %(asked)s).', product=line.product_id.display_name,
-                    qty=round(line.transfer_qty - missing, 4), unit=line.product_id.uom_id.name,
+                    '(Transfer Qty %(asked)s).', product=product.display_name,
+                    qty=round(line.transfer_qty - missing, 4), unit=product.uom_id.name,
                     asked=line.transfer_qty))
             for other, qty in allocation:
                 by_route.setdefault((other, line.warehouse_id, line.location_id or line.warehouse_id.lot_stock_id),
@@ -135,8 +137,8 @@ class MonthlyPlanningPrWizard(models.TransientModel):
                 'location_id': source.lot_stock_id.id, 'location_dest_id': dest_location.id,
                 'origin': '%s: %s → %s' % (self.origin or 'Planning', source.name, dest.name),
                 'move_ids': [(0, 0, {
-                    'name': line.product_id.display_name, 'product_id': line.product_id.id,
-                    'product_uom_qty': qty, 'product_uom': line.product_id.uom_id.id,
+                    'name': line.product_id.sudo().display_name, 'product_id': line.product_id.id,
+                    'product_uom_qty': qty, 'product_uom': line.product_id.sudo().uom_id.id,
                     'location_id': source.lot_stock_id.id, 'location_dest_id': dest_location.id,
                     'picking_type_id': picking_type.id,
                 }) for line, qty in moves],
@@ -165,7 +167,7 @@ class MonthlyPlanningPrWizard(models.TransientModel):
         backdated = lines.filtered(lambda l: l.date_required and l.date_required < today)
         if backdated:
             raise ValidationError(_('"Required By" is in the past for:\n%s\nSet it to today or later.',
-                                    '\n'.join('• %s (%s)' % (l.product_id.display_name, l.date_required)
+                                    '\n'.join('• %s (%s)' % (l.product_id.sudo().display_name, l.date_required)
                                               for l in backdated)))
         Requisition = self.env['purchase.requisition']
         if lines and not Requisition.check_access_rights('create', raise_exception=False):
@@ -182,13 +184,14 @@ class MonthlyPlanningPrWizard(models.TransientModel):
         if 'date_end' in Requisition._fields:
             vals['date_end'] = datetime.combine(max(dates) if dates else today, dtime.max)
         requisition = Requisition.create(vals)
-        RequisitionLine = self.env['purchase.requisition.line']
+        # the rights were checked above; the products may lie outside the planner's categories
+        RequisitionLine = self.env['purchase.requisition.line'].sudo()
         no_vendor = []
         for line in lines:
             # the quantities are in the product's stock unit
             line_vals = {'requisition_id': requisition.id, 'product_id': line.product_id.id,
                          'product_qty': line.order_qty}
-            uom = line.product_id.uom_id
+            uom = line.product_id.sudo().uom_id
             if 'product_uom_id' in RequisitionLine._fields:
                 line_vals['product_uom_id'] = uom.id
             if 'date_required' in RequisitionLine._fields and line.date_required:
@@ -196,8 +199,8 @@ class MonthlyPlanningPrWizard(models.TransientModel):
             if 'price_unit' in RequisitionLine._fields:
                 line_vals['price_unit'] = line.price_unit
             RequisitionLine.create(line_vals)
-            if not line.product_id.seller_ids:
-                no_vendor.append(line.product_id.display_name)
+            if not line.product_id.sudo().seller_ids:
+                no_vendor.append(line.product_id.sudo().display_name)
         # the history of requisitions stays on each plan line
         products = lines.mapped('source_product_ids')
         products.sudo().with_context(planning_sync=True).write({'purchase_requisition_ids': [(4, requisition.id)]})

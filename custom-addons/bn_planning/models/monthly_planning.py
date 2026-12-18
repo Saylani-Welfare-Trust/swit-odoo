@@ -640,6 +640,9 @@ class MonthlyPlanning(models.Model):
         for plan in self:
             if plan.to_date < fields.Date.context_today(self):
                 raise UserError(_('%s has ended: it cannot be confirmed.', plan.display_name))
+            # Location, Program and Branch / Site are checked only when edited: plans made
+            # before programs existed have none and would make a consolidated plan without one
+            plan._check_node()
             # what was used since the plan was made counts too (typed quantities are kept)
             plan._fill_lines(refresh=True)
             if not plan.product_line_ids.filtered(lambda l: l.requested_qty > 0):

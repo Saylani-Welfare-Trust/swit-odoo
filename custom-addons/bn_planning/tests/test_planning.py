@@ -1114,3 +1114,78 @@ class TestStaleCronAction(PlanningCase):
         self.assertFalse(action.exists())
         self.assertFalse(self.env.ref(xmlid, raise_if_not_found=False))
         self.assertEqual(module.remove_stale_actions(self.env), 0, 'nothing left the second time')
+
+
+@tagged('post_install', '-at_install')
+class TestNarrowAccess(PlanningCase):
+    """Users who cannot read the central store's location, nor the plan's
+    products (outside their Allowed Product Categories), still transfer and
+    order what their plans approved."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        env, ref = cls.env, cls.env.ref
+        other = env['product.category'].create({'name': 'PL Not The Plan Products'})
+        base = [ref('base.group_user').id, ref('stock.group_stock_user').id, ref('bn_planning.group_planning_root').id]
+        Users = env['res.users'].with_context(no_reset_password=True)
+        cls.narrow_branch = Users.create({
+            'name': 'pl_narrow_branch', 'login': 'pl_narrow_branch', 'all_nodes': False,
+            'allowed_node_ids': [(6, 0, cls.gulshan.ids)], 'allowed_product_category_ids': [(6, 0, other.ids)],
+            'groups_id': [(6, 0, base + [ref('bn_planning.group_planning_user').id])]})
+        cls.narrow_buyer = Users.create({
+            'name': 'pl_narrow_buyer', 'login': 'pl_narrow_buyer', 'all_nodes': True,
+            'allowed_product_category_ids': [(6, 0, other.ids)],
+            'groups_id': [(6, 0, base + [ref('bn_planning.group_planning_manager').id,
+                                         ref('purchase.group_purchase_user').id])]})
+
+    def test_branch_user_transfers_from_a_store_and_products_it_cannot_read(self):
+        with self.assertRaises(AccessError):
+            self.store.with_user(self.narrow_branch).read(['name'])
+        with self.assertRaises(AccessError):
+            self.rice.with_user(self.narrow_branch).read(['name'])
+        self._stock(self.rice, self.store, 100)
+        cons, plans = self._approved([(self.wh_gulshan, 50)])
+        # nothing read beforehand may hide the user's real access
+        self.env.invalidate_all()
+        line = self._line(plans).with_user(self.narrow_branch)
+        with self.assertRaisesRegex(ValidationError, 'at most 50'):
+            line.transfer_qty = 60
+        line.transfer_qty = 20
+        plans.with_user(self.narrow_branch).action_transfer()
+        picking = line.sudo().move_ids.picking_id
+        self.assertEqual((picking.location_id, picking.location_dest_id), (self.store, self.wh_gulshan.lot_stock_id))
+        self.assertEqual((line.transferred_qty, line.remaining_qty), (20, 30))
+        line.transfer_qty = 30
+        plans.with_user(self.narrow_branch).action_transfer()
+        self.assertEqual((plans.state, cons.state), ('done', 'done'))
+
+    def test_purchase_requisition_of_products_outside_the_categories(self):
+        self._stock(self.rice, self.store, 100)
+        cons, plans = self._approved([(self.wh_gulshan, 300)])
+        self.env.invalidate_all()
+        cons = cons.with_user(self.narrow_buyer)
+        wizard = self.env['monthly.planning.pr.wizard'].with_user(self.narrow_buyer).with_context(
+            cons.action_shortfall()['context']).create({})
+        self.assertEqual((wizard.line_ids.need_qty, wizard.line_ids.order_qty), (200, 200))
+        wizard.action_confirm()
+        requisition = self._line(cons).sudo().purchase_requisition_ids
+        self.assertEqual(requisition.line_ids.mapped('product_qty'), [200])
+
+
+@tagged('post_install', '-at_install')
+class TestConfirmNeedsProgram(PlanningCase):
+
+    def test_plan_without_program_cannot_be_confirmed(self):
+        """A plan made before programs existed (no Program) asks for one on
+        Confirm instead of making a consolidated plan without a program."""
+        plan = self._plan()
+        self._request(plan, 10)
+        self.env.flush_all()
+        self.env.cr.execute('UPDATE monthly_planning SET program_id = NULL WHERE id = %s', (plan.id,))
+        plan.invalidate_recordset()
+        with self.assertRaisesRegex(ValidationError, 'Program'):
+            plan.with_user(self.planner).action_submit()
+        self.assertEqual(plan.state, 'draft')
+        self.assertFalse(self.env['monthly.planning'].search([('plan_kind', '=', 'consolidated'),
+                                                               ('program_id', '=', False), ('legacy', '=', False)]))
