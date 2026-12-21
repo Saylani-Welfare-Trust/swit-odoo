@@ -8,7 +8,7 @@
 
     <!-- Menu entry under existing Dashboard root -->
     <menuitem id="menu_purchase_dashboard"
-              name="Purchase"
+              name="Purchase Dashboard"
               parent="menu_dashboard_root"
               action="action_purchase_dashboard"
               groups="bn_dashboard.group_purchase_dashboard_user"

@@ -5,7 +5,7 @@ from odoo import api, fields, models
 from odoo.tools.date_utils import get_month, get_fiscal_year, get_quarter, subtract
 
 
-class BnPurchaseDashboard(models.TransientModel):
+class PurchaseDashboard(models.TransientModel):
     _name = 'bn.purchase.dashboard'
     _description = 'Purchase Dashboard'
 
