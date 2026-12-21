@@ -177,47 +177,66 @@ class BnManagementDashboard(models.AbstractModel):
                            {'label': 'Available Boxes', 'value': kpi.get('available', 0)},
                            {'label': 'Not Collected', 'value': kpi.get('not_collected_count', 0)}]
             elif key == 'purchase':
-                # Purchase dashboard summary follows the Management Dashboard date range.
-                # Purchase-specific records are kept separate from POS/location filters.
-                Purchase = self.env['purchase.order'] if 'purchase.order' in self.env else False
+                # Use the active company and the Management Dashboard date range.
+                # Keep normal ACLs and record rules; do not silently elevate access.
+                Purchase = self.env['purchase.order']
                 purchase_domain = [('company_id', '=', self.env.company.id)]
-                if Purchase and 'date_order' in Purchase._fields:
-                    if date_from:
-                        purchase_domain.append(('date_order', '>=', date_from + ' 00:00:00'))
-                    if date_to:
-                        purchase_domain.append(('date_order', '<=', date_to + ' 23:59:59'))
-                if Purchase and Purchase.check_access_rights('read', raise_exception=False):
+                if date_from:
+                    purchase_domain.append(('date_order', '>=', str(date_from) + ' 00:00:00'))
+                if date_to:
+                    purchase_domain.append(('date_order', '<=', str(date_to) + ' 23:59:59'))
+
+                if not Purchase.check_access_rights('read', raise_exception=False):
+                    _logger.warning(
+                        'Management Dashboard Purchase card: user %s has no read access to purchase.order',
+                        self.env.user.display_name,
+                    )
+                    metrics = [
+                        {'label': 'Purchase Orders', 'value': 'No Access'},
+                        {'label': 'Pending Receipts', 'value': 'No Access'},
+                        {'label': 'RFQs', 'value': 'No Access'},
+                    ]
+                else:
+                    # Calculate each KPI independently so a problem in one does
+                    # not force every Purchase KPI to display zero.
+                    confirmed_domain = purchase_domain + [('state', 'in', ['purchase', 'done'])]
+                    rfq_domain = purchase_domain + [('state', 'in', ['draft', 'sent'])]
+                    order_count = total_amount = pending_count = rfq_count = 0
                     try:
-                        # Keep the card consistent with the Purchase Orders / Done tabs.
-                        base_domain = purchase_domain + [('state', 'in', ['purchase', 'done'])]
-                        rows = Purchase.search(base_domain)
-                        order_count = len(rows)
-                        total_amount = sum(rows.mapped('amount_total'))
-                        pending_domain = base_domain + [('state', '=', 'purchase')]
+                        confirmed_orders = Purchase.search(confirmed_domain)
+                        order_count = len(confirmed_orders)
+                        total_amount = sum(confirmed_orders.mapped('amount_total'))
+                    except Exception:
+                        _logger.exception('Management Dashboard: Purchase Orders KPI failed')
+
+                    pending_domain = purchase_domain + [('state', '=', 'purchase')]
+                    try:
                         if 'receipt_status' in Purchase._fields:
                             pending_domain.append(('receipt_status', 'in', ['pending', 'partial']))
-                        pending = Purchase.search(pending_domain)
-                        rfq_count = Purchase.search_count(purchase_domain + [('state', 'in', ['draft', 'sent'])])
-                        metrics = [
-                            {'label': 'Purchase Orders', 'value': order_count, 'amount': self._money(total_amount),
-                             'button': True, 'button_label': 'View Purchase Orders',
-                             'action': {'model': 'purchase.order', 'domain': base_domain, 'name': 'Purchase Orders'}},
-                            {'label': 'Pending Receipts', 'value': len(pending),
-                             'button': True, 'button_label': 'View Pending Receipts',
-                             'action': {'model': 'purchase.order', 'domain': pending_domain, 'name': 'Pending Purchase Receipts'}},
-                            {'label': 'RFQs', 'value': rfq_count,
-                             'button': True, 'button_label': 'View RFQs',
-                             'action': {'model': 'purchase.order', 'domain': purchase_domain + [('state', 'in', ['draft', 'sent'])], 'name': 'Requests for Quotation'}},
-                        ]
+                        pending_count = Purchase.search_count(pending_domain)
                     except Exception:
-                        _logger.exception('Management Dashboard: unable to calculate Purchase card')
-                        metrics = [{'label': 'Purchase Orders', 'value': 0},
-                                   {'label': 'Pending Receipts', 'value': 0},
-                                   {'label': 'RFQs', 'value': 0}]
-                else:
-                    metrics = [{'label': 'Purchase Orders', 'value': 0},
-                               {'label': 'Pending Receipts', 'value': 0},
-                               {'label': 'RFQs', 'value': 0}]
+                        _logger.exception('Management Dashboard: Pending Receipts KPI failed')
+
+                    try:
+                        rfq_count = Purchase.search_count(rfq_domain)
+                    except Exception:
+                        _logger.exception('Management Dashboard: RFQs KPI failed')
+
+                    metrics = [
+                        {'label': 'Purchase Orders', 'value': order_count,
+                         'amount': self._money(total_amount), 'button': True,
+                         'button_label': 'View Purchase Orders',
+                         'action': {'model': 'purchase.order', 'domain': confirmed_domain,
+                                    'name': 'Purchase Orders'}},
+                        {'label': 'Pending Receipts', 'value': pending_count, 'button': True,
+                         'button_label': 'View Pending Receipts',
+                         'action': {'model': 'purchase.order', 'domain': pending_domain,
+                                    'name': 'Pending Purchase Receipts'}},
+                        {'label': 'RFQs', 'value': rfq_count, 'button': True,
+                         'button_label': 'View RFQs',
+                         'action': {'model': 'purchase.order', 'domain': rfq_domain,
+                                    'name': 'Requests for Quotation'}},
+                    ]
             elif key == 'pos_order':
                 pos_domain = self.env['pos.order']._get_order_domain(
                     config_id=config_id, date_from=date_from, date_to=date_to,
