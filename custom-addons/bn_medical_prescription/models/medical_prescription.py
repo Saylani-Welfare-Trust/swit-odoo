@@ -14,15 +14,17 @@ PRESCRIPTION_STATES = [
 MEDICAL_USER = 'bn_medical_pos.group_medical_user'
 MEDICAL_DOCTOR = 'bn_medical_pos.group_medical_doctor'
 MEDICAL_MANAGER = 'bn_medical_pos.group_medical_manager'
+# previous prescriptions of the patient listed on top of a prescription, the latest first
+PREVIOUS_SHOWN = 20
 # changed by the workflow buttons and the POS only
 WORKFLOW_FIELDS = {
     'state', 'approved_by_id', 'approved_date', 'desk_config_id', 'intake_order_id', 'pos_order_id', 'billed_date',
-    'pos_session_id', 'pos_config_id', 'pos_reference', 'pos_cashier_id', 'referred_by_id',
+    'pos_session_id', 'pos_config_id', 'pos_reference', 'pos_cashier_id', 'referred_by_id', 'referrer_ids',
 }
-# fixed by the paid till: only an administrator corrects them (or a referral, see Refer To)
+# fixed by the paid till: only an administrator corrects them (or a referral, see _refer_to)
 TILL_FIELDS = {'partner_id', 'doctor_id', 'category_product_ids', 'company_id'}
 # what is worked on while the prescription is a draft
-DRAFT_FIELDS = {'line_ids', 'note', 'doctor_name', 'location_id', 'referred_doctor_id'}
+DRAFT_FIELDS = {'line_ids', 'note', 'doctor_name', 'location_id'}
 
 
 class MedicalPrescription(models.Model):
@@ -43,15 +45,14 @@ class MedicalPrescription(models.Model):
     mobile = fields.Char(related='partner_id.mobile', string='Mobile No.')
     doctor_id = fields.Many2one('medical.doctor', 'Doctor', index=True, tracking=True, ondelete='restrict')
     doctor_name = fields.Char('Doctor (old)', tracking=True, help="Doctor typed on prescriptions made before the doctors list")
-    # referral: the prescription goes to this doctor, with the products they are listed on as its Category
-    referred_doctor_id = fields.Many2one(
-        'medical.doctor', 'Refer To', index='btree_not_null', copy=False, ondelete='restrict',
-        domain="[('id', '!=', doctor_id)]",
-        help="Refers the prescription to this doctor: it becomes their prescription, and the products they are "
-             "listed on in Master Setup > Doctors become its Category.")
+    # set by a referral (the Refer popup, see _refer_to)
     referred_by_id = fields.Many2one(
         'medical.doctor', 'Referred By', readonly=True, copy=False, index='btree_not_null', ondelete='restrict',
-        help="The doctor of the prescription before it was referred: their users still see it, read only.")
+        help="The doctor of the prescription before it was referred: their users no longer see it.")
+    # every doctor who referred it, when it was referred more than once
+    referrer_ids = fields.Many2many(
+        'medical.doctor', 'medical_prescription_referrer_rel', 'prescription_id', 'doctor_id', 'Referrers',
+        readonly=True, copy=False)
     category_product_ids = fields.Many2many(
         'product.product', 'medical_prescription_category_product_rel', 'prescription_id', 'product_id', 'Category Products',
         help="The product(s) selected and paid at the counter")
@@ -65,6 +66,9 @@ class MedicalPrescription(models.Model):
     # for the views: a doctor has no rights on the POS orders
     has_till = fields.Boolean(compute='_compute_has_till', compute_sudo=True)
     note = fields.Text('Remarks')
+
+    previous_prescriptions = fields.Html(
+        'Previous Prescriptions', compute='_compute_previous_prescriptions', sanitize=False)
 
     line_ids = fields.One2many('medical.prescription.line', 'prescription_id', 'Products', copy=True)
     amount_total = fields.Monetary('Total', compute='_compute_amount_total', store=True)
@@ -93,6 +97,43 @@ class MedicalPrescription(models.Model):
         for prescription in self:
             prescription.category_name = ', '.join(prescription.category_product_ids.mapped('display_name')) or False
 
+    @api.depends('partner_id', 'company_id', 'approved_date')
+    @api.depends_context('uid')
+    def _compute_previous_prescriptions(self):
+        """What was prescribed to the patient before, by any doctor of the company, for the doctor to see.
+        The prescriptions the user's own doctors referred to another doctor stay hidden from them: only counted.
+        Read as superuser: a doctor has no access to the other doctors' prescriptions, only to this summary
+        (not with compute_sudo, which doesn't go with a field that depends on the user)."""
+        user = self.env.user
+        is_doctor = user.has_group(MEDICAL_DOCTOR)
+        # the users of the record rules who see every prescription
+        sees_all = user.has_group(MEDICAL_MANAGER) or (user.has_group('base.group_system') and not is_doctor)
+        for prescription in self:
+            prescription.previous_prescriptions = False
+            current = prescription.sudo()
+            patient = current.partner_id._origin
+            if not patient or not (is_doctor or user.has_group(MEDICAL_USER)):
+                continue
+            domain = [
+                ('partner_id', '=', patient.id),
+                ('company_id', '=', current.company_id.id),
+                ('state', 'in', ('approved', 'billed')),
+                ('id', '!=', current._origin.id),
+            ]
+            if current.approved_date:
+                domain.append(('approved_date', '<', current.approved_date))
+            previous = current.search(domain, order='approved_date desc, id desc')
+            hidden = current.browse() if sees_all else previous.filtered(
+                lambda p: user in p.referrer_ids.user_ids and user not in p.doctor_id.user_ids)
+            previous -= hidden
+            if previous or hidden:
+                prescription.previous_prescriptions = self.env['ir.qweb'].sudo()._render(
+                    'bn_medical_prescription.previous_prescriptions', {
+                        'prescriptions': previous[:PREVIOUS_SHOWN],
+                        'total': len(previous),
+                        'hidden_count': len(hidden),
+                    })
+
     @api.depends('line_ids.price_subtotal')
     def _compute_amount_total(self):
         for prescription in self:
@@ -108,10 +149,6 @@ class MedicalPrescription(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
-        referred_doctor = 'referred_doctor_id' in vals and self.env['medical.doctor'].browse(vals['referred_doctor_id'])
-        if referred_doctor:
-            # the referral sets the doctor and the category (the form previews them)
-            vals = {key: value for key, value in vals.items() if key not in ('doctor_id', 'category_product_ids')}
         if not self.env.su:
             if WORKFLOW_FIELDS & set(vals):
                 raise AccessError(_("The status of a prescription only changes with its buttons."))
@@ -119,10 +156,7 @@ class MedicalPrescription(models.Model):
                 raise AccessError(_("The patient, doctor and category come from the paid till."))
             if DRAFT_FIELDS & set(vals) and any(prescription.state != 'draft' for prescription in self):
                 raise UserError(_("Only a draft prescription can be changed."))
-        result = super().write(vals)
-        if referred_doctor:
-            self._refer_to(referred_doctor)
-        return result
+        return super().write(vals)
 
     def unlink(self):
         if any(prescription.state != 'draft' for prescription in self):
@@ -151,44 +185,50 @@ class MedicalPrescription(models.Model):
             'pos_cashier_id': pos_order.user_id.id,
         })
 
-    @api.onchange('referred_doctor_id')
-    def _onchange_referred_doctor_id(self):
-        """Shows the doctor and the category of the referral before it is saved"""
-        # as superuser: a doctor may not read the products of another doctor
-        doctor, saved = self.referred_doctor_id.sudo(), self._origin.sudo()
-        if doctor and doctor != saved.doctor_id:
-            self.referred_by_id = saved.doctor_id
-            self.doctor_id = doctor
-            self.category_product_ids = doctor.product_ids
-        else:
-            self.referred_by_id = saved.referred_by_id
-            self.doctor_id = saved.doctor_id
-            self.category_product_ids = saved.category_product_ids
+    def _check_can_work(self):
+        """The buttons are the groups': also refused over RPC, and only on the user's doctors (record rules)"""
+        if self.env.su:
+            return
+        if not any(self.env.user.has_group(group) for group in (MEDICAL_USER, MEDICAL_DOCTOR)):
+            raise AccessError(_('You are not allowed to do this action.'))
+        self.check_access_rights('write')
+        self.check_access_rule('write')
 
-    def _refer_to(self, doctor):
-        """The prescriptions become the doctor's, with the products the doctor is listed on as their Category.
-        The doctor they had stays as Referred By: their users still see them, read only."""
-        doctor = doctor.sudo()
-        products = doctor.product_ids
+    def _refer_to(self, doctor, category):
+        """The prescriptions become the doctor's, with the chosen product (one the doctor is listed on) as
+        their Category. The users of the doctor they had no longer see them (kept as Referred By only)."""
+        self._check_can_work()
+        doctor, category = doctor.sudo(), category.sudo()
         for prescription in self.sudo():
             previous = prescription.doctor_id
+            if prescription.state != 'draft':
+                raise UserError(_("Only a draft prescription can be referred."))
             if previous == doctor:
-                continue
-            if not products:
+                raise UserError(_("%(name)s is already a prescription of %(doctor)s.",
+                                  name=prescription.name, doctor=doctor.name))
+            if not category or category not in doctor.product_ids:
                 raise UserError(_(
-                    "No products are listed on %s in Master Setup > Doctors: a prescription can't be referred "
-                    "to them without a category.", doctor.name))
+                    "Choose a category of %s: the products listed on them in Master Setup > Doctors.", doctor.name))
             if doctor.company_id and doctor.company_id != prescription.company_id:
                 raise UserError(_("%(doctor)s belongs to %(company)s: %(name)s can't be referred to them.",
                                   doctor=doctor.name, company=doctor.company_id.name, name=prescription.name))
             prescription.write({
                 'doctor_id': doctor.id,
-                'category_product_ids': [(6, 0, products.ids)],
+                'category_product_ids': [(6, 0, category.ids)],
                 'referred_by_id': previous.id,
+                'referrer_ids': [(4, previous.id)] if previous else [],
             })
+            prescription._unfollow_referrer(previous)
             prescription.message_post(body=_(
                 "Referred from %(previous)s to %(doctor)s. Category: %(category)s",
                 previous=previous.name or _('no doctor'), doctor=doctor.name, category=prescription.category_name))
+
+    def _unfollow_referrer(self, referrer):
+        """The users who lost the prescription with its referral get no more messages about it"""
+        self.ensure_one()
+        lost = referrer.user_ids - self.doctor_id.user_ids
+        if lost:
+            self.message_unsubscribe(partner_ids=lost.partner_id.ids)
 
     def _stock_products(self, products):
         """The products with their on hand quantity at the prescription's location, else the counter's
@@ -215,12 +255,7 @@ class MedicalPrescription(models.Model):
                 ))
 
     def action_approve(self):
-        # the button is the group's: also refused over RPC, and only on the user's doctors (record rules)
-        if not self.env.su:
-            if not any(self.env.user.has_group(group) for group in (MEDICAL_USER, MEDICAL_DOCTOR)):
-                raise AccessError(_('You are not allowed to do this action.'))
-            self.check_access_rights('write')
-            self.check_access_rule('write')
+        self._check_can_work()
         for prescription in self:
             if prescription.state != 'draft':
                 raise UserError(_("Only draft prescriptions can be approved."))

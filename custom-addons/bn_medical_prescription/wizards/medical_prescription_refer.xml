@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="medical_prescription_refer_view_form" model="ir.ui.view">
+        <field name="name">medical.prescription.refer.view.form</field>
+        <field name="model">medical.prescription.refer</field>
+        <field name="arch" type="xml">
+            <form string="Refer Prescription">
+                <field name="prescription_id" invisible="1"/>
+                <field name="company_id" invisible="1"/>
+                <field name="category_ids" invisible="1"/>
+                <group>
+                    <field name="partner_id" options="{'no_open': True}"/>
+                    <field name="current_doctor_id" options="{'no_open': True}" invisible="not current_doctor_id"/>
+                    <field name="doctor_id" options="{'no_create': True, 'no_open': True}" placeholder="Choose the doctor..."/>
+                    <field name="category_id" options="{'no_create': True, 'no_open': True}" invisible="not doctor_id"
+                           context="{'medical_refer_doctor_id': doctor_id}" placeholder="Choose the category of the doctor..."/>
+                </group>
+                <div class="alert alert-warning" role="alert" invisible="not doctor_id or category_ids">
+                    No product is listed on this doctor in Master Setup &gt; Doctors: a prescription can't be referred to them without a category.
+                </div>
+                <div class="text-muted">
+                    The prescription goes to this doctor: you won't see it anymore, unless you also work with them.
+                </div>
+                <footer>
+                    <button name="action_refer" type="object" string="Refer" class="btn-primary" data-hotkey="q"/>
+                    <button string="Cancel" special="cancel" class="btn-secondary" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="medical_prescription_refer_action" model="ir.actions.act_window">
+        <field name="name">Refer to Another Doctor</field>
+        <field name="res_model">medical.prescription.refer</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+</odoo>
