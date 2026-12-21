@@ -8,6 +8,7 @@
             <form string="Refer Prescription">
                 <field name="prescription_id" invisible="1"/>
                 <field name="company_id" invisible="1"/>
+                <field name="referred_by_id" invisible="1"/>
                 <field name="category_ids" invisible="1"/>
                 <group>
                     <field name="partner_id" options="{'no_open': True}"/>
@@ -15,12 +16,13 @@
                     <field name="doctor_id" options="{'no_create': True, 'no_open': True}" placeholder="Choose the doctor..."/>
                     <field name="category_id" options="{'no_create': True, 'no_open': True}" invisible="not doctor_id"
                            context="{'medical_refer_doctor_id': doctor_id}" placeholder="Choose the category of the doctor..."/>
+                    <field name="request" placeholder="e.g. MRI of the left knee..."/>
                 </group>
                 <div class="alert alert-warning" role="alert" invisible="not doctor_id or category_ids">
                     No product is listed on this doctor in Master Setup &gt; Doctors: a prescription can't be referred to them without a category.
                 </div>
                 <div class="text-muted">
-                    The prescription goes to this doctor: you won't see it anymore, unless you also work with them.
+                    The prescription goes to this doctor: you won't see it until they return it, unless you also work with them.
                 </div>
                 <footer>
                     <button name="action_refer" type="object" string="Refer" class="btn-primary" data-hotkey="q"/>

@@ -1,6 +1,6 @@
 {
     'name': 'Medical Prescription Billing',
-    'version': '1.21',
+    'version': '1.22',
     'summary': 'One Medical & Health counter: paid till with a doctor, prescription approved on stock, then its bill',
     'description': """
 Flow on a Medical & Health POS counter:
@@ -9,6 +9,7 @@ Flow on a Medical & Health POS counter:
 2. Prescriptions: the doctor or a Medical & Health user adds the products and approves (refused when a product's on hand quantity is 0 or less).
    The patient's previous prescriptions are listed on top.
    A draft can be referred to another doctor (Refer), for one of the products they are listed on (its new Category): it becomes theirs, and the doctor who referred it no longer sees it.
+   They prescribe it themselves, or return it with their remarks (e.g. after an MRI or an X-Ray): the doctor who referred it sees it again and completes it.
 3. Counter: the approved prescription loads for the patient and is billed.
 """,
     'author': 'BytesNode',
@@ -30,6 +31,7 @@ Flow on a Medical & Health POS counter:
         'views/pos_category.xml',
         'views/previous_prescriptions.xml',
         'wizards/medical_prescription_refer.xml',
+        'wizards/medical_prescription_return.xml',
         'views/medical_prescription.xml',
         'views/pos_order.xml',
         'views/patient.xml',

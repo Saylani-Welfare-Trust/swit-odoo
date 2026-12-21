@@ -142,14 +142,25 @@ class TestMedicalFlow(MedicalCase):
         with self.assertRaises(AccessError):
             prescription.with_user(self.doctor_user).write({'doctor_id': self.other_doctor.id})
 
-    def _refer(self, prescription, user, doctor, category=False):
+    def _refer(self, prescription, user, doctor, category=False, request=False):
         """The Refer popup, as the user fills it"""
         wizard = Form(self.env['medical.prescription.refer'].with_user(user).with_context(
             default_prescription_id=prescription.id))
         wizard.doctor_id = doctor
         if category:
             wizard.category_id = category
+        if request:
+            wizard.request = request
         return wizard.save().action_refer()
+
+    def _return(self, prescription, user, remarks):
+        """The Return popup, as the user fills it"""
+        wizard = Form(self.env['medical.prescription.return'].with_user(user).with_context(
+            default_prescription_id=prescription.id))
+        wizard.remarks = remarks
+        action = wizard.save().action_return()
+        self.env.invalidate_all()
+        return action
 
     def _approved(self, note=False, doctor=None):
         """A prescription of the medicine for the patient, approved"""
@@ -242,6 +253,89 @@ class TestMedicalFlow(MedicalCase):
         as_doctor.action_approve()
         with self.assertRaises(UserError):
             self._refer(prescription, self.doctor_user, self.other_doctor)
+
+    def test_referral_returned_with_remarks(self):
+        """Dr. A sends the patient to Dr. B for a test, Dr. B returns it with the findings, Dr. A prescribes"""
+        _order, prescription = self._till()
+        Prescription = self.env['medical.prescription']
+        Referral = self.env['medical.prescription.referral']
+        as_a, as_b = prescription.with_user(self.doctor_user), prescription.with_user(self.other_user)
+        self.assertFalse(prescription.referral_state)
+        self._refer(prescription, self.doctor_user, self.other_doctor, request='X-Ray of the left knee')
+        self.assertEqual(prescription.referral_state, 'referred')
+        self.env.invalidate_all()
+        # Dr. B reads what is asked for; Dr. A sees neither the prescription nor its referral
+        self.assertEqual(as_b.referral_ids.request, 'X-Ray of the left knee')
+        self.assertFalse(Referral.with_user(self.doctor_user).search([('prescription_id', '=', prescription.id)]))
+        report = self.env['ir.attachment'].with_user(self.other_user).create({
+            'name': 'xray.txt', 'raw': b'report', 'res_model': 'medical.prescription', 'res_id': prescription.id})
+        with self.assertRaises(AccessError):
+            report.with_user(self.doctor_user).read(['name'])
+        # remarks are needed, and Dr. A can't return it for them
+        with self.assertRaises(AssertionError):
+            self._return(prescription, self.other_user, False)
+        with self.assertRaises(UserError):
+            as_b._return_to_referrer('  ')
+        with self.assertRaises(AccessError):
+            as_a._return_to_referrer('Mine again')
+        prescription.message_subscribe(partner_ids=self.other_user.partner_id.ids)
+        action = self._return(prescription, self.other_user, 'Hairline fracture')
+        self.assertEqual(action['params']['next']['target'], 'main')
+        # Dr. A's again, with its category, the remarks and the report
+        self.assertEqual(prescription.doctor_id, self.doctor)
+        self.assertEqual(prescription.category_product_ids, self.consultation)
+        self.assertEqual(prescription.referral_state, 'returned')
+        self.assertFalse(prescription.referred_by_id | prescription.referrer_ids)
+        self.assertIn(prescription, Prescription.with_user(self.doctor_user).search([]))
+        self.assertEqual(as_a.referral_ids.remarks, 'Hairline fracture')
+        self.assertEqual(as_a.referral_ids.returned_by_id, self.other_user)
+        self.assertEqual(report.with_user(self.doctor_user).name, 'xray.txt')
+        # no longer Dr. B's
+        self.assertNotIn(prescription, Prescription.with_user(self.other_user).search([]))
+        self.assertFalse(Referral.with_user(self.other_user).search([('prescription_id', '=', prescription.id)]))
+        self.assertNotIn(self.other_user.partner_id, prescription.message_partner_ids)
+        # nothing left to return; it can be referred again, or prescribed
+        with self.assertRaises(UserError):
+            as_a._return_to_referrer('Again')
+        self._refer(prescription, self.doctor_user, self.other_doctor)
+        self.assertEqual(prescription.referral_state, 'referred')
+        self._return(prescription, self.other_user, 'Healed')
+        self.assertEqual(sorted(as_a.referral_ids.mapped('remarks')), ['Hairline fracture', 'Healed'])
+        as_a.write({'line_ids': [(0, 0, {'product_id': self.medicine.id, 'qty': 1})]})
+        self._stock(1)
+        as_a.action_approve()
+        self.assertEqual(prescription.state, 'approved')
+        # shown to Dr. A at the next visit: it isn't a referred one anymore
+        _order, next_visit = self._till()
+        self.assertIn(prescription.name, self._previous(next_visit, self.doctor_user))
+        # the referrals are written by the popups only
+        for user in (self.doctor_user, self.other_user):
+            self.assertFalse(Referral.with_user(user).check_access_rights('create', False))
+            self.assertFalse(Referral.with_user(user).check_access_rights('write', False))
+
+    def test_referral_returned_one_doctor_at_a_time(self):
+        """Dr. A > Dr. B > Dr. C: Dr. C returns it to Dr. B, who returns it to Dr. A"""
+        third_user = self.other_user.copy({'login': 'mh_third_user'})
+        third = self.env['medical.doctor'].create({
+            'name': 'Dr. C', 'product_ids': [(6, 0, self.consultation.ids)], 'user_ids': [(6, 0, third_user.ids)]})
+        _order, prescription = self._till()
+        self._refer(prescription, self.doctor_user, self.other_doctor)
+        # Dr. B doesn't refer it to who referred it: it is returned
+        with self.assertRaises(UserError):
+            prescription.with_user(self.other_user)._refer_to(self.doctor, self.consultation)
+        self._refer(prescription, self.other_user, third)
+        self._return(prescription, third_user, 'From C')
+        self.assertEqual(prescription.doctor_id, self.other_doctor)
+        self.assertEqual(prescription.category_product_ids, self.other_service)
+        self.assertEqual(prescription.referred_by_id, self.doctor)
+        self.assertEqual(prescription.referrer_ids, self.doctor)
+        self.assertEqual(prescription.referral_state, 'referred', "still to be returned to Dr. A")
+        self._return(prescription, self.other_user, 'From B')
+        self.assertEqual(prescription.doctor_id, self.doctor)
+        self.assertEqual(prescription.category_product_ids, self.consultation)
+        self.assertEqual(prescription.referral_state, 'returned')
+        self.assertEqual({r.from_doctor_id.name: r.remarks for r in prescription.referral_ids},
+                         {'Dr. A': 'From B', 'Dr. B': 'From C'})
 
     def test_previous_prescriptions_of_the_patient(self):
         _order, first_visit = self._till()

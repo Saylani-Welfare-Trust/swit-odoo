@@ -20,6 +20,7 @@ PREVIOUS_SHOWN = 20
 WORKFLOW_FIELDS = {
     'state', 'approved_by_id', 'approved_date', 'desk_config_id', 'intake_order_id', 'pos_order_id', 'billed_date',
     'pos_session_id', 'pos_config_id', 'pos_reference', 'pos_cashier_id', 'referred_by_id', 'referrer_ids',
+    'referral_ids', 'referral_state',
 }
 # fixed by the paid till: only an administrator corrects them (or a referral, see _refer_to)
 TILL_FIELDS = {'partner_id', 'doctor_id', 'category_product_ids', 'company_id'}
@@ -45,11 +46,16 @@ class MedicalPrescription(models.Model):
     mobile = fields.Char(related='partner_id.mobile', string='Mobile No.')
     doctor_id = fields.Many2one('medical.doctor', 'Doctor', index=True, tracking=True, ondelete='restrict')
     doctor_name = fields.Char('Doctor (old)', tracking=True, help="Doctor typed on prescriptions made before the doctors list")
-    # set by a referral (the Refer popup, see _refer_to)
+    # every referral with its return (the Refer and Return popups, see _refer_to and _return_to_referrer)
+    referral_ids = fields.One2many('medical.prescription.referral', 'prescription_id', 'Referrals', readonly=True)
+    referral_state = fields.Selection(
+        [('referred', 'Referred'), ('returned', 'Returned')], 'Referral', compute='_compute_referral_state',
+        store=True, index='btree_not_null',
+        help="Referred: with the doctor it was referred to. Returned: back with their remarks.")
+    # the referrals not returned yet: the doctor it goes back to, and every doctor waiting for it
     referred_by_id = fields.Many2one(
         'medical.doctor', 'Referred By', readonly=True, copy=False, index='btree_not_null', ondelete='restrict',
-        help="The doctor of the prescription before it was referred: their users no longer see it.")
-    # every doctor who referred it, when it was referred more than once
+        help="The doctor who referred the prescription: their users don't see it until it is returned.")
     referrer_ids = fields.Many2many(
         'medical.doctor', 'medical_prescription_referrer_rel', 'prescription_id', 'doctor_id', 'Referrers',
         readonly=True, copy=False)
@@ -96,6 +102,13 @@ class MedicalPrescription(models.Model):
     def _compute_category_name(self):
         for prescription in self:
             prescription.category_name = ', '.join(prescription.category_product_ids.mapped('display_name')) or False
+
+    @api.depends('referral_ids.returned_date')
+    def _compute_referral_state(self):
+        for prescription in self:
+            referrals = prescription.referral_ids
+            is_open = any(not referral.returned_date for referral in referrals)
+            prescription.referral_state = ('referred' if is_open else 'returned') if referrals else False
 
     @api.depends('partner_id', 'company_id', 'approved_date')
     @api.depends_context('uid')
@@ -194,9 +207,9 @@ class MedicalPrescription(models.Model):
         self.check_access_rights('write')
         self.check_access_rule('write')
 
-    def _refer_to(self, doctor, category):
+    def _refer_to(self, doctor, category, request=False):
         """The prescriptions become the doctor's, with the chosen product (one the doctor is listed on) as
-        their Category. The users of the doctor they had no longer see them (kept as Referred By only)."""
+        their Category. The users of the doctor they had don't see them until they are returned, if they are."""
         self._check_can_work()
         doctor, category = doctor.sudo(), category.sudo()
         for prescription in self.sudo():
@@ -206,29 +219,84 @@ class MedicalPrescription(models.Model):
             if previous == doctor:
                 raise UserError(_("%(name)s is already a prescription of %(doctor)s.",
                                   name=prescription.name, doctor=doctor.name))
+            if doctor == prescription.referred_by_id:
+                raise UserError(_("%(name)s was referred by %(doctor)s: return it to them with your remarks.",
+                                  name=prescription.name, doctor=doctor.name))
             if not category or category not in doctor.product_ids:
                 raise UserError(_(
                     "Choose a category of %s: the products listed on them in Master Setup > Doctors.", doctor.name))
             if doctor.company_id and doctor.company_id != prescription.company_id:
                 raise UserError(_("%(doctor)s belongs to %(company)s: %(name)s can't be referred to them.",
                                   doctor=doctor.name, company=doctor.company_id.name, name=prescription.name))
+            self.env['medical.prescription.referral'].sudo().create({
+                'prescription_id': prescription.id,
+                'from_doctor_id': previous.id,
+                'to_doctor_id': doctor.id,
+                'category_id': category.id,
+                'request': (request or '').strip() or False,
+                'previous_category_ids': [(6, 0, prescription.category_product_ids.ids)],
+            })
             prescription.write({
                 'doctor_id': doctor.id,
                 'category_product_ids': [(6, 0, category.ids)],
                 'referred_by_id': previous.id,
                 'referrer_ids': [(4, previous.id)] if previous else [],
             })
-            prescription._unfollow_referrer(previous)
+            prescription._unfollow_doctor(previous)
             prescription.message_post(body=_(
                 "Referred from %(previous)s to %(doctor)s. Category: %(category)s",
                 previous=previous.name or _('no doctor'), doctor=doctor.name, category=prescription.category_name))
 
-    def _unfollow_referrer(self, referrer):
-        """The users who lost the prescription with its referral get no more messages about it"""
+    def _return_to_referrer(self, remarks):
+        """Back to the doctor who referred them, with the remarks of the doctor they were referred to and the
+        Category they had. The users of the doctor who returns them no longer see them."""
+        self._check_can_work()
+        remarks = (remarks or '').strip()
+        if not remarks:
+            raise UserError(_("Write your remarks for the doctor who referred the prescription."))
+        for prescription in self.sudo():
+            if prescription.state != 'draft':
+                raise UserError(_("Only a draft prescription can be returned."))
+            # referred more than once: back one doctor at a time, the last referral first
+            waiting = prescription.referral_ids.filtered(lambda r: not r.returned_date).sorted('id')
+            referral, others = waiting[-1:], waiting[:-1]
+            referrer = referral.from_doctor_id
+            if not referrer:
+                raise UserError(_("%s wasn't referred by a doctor: it can't be returned.", prescription.name))
+            doctor = prescription.doctor_id
+            category = referral.previous_category_ids or prescription.intake_order_id.lines.product_id
+            referral.write({
+                'returned_date': fields.Datetime.now(),
+                'returned_by_id': self.env.user.id,
+                'remarks': remarks,
+            })
+            prescription.write({
+                'doctor_id': referrer.id,
+                'category_product_ids': [(6, 0, category.ids)],
+                'referred_by_id': others[-1:].from_doctor_id.id,
+                'referrer_ids': [(6, 0, others.from_doctor_id.ids)],
+            })
+            prescription._unfollow_doctor(doctor)
+            prescription.message_post(body=_(
+                "Returned from %(doctor)s to %(referrer)s. Remarks: %(remarks)s",
+                doctor=doctor.name or _('no doctor'), referrer=referrer.name, remarks=remarks))
+
+    def _unfollow_doctor(self, doctor):
+        """The users of the doctor who lost the prescription (referred, returned) get no more messages about it"""
         self.ensure_one()
-        lost = referrer.user_ids - self.doctor_id.user_ids
+        lost = doctor.user_ids - self.doctor_id.user_ids
         if lost:
             self.message_unsubscribe(partner_ids=lost.partner_id.ids)
+
+    def _action_back_to_list(self, message):
+        """After a referral or a return: the user may not open the prescription anymore"""
+        action = self.env['ir.actions.act_window']._for_xml_id('bn_medical_prescription.medical_prescription_action')
+        action['target'] = 'main'
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {'type': 'success', 'message': message, 'next': action},
+        }
 
     def _stock_products(self, products):
         """The products with their on hand quantity at the prescription's location, else the counter's

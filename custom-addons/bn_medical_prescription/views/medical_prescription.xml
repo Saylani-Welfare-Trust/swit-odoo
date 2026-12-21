@@ -13,6 +13,8 @@
                 <field name="mobile" optional="hide"/>
                 <field name="doctor_id" optional="show"/>
                 <field name="referred_by_id" optional="hide"/>
+                <field name="referral_state" widget="badge" optional="show" decoration-warning="referral_state == 'referred'"
+                       decoration-success="referral_state == 'returned'"/>
                 <field name="category_name" optional="show"/>
                 <field name="approved_date" optional="show"/>
                 <field name="desk_config_id" optional="hide" groups="bn_medical_pos.group_medical_user"/>
@@ -38,6 +40,9 @@
                             groups="bn_medical_pos.group_medical_user,bn_medical_pos.group_medical_doctor"/>
                     <button name="%(bn_medical_prescription.medical_prescription_refer_action)d" type="action" string="Refer"
                             context="{'default_prescription_id': id}" invisible="not id or state != 'draft'"
+                            groups="bn_medical_pos.group_medical_user,bn_medical_pos.group_medical_doctor"/>
+                    <button name="%(bn_medical_prescription.medical_prescription_return_action)d" type="action" string="Return to Doctor"
+                            context="{'default_prescription_id': id}" invisible="state != 'draft' or not referred_by_id"
                             groups="bn_medical_pos.group_medical_user,bn_medical_pos.group_medical_doctor"/>
                     <button name="action_cancel" type="object" string="Cancel" invisible="state not in ('draft', 'approved')"
                             groups="bn_medical_pos.group_medical_manager" confirm="Cancel this prescription?"/>
@@ -80,6 +85,21 @@
                     </div>
                     <!-- empty when the patient has none -->
                     <field name="previous_prescriptions" readonly="1" nolabel="1" class="w-100"/>
+                    <field name="referral_state" invisible="1"/>
+                    <div name="referrals" class="mb-3" invisible="not referral_state">
+                        <separator string="Referrals"/>
+                        <field name="referral_ids" readonly="1" nolabel="1">
+                            <tree create="0" delete="0" no_open="1">
+                                <field name="referred_date" widget="date"/>
+                                <field name="from_doctor_id"/>
+                                <field name="to_doctor_id"/>
+                                <field name="category_id"/>
+                                <field name="request"/>
+                                <field name="returned_date" widget="date"/>
+                                <field name="remarks" decoration-bf="1"/>
+                            </tree>
+                        </field>
+                    </div>
                     <group>
                         <group string="Patient" name="patient">
                             <field name="has_till" invisible="1"/>
@@ -167,7 +187,8 @@
                 <filter name="filter_billed" string="Billed" domain="[('state', '=', 'billed')]"/>
                 <filter name="filter_cancel" string="Cancelled" domain="[('state', '=', 'cancel')]"/>
                 <separator/>
-                <filter name="filter_referred" string="Referred" domain="[('referred_by_id', '!=', False)]"/>
+                <filter name="filter_referred" string="Referred" domain="[('referral_state', '=', 'referred')]"/>
+                <filter name="filter_returned" string="Returned" domain="[('referral_state', '=', 'returned')]"/>
                 <separator/>
                 <filter name="filter_approved_date" string="Approved On" date="approved_date"/>
                 <group expand="0" string="Group By">

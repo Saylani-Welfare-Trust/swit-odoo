@@ -10,4 +10,4 @@ def migrate(cr, version):
     for prescription in env['medical.prescription'].search([('referred_by_id', '!=', False)]):
         referrer = prescription.referred_by_id
         prescription.write({'referrer_ids': [(4, referrer.id)]})
-        prescription._unfollow_referrer(referrer)
+        prescription._unfollow_doctor(referrer)

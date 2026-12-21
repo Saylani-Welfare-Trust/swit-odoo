@@ -37,6 +37,19 @@
         <field name="perm_unlink" eval="True"/>
     </record>
 
+    <!-- the referrals: seen with their prescription -->
+    <record id="medical_prescription_referral_company_rule" model="ir.rule">
+        <field name="name">Prescription Referral: multi-company</field>
+        <field name="model_id" ref="model_medical_prescription_referral"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+
+    <record id="medical_prescription_referral_doctor_rule" model="ir.rule">
+        <field name="name">Prescription Referral: the user's doctors</field>
+        <field name="model_id" ref="model_medical_prescription_referral"/>
+        <field name="domain_force">[(1, '=', 1)] if user.has_group('bn_medical_pos.group_medical_manager') or (user.has_group('base.group_system') and not user.has_group('bn_medical_pos.group_medical_doctor')) else [('prescription_id.doctor_id.user_ids', 'in', user.ids)]</field>
+    </record>
+
     <!-- A doctor sees only their own prescriptions: the global "doctor" rules above
          (Medical Managers see every one) -->
 

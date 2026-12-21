@@ -11,9 +11,11 @@ class MedicalPrescriptionRefer(models.TransientModel):
     partner_id = fields.Many2one(related='prescription_id.partner_id')
     company_id = fields.Many2one(related='prescription_id.company_id')
     current_doctor_id = fields.Many2one(related='prescription_id.doctor_id', string='Current Doctor')
+    # not offered: the prescription is returned to them, with remarks
+    referred_by_id = fields.Many2one(related='prescription_id.referred_by_id')
     doctor_id = fields.Many2one(
         'medical.doctor', 'Refer To', required=True, ondelete='cascade',
-        domain="[('id', '!=', current_doctor_id), '|', ('company_id', '=', False), ('company_id', '=', company_id)]")
+        domain="[('id', 'not in', [current_doctor_id, referred_by_id]), '|', ('company_id', '=', False), ('company_id', '=', company_id)]")
     # as superuser: the user may not read the products of another doctor
     category_ids = fields.Many2many(
         'product.product', string="Doctor's Categories", compute='_compute_category_ids', compute_sudo=True)
@@ -22,6 +24,7 @@ class MedicalPrescriptionRefer(models.TransientModel):
         compute='_compute_category_id', store=True, readonly=False, precompute=True, compute_sudo=True,
         domain="[('id', 'in', category_ids)]",
         help="What the patient is referred for: one of the products listed on the doctor in Master Setup > Doctors.")
+    request = fields.Text('Instructions', help="What the doctor is asked for, shown to them on the prescription")
 
     @api.depends('doctor_id')
     def _compute_category_ids(self):
@@ -37,17 +40,7 @@ class MedicalPrescriptionRefer(models.TransientModel):
 
     def action_refer(self):
         self.ensure_one()
-        self.prescription_id._refer_to(self.doctor_id, self.category_id)
-        # back to the list: the prescription isn't the user's anymore
-        action = self.env['ir.actions.act_window']._for_xml_id('bn_medical_prescription.medical_prescription_action')
-        action['target'] = 'main'
-        return {
-            'type': 'ir.actions.client',
-            'tag': 'display_notification',
-            'params': {
-                'type': 'success',
-                'message': _("%(name)s was referred to %(doctor)s.",
-                             name=self.prescription_id.sudo().name, doctor=self.doctor_id.name),
-                'next': action,
-            },
-        }
+        self.prescription_id._refer_to(self.doctor_id, self.category_id, self.request)
+        return self.prescription_id._action_back_to_list(_(
+            "%(name)s was referred to %(doctor)s.",
+            name=self.prescription_id.sudo().name, doctor=self.doctor_id.name))
