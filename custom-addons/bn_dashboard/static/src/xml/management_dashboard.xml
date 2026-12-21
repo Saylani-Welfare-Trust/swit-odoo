@@ -37,9 +37,12 @@
                         <t t-foreach="groupedCards" t-as="card" t-key="card.key"><t t-call="bn_dashboard.ManagementDashboardCard"/></t>
                     </div>
                 </section>
-                <section class="o_mgmt_other">
-                    <h4 class="mb-3">Other Management Dashboards</h4>
-                    <div class="row g-3">
+                <section class="o_mgmt_group o_mgmt_other card mb-4">
+                    <button class="o_mgmt_group_toggle" t-on-click="() => this.state.otherOpen = !this.state.otherOpen" t-att-aria-expanded="state.otherOpen">
+                        <span><i class="fa fa-folder me-2"/>Other Management Dashboards <small class="text-muted ms-2"><t t-esc="otherCards.length"/> dashboards</small></span>
+                        <i t-att-class="state.otherOpen ? 'fa fa-chevron-up' : 'fa fa-chevron-down'"/>
+                    </button>
+                    <div t-if="state.otherOpen" class="row g-3 p-3">
                         <t t-foreach="otherCards" t-as="card" t-key="card.key"><t t-call="bn_dashboard.ManagementDashboardCard"/></t>
                     </div>
                 </section>

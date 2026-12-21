@@ -10,7 +10,7 @@ class ManagementDashboard extends Component {
         this.orm = useService("orm");
         this.action = useService("action");
         this.state = useState({
-            cards: [], loading: true, groupedOpen: true,
+            cards: [], loading: true, groupedOpen: true, otherOpen: false,
             dateFrom: "", dateTo: "", segmentType: "",
             segmentL1: "", segmentL2: "", segmentL3: "", segmentL4: "",
             options: { segments_l1: [], segments_l2: [], segments_l3: [], segments_l4: [] },

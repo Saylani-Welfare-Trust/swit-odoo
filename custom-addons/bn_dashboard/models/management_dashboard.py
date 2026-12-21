@@ -10,17 +10,18 @@ class BnManagementDashboard(models.AbstractModel):
     _description = 'Management Dashboard (summary / launcher)'
 
     _GROUP_KEYS = {'livestock', 'donation_inflow', 'donation_in_kind', 'donation_box', 'pos_order'}
+    # The order here is also the display order inside the Operational group.
     _CARDS = [
+        {'key': 'livestock', 'title': 'Livestock', 'icon': 'fa-paw', 'color': 'success', 'tag': 'livestock_dashboard', 'group': 'bn_dashboard.group_livestock_dashboard_user'},
+        {'key': 'donation_inflow', 'title': 'Online Donation', 'icon': 'fa-exchange', 'color': 'info', 'tag': 'donation_inflow_dashboard', 'group': 'bn_dashboard.group_donation_inflow_dashboard_user'},
+        {'key': 'donation_in_kind', 'title': 'Donation In Kind', 'icon': 'fa-gift', 'color': 'info', 'tag': 'donation_dashboard', 'group': 'bn_dashboard.group_din_dashboard_user'},
+        {'key': 'donation_box', 'title': 'Donation Box', 'icon': 'fa-archive', 'color': 'info', 'tag': 'donation_box_dashboard', 'group': 'bn_dashboard.group_donation_box_dashboard_user'},
+        {'key': 'pos_order', 'title': 'POS Order Dashboard', 'icon': 'fa-shopping-cart', 'color': 'secondary', 'tag': 'pos_order_menu', 'group': 'bn_dashboard.group_pos_order_dashboard_user'},
         {'key': 'treasury', 'title': 'Treasury', 'icon': 'fa-bank', 'color': 'primary', 'tag': 'treasury_dashboard', 'group': 'bn_dashboard.group_treasury_dashboard_user',
          'lines': [('Cheques', 'pos.cheque', []), ('Direct Deposits', 'direct.deposit', []), ('Journal Transfers', 'journal.transfer', [])]},
         {'key': 'balance_sheet', 'title': 'Balance Sheet', 'icon': 'fa-balance-scale', 'color': 'success', 'tag': 'balance_sheet_dashboard', 'group': 'bn_dashboard.group_balance_sheet_dashboard_user'},
         {'key': 'profit_loss', 'title': 'Profit & Loss', 'icon': 'fa-line-chart', 'color': 'warning', 'tag': 'profit_loss_dashboard', 'group': 'bn_dashboard.group_profit_loss_dashboard_user'},
-        {'key': 'donation_box', 'title': 'Donation Box', 'icon': 'fa-archive', 'color': 'info', 'tag': 'donation_box_dashboard', 'group': 'bn_dashboard.group_donation_box_dashboard_user'},
-        {'key': 'donation_in_kind', 'title': 'Donation In Kind', 'icon': 'fa-gift', 'color': 'info', 'tag': 'donation_dashboard', 'group': 'bn_dashboard.group_din_dashboard_user'},
-        {'key': 'donation_inflow', 'title': 'Online Donation', 'icon': 'fa-exchange', 'color': 'info', 'tag': 'donation_inflow_dashboard', 'group': 'bn_dashboard.group_donation_inflow_dashboard_user'},
-        {'key': 'pos_order', 'title': 'POS Order Dashboard', 'icon': 'fa-shopping-cart', 'color': 'secondary', 'tag': 'pos_order_menu', 'group': 'bn_dashboard.group_pos_order_dashboard_user'},
         {'key': 'profile_management', 'title': 'Profile Management', 'icon': 'fa-users', 'color': 'dark', 'tag': 'profile_management_dashboard', 'group': 'bn_dashboard.group_profile_dashboard_user'},
-        {'key': 'livestock', 'title': 'Livestock', 'icon': 'fa-paw', 'color': 'success', 'tag': 'livestock_dashboard', 'group': 'bn_dashboard.group_livestock_dashboard_user'},
         {'key': 'shariah', 'title': 'Shariah Law', 'icon': 'fa-balance-scale', 'color': 'primary', 'tag': 'shariah_dashboard', 'group': 'bn_dashboard.group_shariah_dashboard_user'},
     ]
 
@@ -182,12 +183,31 @@ class BnManagementDashboard(models.AbstractModel):
                 customer_values, customer_names = top_customers[0][:3], top_customers[1][:3]
                 top_locations = []
                 try:
-                    groups = Pos._read_group(pos_domain + [('config_id.analytic_account_id', '!=', False)], ['config_id'], ['amount_total:sum'], order='amount_total desc', limit=3)
-                    top_locations = [{'name': config.name, 'amount': self._money(amount)} for config, amount in groups if config]
+                    # A location may have multiple POS configurations. Sum the
+                    # money collected by all its configurations before ranking.
+                    config_groups = Pos._read_group(
+                        pos_domain + [('config_id.analytic_account_id', '!=', False)],
+                        ['config_id'], ['amount_total:sum'],
+                    )
+                    location_totals = {}
+                    for config, amount in config_groups:
+                        location = config.analytic_account_id if config else False
+                        if location:
+                            location_totals[location.id] = {
+                                'record': location,
+                                'amount': location_totals.get(location.id, {}).get('amount', 0.0) + (amount or 0.0),
+                            }
+                    ranked_locations = sorted(
+                        location_totals.values(), key=lambda row: row['amount'], reverse=True
+                    )[:3]
+                    top_locations = [
+                        {'name': row['record'].display_name, 'amount': self._money(row['amount'])}
+                        for row in ranked_locations
+                    ]
                 except Exception:
-                    _logger.exception('Unable to calculate POS top locations')
+                    _logger.exception('Unable to calculate POS top collection locations')
                 metrics = [{'label': 'Total POS Orders', 'value': order_summary['count'], 'amount': self._money(order_summary['amount'])}]
-                metrics += [{'label': 'Top Location: ' + row['name'], 'value': row['amount']} for row in top_locations]
+                metrics += [{'label': 'Top Collection Location: ' + row['name'], 'value': row['amount']} for row in top_locations]
                 metrics += [{'label': 'Top Customer: ' + str(name), 'value': self._money(value)} for name, value in zip(customer_names, customer_values)]
             elif key == 'profile_management':
                 data = self._safe_call('profile.management.dashboard', 'get_dashboard_data', [date_from, date_to])
