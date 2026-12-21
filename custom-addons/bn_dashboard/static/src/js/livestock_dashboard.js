@@ -228,11 +228,12 @@ export class LivestockDashboard extends Component {
     print() { window.print(); }
 
     openRecord(recordId) {
-        this.actionService.doAction({
+        return this.actionService.doAction({
             type: "ir.actions.act_window",
+            name: "Livestock Slaughter",
             res_model: "livestock.slaugther",
             res_id: recordId,
-            view_mode: "form",
+            views: [[false, "form"]],
             target: "current",
         });
     }
@@ -246,14 +247,38 @@ export class LivestockDashboard extends Component {
             'done': 'Done',
         };
         const label = stateLabels[stateKey] || 'Livestock';
-        this.actionService.doAction({
+        return this.actionService.doAction({
             type: "ir.actions.act_window",
             name: `${label} Slaughters`,
             res_model: "livestock.slaugther",
-            view_mode: "tree,form",
+            views: [[false, "tree"], [false, "form"]],
             domain: [["state", "=", stateKey]],
             target: "current",
         });
+    }
+
+    openPurchaseMoveHistory() {
+        const domain = [
+            ["purchase_line_id", "!=", false],
+            ["state", "=", "done"],
+            ["product_id.is_livestock", "=", true],
+        ];
+        if (this.state.date_from) domain.push(["date", ">=", `${this.state.date_from} 00:00:00`]);
+        if (this.state.date_to) domain.push(["date", "<=", `${this.state.date_to} 23:59:59`]);
+        const segmentId = this.state.segment_l4 || this.state.segment_l3 || this.state.segment_l2 || this.state.segment_l1;
+        if (segmentId) domain.push(["product_id.product_tmpl_id.analytic_account_id", "child_of", parseInt(segmentId, 10)]);
+        return this.actionService.doAction({
+            type: "ir.actions.act_window",
+            name: "Livestock Purchase Move History",
+            res_model: "stock.move",
+            views: [[false, "tree"], [false, "form"]],
+            domain,
+            target: "current",
+        });
+    }
+
+    formatQuantity(v) {
+        return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(v || 0);
     }
 
     formatCurrency(v) {

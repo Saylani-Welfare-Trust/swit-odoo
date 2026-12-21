@@ -26,3 +26,4 @@ access_dash_pos_order_dashboard_stock_move,stock.move read (group_pos_order_dash
 
 access_bn_balance_sheet_dashboard_user,bn.balance.sheet.dashboard.user,model_bn_balance_sheet_dashboard,bn_dashboard.group_balance_sheet_dashboard_user,1,1,1,1
 access_dash_balance_sheet_report,dynamic.balance.sheet.report (group_balance_sheet_dashboard_user),dynamic_accounts_report.model_dynamic_balance_sheet_report,bn_dashboard.group_balance_sheet_dashboard_user,1,1,1,0
+access_dash_livestock_dashboard_stock_move,stock.move read (group_livestock_dashboard_user),stock.model_stock_move,bn_dashboard.group_livestock_dashboard_user,1,0,0,0

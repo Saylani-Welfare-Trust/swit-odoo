@@ -56,7 +56,7 @@ class BnManagementDashboard(models.AbstractModel):
     @api.model
     def get_filter_options(self):
         try:
-            return self.env['donation.inflow.dashboard'].get_segment_hierarchy()
+            return self.env['pos.order'].get_location_hierarchy()
         except Exception:
             _logger.exception('Unable to load Management Dashboard segment filters')
             return {'segments_l1': [], 'segments_l2': [], 'segments_l3': [], 'segments_l4': []}
@@ -105,6 +105,14 @@ class BnManagementDashboard(models.AbstractModel):
                     move_domain.append(('date', '>=', date_from + ' 00:00:00'))
                 if date_to:
                     move_domain.append(('date', '<=', date_to + ' 23:59:59'))
+                if segment_id or segment_type:
+                    segment_domain = []
+                    if segment_id:
+                        segment_domain.append(('id', 'child_of', int(segment_id)))
+                    if segment_type:
+                        segment_domain.append(('name', 'ilike', '(%s)' % segment_type))
+                    matching_segments = self.env['account.analytic.account'].sudo().search(segment_domain)
+                    move_domain.append(('product_id.product_tmpl_id.analytic_account_id', 'in', matching_segments.ids))
                 move = self._model_summary('stock.move', move_domain)
                 Move = self.env['stock.move']
                 qty = amount = 0.0

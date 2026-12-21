@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import logging
 from datetime import timedelta
 
 from dateutil.relativedelta import relativedelta
@@ -13,6 +14,8 @@ NEXT_ACTION = {
     'material_request': 'Send to Goat & Meat',
     'done': 'Completed',
 }
+_logger = logging.getLogger(__name__)
+
 STATE_COLOR = {
     'not_received': '#6c757d',
     'slaughtered': '#17a2b8',
@@ -93,6 +96,39 @@ class LivestockDashboard(models.AbstractModel):
         # ---- total value ----
         total_value = Slaughter._read_group(base, [], ['price:sum'])[0][0] or 0.0
 
+        # ---- livestock purchase move history (only products flagged is_livestock) ----
+        purchase_summary = {'count': 0, 'quantity': 0.0, 'amount': 0.0}
+        if 'stock.move' in self.env:
+            Move = self.env['stock.move']
+            if Move.check_access_rights('read', raise_exception=False):
+                move_domain = [
+                    ('purchase_line_id', '!=', False),
+                    ('state', '=', 'done'),
+                    ('product_id.is_livestock', '=', True),
+                ]
+                if date_from:
+                    move_domain.append(('date', '>=', date_from + ' 00:00:00'))
+                if date_to:
+                    move_domain.append(('date', '<=', date_to + ' 23:59:59'))
+                if segment_id or segment_type:
+                    segment_domain = []
+                    if segment_id:
+                        segment_domain.append(('id', 'child_of', int(segment_id)))
+                    if segment_type:
+                        segment_domain.append(('name', 'ilike', '(%s)' % segment_type))
+                    segment_records = self.env['account.analytic.account'].sudo().search(segment_domain)
+                    move_domain.append(('product_id.product_tmpl_id.analytic_account_id', 'in', segment_records.ids))
+                try:
+                    moves = Move.search(move_domain)
+                    quantity_field = 'quantity' if 'quantity' in Move._fields else 'product_uom_qty'
+                    purchase_summary = {
+                        'count': len(moves),
+                        'quantity': sum(getattr(move, quantity_field) or 0.0 for move in moves),
+                        'amount': sum((getattr(move, quantity_field) or 0.0) * (move.purchase_line_id.price_unit or 0.0) for move in moves),
+                    }
+                except Exception:
+                    _logger.exception('Unable to calculate Livestock Dashboard purchase move history')
+
         # ---- monthly trend, last 12 months, honouring the department filter ----
         today = fields.Date.context_today(self)
         first_this_month = today.replace(day=1)
@@ -131,6 +167,7 @@ class LivestockDashboard(models.AbstractModel):
         ]
 
         return {
+            'purchase_summary': purchase_summary,
             'kpis': {
                 'total': total,
                 'pending': state_counts.get('not_received', 0) + state_counts.get('slaughtered', 0),
