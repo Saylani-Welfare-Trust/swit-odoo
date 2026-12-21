@@ -8,6 +8,9 @@
             <tree>
                 <header>
                     <button string="Send for Inquiry" name="action_send_for_inquiry" type="object" class="oe_highlight"   invisible=" not context.get('default_is_individual')" groups="bn_welfare.group_bn_welfare_user"/>
+                    <!-- one search of the portal's list for all the selected applications -->
+                    <button string="Check Portal Status" name="action_bulk_check_portal_status" type="object"
+                            groups="bn_welfare.group_bn_welfare_user"/>
                     <!-- bulk changeInquiryOfficer: every selected application must be in Send for Inquiry -->
                     <button string="Change Inquiry Officer" name="action_open_officer_wizard" type="object" context="{'officer_wizard_mode': 'change'}"
                             groups="bn_welfare.group_bn_welfare_user"/>

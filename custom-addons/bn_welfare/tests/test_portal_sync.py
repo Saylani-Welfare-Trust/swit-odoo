@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from odoo.addons.bn_master_setup import portal_http
 from odoo.addons.bn_welfare.models.welfare import _portal_odoo_id
+from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
 
@@ -201,3 +202,80 @@ class TestWelfarePortalSearchDeadline(TransactionCase):
             with self.assertRaises(RuntimeError):
                 self.env['welfare']._auto_check_portal_status()
         apply.assert_called_once()
+
+    def _bulk(self, count):
+        records = self.welfare
+        for number in range(2, count + 1):
+            record = self.env['welfare'].create({'donee_id': self.donee.id, 'order_type': 'one_time'})
+            record.write({'state': 'send_for_inquiry', 'is_synced': True, 'portal_application_id': f'p{number}'})
+            records |= record
+        return records
+
+    def test_bulk_check_searches_the_portal_once(self):
+        """One search of the portal's list for every selected application; each result is reported."""
+        Welfare = type(self.welfare)
+        done, waiting, missing, draft = records = self._bulk(4)
+        draft.state = 'draft'
+        page = [{'id': 'p1', 'odooId': str(done.id), 'department': 'welfare', 'status': 'inquiry_complete'},
+                {'id': 'p2', 'odooId': waiting.id, 'department': 'welfare', 'status': 'inquiry_assigned'},
+                {'id': 'x', 'odooId': missing.id, 'department': 'medical', 'status': 'inquiry_complete'},
+                {'id': 'p4', 'odooId': draft.id, 'department': 'welfare', 'status': 'inquiry_complete'}]
+        with patch.object(Welfare, '_iter_portal_application_pages', return_value=iter([(0, page)])) as search, \
+                patch.object(Welfare, '_handle_existing_application', return_value={'message': 'synced'}) as mark, \
+                patch.object(self.env.cr, 'commit') as commit:
+            action = records.action_bulk_check_portal_status()
+        search.assert_called_once()
+        mark.assert_called_once()
+        commit.assert_called_once()
+        self.assertEqual(records.mapped('state'), ['inquiry', 'send_for_inquiry', 'send_for_inquiry', 'draft'])
+        message = action['params']['message']
+        self.assertIn(f'1 moved to Inquiry: {done.name}.', message)
+        self.assertIn(f'1 inquiry not completed yet: {waiting.name}.', message)
+        self.assertIn(f'1 not found on the portal: {missing.name}.', message)
+        self.assertIn('1 skipped', message)
+
+    def test_bulk_check_one_failure_keeps_the_others(self):
+        Welfare = type(self.welfare)
+        first, second = records = self._bulk(2)
+        page = [{'id': f'p{r.id}', 'odooId': r.id, 'department': 'welfare', 'status': 'inquiry_complete'} for r in records]
+
+        def mark(record, application):
+            if record == first:
+                raise ConnectionError('down')
+            return {'message': 'synced'}
+
+        with patch.object(Welfare, '_iter_portal_application_pages', return_value=iter([(0, page)])), \
+                patch.object(Welfare, '_handle_existing_application', mark), \
+                patch.object(self.env.cr, 'commit'), \
+                self.assertLogs('odoo.addons.bn_welfare.models.welfare', 'ERROR'):
+            action = records.action_bulk_check_portal_status()
+        self.assertEqual(first.state, 'send_for_inquiry', 'not marked synced on the portal: checked again later')
+        self.assertEqual(second.state, 'inquiry')
+        self.assertEqual(action['params']['type'], 'warning')
+
+    def test_bulk_check_stops_at_deadline(self):
+        """Past the time limit no further record is pulled: it stays for the next click."""
+        from odoo.addons.bn_welfare.models import welfare as welfare_module
+        Welfare = type(self.welfare)
+        first, second = records = self._bulk(2)
+        page = [{'id': f'p{r.id}', 'odooId': r.id, 'department': 'welfare', 'status': 'inquiry_complete'} for r in records]
+        clock = iter([0, 10, 50])  # the deadline is set at 0, the first record starts at 10, the second would at 50
+        with patch.object(welfare_module, 'time', SimpleNamespace(monotonic=lambda: next(clock))), \
+                patch.object(Welfare, '_iter_portal_application_pages', return_value=iter([(0, page)])), \
+                patch.object(Welfare, '_apply_portal_application', return_value=('', True)) as apply, \
+                patch.object(Welfare, '_handle_existing_application', return_value={'message': 'synced'}), \
+                patch.object(self.env.cr, 'commit'):
+            action = records.action_bulk_check_portal_status()
+        apply.assert_called_once()
+        self.assertIn(f'1 not checked within 45 seconds, select them and click again: {second.name}.',
+                      action['params']['message'])
+
+    def test_bulk_check_needs_a_sent_application(self):
+        self.welfare.state = 'draft'
+        with self.assertRaises(UserError):
+            self.welfare.action_bulk_check_portal_status()
+
+    def test_bulk_check_portal_down(self):
+        with patch.object(type(self.welfare), '_iter_portal_application_pages', return_value=iter([])), \
+                self.assertRaisesRegex(UserError, 'did not answer'):
+            self.welfare.action_bulk_check_portal_status()
