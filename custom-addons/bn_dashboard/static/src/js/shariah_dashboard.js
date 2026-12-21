@@ -128,6 +128,14 @@ export class ShariahDashboard extends Component {
     refresh() { return this.loadData(); }
     print() { window.print(); }
 
+    get visibleSegments() {
+        // Segment Balances should show only segments with a non-zero closing balance.
+        // Keep negative balances visible; hide only exact zero / empty values.
+        return (this.state.data?.segments || []).filter(
+            (segment) => Number(segment.closing_balance || 0) !== 0
+        );
+    }
+
     formatCurrency(v) {
         if (v === undefined || v === null) return "0.00";
         return new Intl.NumberFormat("en-US", {
