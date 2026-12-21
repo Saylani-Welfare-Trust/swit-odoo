@@ -32,7 +32,7 @@
         'views/server_status_views.xml',
         'views/res_users_views.xml',
         'views/balance_sheet_dashboard_views.xml',
-        'bn_dashboard/views/purchase_dashboard_menu.xml'
+        'views/purchase_dashboard_menu.xml',
     ],
     'assets': {
         'web.assets_backend': [
