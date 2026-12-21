@@ -17,6 +17,7 @@ class BnManagementDashboard(models.AbstractModel):
         {'key': 'donation_in_kind', 'title': 'Donation In Kind', 'icon': 'fa-gift', 'color': 'info', 'tag': 'donation_dashboard', 'group': 'bn_dashboard.group_din_dashboard_user'},
         {'key': 'donation_box', 'title': 'Donation Box', 'icon': 'fa-archive', 'color': 'info', 'tag': 'donation_box_dashboard', 'group': 'bn_dashboard.group_donation_box_dashboard_user'},
         {'key': 'pos_order', 'title': 'POS Order Dashboard', 'icon': 'fa-shopping-cart', 'color': 'secondary', 'tag': 'pos_order_menu', 'group': 'bn_dashboard.group_pos_order_dashboard_user'},
+        {'key': 'purchase', 'title': 'Purchase Dashboard', 'icon': 'fa-truck', 'color': 'warning', 'tag': 'purchase_dashboard', 'group': 'purchase.group_purchase_user'},
         {'key': 'treasury', 'title': 'Treasury', 'icon': 'fa-bank', 'color': 'primary', 'tag': 'treasury_dashboard', 'group': 'bn_dashboard.group_treasury_dashboard_user',
          'lines': [('Cheques', 'pos.cheque', []), ('Direct Deposits', 'direct.deposit', []), ('Journal Transfers', 'journal.transfer', [])]},
         {'key': 'balance_sheet', 'title': 'Balance Sheet', 'icon': 'fa-balance-scale', 'color': 'success', 'tag': 'balance_sheet_dashboard', 'group': 'bn_dashboard.group_balance_sheet_dashboard_user'},
@@ -175,6 +176,48 @@ class BnManagementDashboard(models.AbstractModel):
                             'action': {'model': 'rider.collection', 'domain': collection_domain, 'name': 'Donation Box Collections'}},
                            {'label': 'Available Boxes', 'value': kpi.get('available', 0)},
                            {'label': 'Not Collected', 'value': kpi.get('not_collected_count', 0)}]
+            elif key == 'purchase':
+                # Purchase dashboard summary follows the Management Dashboard date range.
+                # Purchase-specific records are kept separate from POS/location filters.
+                Purchase = self.env['purchase.order'] if 'purchase.order' in self.env else False
+                purchase_domain = [('company_id', '=', self.env.company.id)]
+                if Purchase and 'date_order' in Purchase._fields:
+                    if date_from:
+                        purchase_domain.append(('date_order', '>=', date_from + ' 00:00:00'))
+                    if date_to:
+                        purchase_domain.append(('date_order', '<=', date_to + ' 23:59:59'))
+                if Purchase and Purchase.check_access_rights('read', raise_exception=False):
+                    try:
+                        # Keep the card consistent with the Purchase Orders / Done tabs.
+                        base_domain = purchase_domain + [('state', 'in', ['purchase', 'done'])]
+                        rows = Purchase.search(base_domain)
+                        order_count = len(rows)
+                        total_amount = sum(rows.mapped('amount_total'))
+                        pending_domain = base_domain + [('state', '=', 'purchase')]
+                        if 'receipt_status' in Purchase._fields:
+                            pending_domain.append(('receipt_status', 'in', ['pending', 'partial']))
+                        pending = Purchase.search(pending_domain)
+                        rfq_count = Purchase.search_count(purchase_domain + [('state', 'in', ['draft', 'sent'])])
+                        metrics = [
+                            {'label': 'Purchase Orders', 'value': order_count, 'amount': self._money(total_amount),
+                             'button': True, 'button_label': 'View Purchase Orders',
+                             'action': {'model': 'purchase.order', 'domain': base_domain, 'name': 'Purchase Orders'}},
+                            {'label': 'Pending Receipts', 'value': len(pending),
+                             'button': True, 'button_label': 'View Pending Receipts',
+                             'action': {'model': 'purchase.order', 'domain': pending_domain, 'name': 'Pending Purchase Receipts'}},
+                            {'label': 'RFQs', 'value': rfq_count,
+                             'button': True, 'button_label': 'View RFQs',
+                             'action': {'model': 'purchase.order', 'domain': purchase_domain + [('state', 'in', ['draft', 'sent'])], 'name': 'Requests for Quotation'}},
+                        ]
+                    except Exception:
+                        _logger.exception('Management Dashboard: unable to calculate Purchase card')
+                        metrics = [{'label': 'Purchase Orders', 'value': 0},
+                                   {'label': 'Pending Receipts', 'value': 0},
+                                   {'label': 'RFQs', 'value': 0}]
+                else:
+                    metrics = [{'label': 'Purchase Orders', 'value': 0},
+                               {'label': 'Pending Receipts', 'value': 0},
+                               {'label': 'RFQs', 'value': 0}]
             elif key == 'pos_order':
                 pos_domain = self.env['pos.order']._get_order_domain(
                     config_id=config_id, date_from=date_from, date_to=date_to,
@@ -202,6 +245,35 @@ class BnManagementDashboard(models.AbstractModel):
                                 'record': location,
                                 'amount': location_totals.get(location.id, {}).get('amount', 0.0) + (amount or 0.0),
                             }
+                    # Some deployments assign the Location analytic account to
+                    # products/order lines rather than to the POS configuration.
+                    # If no POS config has a location, derive the collection by
+                    # the product's analytic account so the Management Dashboard
+                    # does not incorrectly show zero locations.
+                    if not location_totals:
+                        orders = Pos.search(pos_domain)
+                        if orders:
+                            line_domain = [
+                                ('order_id', 'in', orders.ids),
+                                ('product_id.product_tmpl_id.analytic_account_id', '!=', False),
+                            ]
+                            Line = self.env['pos.order.line']
+                            lines = Line.search(line_domain)
+                            for line in lines:
+                                location = line.product_id.product_tmpl_id.analytic_account_id
+                                if not location:
+                                    continue
+                                line_amount = (
+                                    line.price_subtotal_incl
+                                    if 'price_subtotal_incl' in line._fields
+                                    else line.price_subtotal
+                                )
+                                current = location_totals.get(location.id, {}).get('amount', 0.0)
+                                location_totals[location.id] = {
+                                    'record': location,
+                                    'amount': current + (line_amount or 0.0),
+                                }
+
                     ranked_locations = sorted(
                         location_totals.values(), key=lambda row: row['amount'], reverse=True
                     )[:3]

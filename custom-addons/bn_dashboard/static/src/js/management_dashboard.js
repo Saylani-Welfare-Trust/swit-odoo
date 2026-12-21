@@ -111,6 +111,17 @@ class ManagementDashboard extends Component {
     }
 
     openDashboard(card) {
+        if (card.key === "purchase") {
+            this.action.doAction({
+                type: "ir.actions.act_window",
+                name: "Purchase Orders",
+                res_model: "purchase.order",
+                views: [[false, "list"], [false, "form"]],
+                domain: [["state", "in", ["purchase", "done"]]],
+                target: "current",
+            });
+            return;
+        }
         this.action.doAction({ type: "ir.actions.client", tag: card.tag, name: card.title });
     }
 
