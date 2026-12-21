@@ -368,9 +368,9 @@ class TestMedicalFlow(MedicalCase):
             'name': 'MH Admin', 'login': 'mh_admin_history', 'all_nodes': True,
             'groups_id': [(6, 0, [self.env.ref('base.group_user').id, self.env.ref('bn_medical_pos.group_medical_manager').id])]})
         form = Form(self.env['medical.prescription'].with_user(manager))
-        self.assertFalse(form.previous_prescriptions)
+        self.assertFalse(form.previous_count)
         form.partner_id = self.patient
-        self.assertIn(mine.name, form.previous_prescriptions)
+        self.assertEqual(form.previous_count, 2)
         # a user without a Medical & Health group gets nothing
         plain = self.env['res.users'].create({
             'name': 'Plain', 'login': 'mh_plain', 'groups_id': [(6, 0, self.env.ref('base.group_user').ids)]})
@@ -512,6 +512,10 @@ class TestMedicalFlow(MedicalCase):
                               (as_doctor.action_open_referrals(), 'referral_ids')):
             self.assertEqual((action['res_id'], action['target']), (prescription.id, 'new'))
             self.assertIn('name="%s"' % field, as_doctor.get_view(action['views'][0][0], 'form')['arch'])
+        # on the buttons only, not on the form
+        arch = as_doctor.get_view(self.env.ref('bn_medical_prescription.medical_prescription_view_form').id)['arch']
+        for field in ('previous_prescriptions', 'referral_ids'):
+            self.assertNotIn('name="%s"' % field, arch)
         # an administrator opens the list
         manager = self.env['res.users'].create({
             'name': 'MH Admin', 'login': 'mh_admin_buttons', 'all_nodes': True,

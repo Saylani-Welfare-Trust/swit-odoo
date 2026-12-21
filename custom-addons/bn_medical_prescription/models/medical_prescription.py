@@ -14,7 +14,7 @@ PRESCRIPTION_STATES = [
 MEDICAL_USER = 'bn_medical_pos.group_medical_user'
 MEDICAL_DOCTOR = 'bn_medical_pos.group_medical_doctor'
 MEDICAL_MANAGER = 'bn_medical_pos.group_medical_manager'
-# previous prescriptions of the patient listed on top of a prescription, the latest first
+# previous prescriptions of the patient listed in the popup of its button, the latest first
 PREVIOUS_SHOWN = 20
 # changed by the workflow buttons and the POS only
 WORKFLOW_FIELDS = {

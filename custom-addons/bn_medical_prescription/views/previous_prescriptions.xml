@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- On top of the prescription form (medical.prescription.previous_prescriptions). No prices: a doctor doesn't see them -->
+    <!-- The popup of the Prescriptions button (medical.prescription.previous_prescriptions). No prices: a doctor doesn't see them -->
     <template id="previous_prescriptions" name="Previous Prescriptions of the Patient">
         <div class="border rounded mb-3">
             <div class="px-3 py-2 border-bottom bg-100">
