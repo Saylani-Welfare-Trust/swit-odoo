@@ -62,3 +62,19 @@
         strong { color: #167a52; font-size: .95rem; overflow-wrap: anywhere; }
     }
 }
+
+
+.o_management_dashboard {
+    .o_mgmt_filters { border: 1px solid #e8edf3; border-radius: 10px; }
+    .o_mgmt_group { border: 1px solid #dfe6ee; border-radius: 12px; overflow: hidden; }
+    .o_mgmt_group_toggle {
+        width: 100%; border: 0; background: #f7f9fc; color: #263445;
+        padding: 15px 18px; display: flex; align-items: center; justify-content: space-between;
+        font-size: 1rem; font-weight: 650; text-align: left;
+    }
+    .o_mgmt_card_header { cursor: pointer; }
+    .o_mgmt_metric_button { width: 100%; border: 0; text-align: left; cursor: pointer;
+        &:hover { background: #edf3fa; }
+    }
+    .o_mgmt_other > h4 { font-size: 1.05rem; font-weight: 650; color: #344256; }
+}

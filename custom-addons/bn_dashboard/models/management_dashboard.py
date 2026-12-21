@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 import logging
-
 from odoo import api, models
 
 _logger = logging.getLogger(__name__)
@@ -10,212 +9,183 @@ class BnManagementDashboard(models.AbstractModel):
     _name = 'bn.management.dashboard'
     _description = 'Management Dashboard (summary / launcher)'
 
-    # Static registry of every dashboard this hub can surface.
-    # 'count_model'/'count_domain' are optional: when given, a lightweight
-    # search_count is used as the card KPI. Leave them out for dashboards
-    # whose underlying model isn't a simple countable record set.
-    # 'lines' (optional) replaces the single counter with a per-model
-    # breakdown: each entry is (label, model_name, domain).
+    _GROUP_KEYS = {'livestock', 'donation_inflow', 'donation_in_kind', 'donation_box', 'pos_order'}
     _CARDS = [
-        {'key': 'treasury', 'title': 'Treasury', 'icon': 'fa-bank', 'color': 'primary',
-         'tag': 'treasury_dashboard', 'group': 'bn_dashboard.group_treasury_dashboard_user',
-         'lines': [
-             ('Cheques', 'pos.cheque', []),
-             ('Direct Deposits', 'direct.deposit', []),
-             ('Journal Transfers', 'journal.transfer', []),
-         ]},
-        {'key': 'balance_sheet', 'title': 'Balance Sheet', 'icon': 'fa-balance-scale', 'color': 'success',
-         'tag': 'balance_sheet_dashboard', 'group': 'bn_dashboard.group_balance_sheet_dashboard_user'},
-        {'key': 'profit_loss', 'title': 'Profit & Loss', 'icon': 'fa-line-chart', 'color': 'warning',
-         'tag': 'profit_loss_dashboard', 'group': 'bn_dashboard.group_profit_loss_dashboard_user',
-         'count_model': 'account.move', 'count_domain': [('state', '=', 'posted')]},
-        {'key': 'donation_box', 'title': 'Donation Box', 'icon': 'fa-archive', 'color': 'info',
-         'tag': 'donation_box_dashboard', 'group': 'bn_dashboard.group_donation_box_dashboard_user'},
-        {'key': 'donation_in_kind', 'title': 'Donation In Kind', 'icon': 'fa-gift', 'color': 'info',
-         'tag': 'donation_dashboard', 'group': 'bn_dashboard.group_din_dashboard_user'},
-        {'key': 'donation_inflow', 'title': 'Donation Inflows', 'icon': 'fa-exchange', 'color': 'info',
-         'tag': 'donation_inflow_dashboard', 'group': 'bn_dashboard.group_donation_inflow_dashboard_user'},
-        {'key': 'pos_order', 'title': 'POS Orders', 'icon': 'fa-shopping-cart', 'color': 'secondary',
-         'tag': 'pos_order_menu', 'group': 'bn_dashboard.group_pos_order_dashboard_user',
-         'count_model': 'pos.order', 'count_domain': []},
-        {'key': 'profile_management', 'title': 'Profile Management', 'icon': 'fa-users', 'color': 'dark',
-         'tag': 'profile_management_dashboard', 'group': 'bn_dashboard.group_profile_dashboard_user',
-         'count_model': 'hr.employee', 'count_domain': []},
-        {'key': 'livestock', 'title': 'Livestock', 'icon': 'fa-paw', 'color': 'success',
-         'tag': 'livestock_dashboard', 'group': 'bn_dashboard.group_livestock_dashboard_user'},
-        {'key': 'shariah', 'title': 'Shariah Law', 'icon': 'fa-balance-scale', 'color': 'primary',
-         'tag': 'shariah_dashboard', 'group': 'bn_dashboard.group_shariah_dashboard_user'},
+        {'key': 'treasury', 'title': 'Treasury', 'icon': 'fa-bank', 'color': 'primary', 'tag': 'treasury_dashboard', 'group': 'bn_dashboard.group_treasury_dashboard_user',
+         'lines': [('Cheques', 'pos.cheque', []), ('Direct Deposits', 'direct.deposit', []), ('Journal Transfers', 'journal.transfer', [])]},
+        {'key': 'balance_sheet', 'title': 'Balance Sheet', 'icon': 'fa-balance-scale', 'color': 'success', 'tag': 'balance_sheet_dashboard', 'group': 'bn_dashboard.group_balance_sheet_dashboard_user'},
+        {'key': 'profit_loss', 'title': 'Profit & Loss', 'icon': 'fa-line-chart', 'color': 'warning', 'tag': 'profit_loss_dashboard', 'group': 'bn_dashboard.group_profit_loss_dashboard_user'},
+        {'key': 'donation_box', 'title': 'Donation Box', 'icon': 'fa-archive', 'color': 'info', 'tag': 'donation_box_dashboard', 'group': 'bn_dashboard.group_donation_box_dashboard_user'},
+        {'key': 'donation_in_kind', 'title': 'Donation In Kind', 'icon': 'fa-gift', 'color': 'info', 'tag': 'donation_dashboard', 'group': 'bn_dashboard.group_din_dashboard_user'},
+        {'key': 'donation_inflow', 'title': 'Online Donation', 'icon': 'fa-exchange', 'color': 'info', 'tag': 'donation_inflow_dashboard', 'group': 'bn_dashboard.group_donation_inflow_dashboard_user'},
+        {'key': 'pos_order', 'title': 'POS Order Dashboard', 'icon': 'fa-shopping-cart', 'color': 'secondary', 'tag': 'pos_order_menu', 'group': 'bn_dashboard.group_pos_order_dashboard_user'},
+        {'key': 'profile_management', 'title': 'Profile Management', 'icon': 'fa-users', 'color': 'dark', 'tag': 'profile_management_dashboard', 'group': 'bn_dashboard.group_profile_dashboard_user'},
+        {'key': 'livestock', 'title': 'Livestock', 'icon': 'fa-paw', 'color': 'success', 'tag': 'livestock_dashboard', 'group': 'bn_dashboard.group_livestock_dashboard_user'},
+        {'key': 'shariah', 'title': 'Shariah Law', 'icon': 'fa-balance-scale', 'color': 'primary', 'tag': 'shariah_dashboard', 'group': 'bn_dashboard.group_shariah_dashboard_user'},
     ]
-
-    @api.model
-    def _model_summary(self, model_name, domain=None, state_field=None):
-        """Return reliable count/amount totals using Odoo's _read_group API."""
-        domain = domain or []
-        if not model_name or model_name not in self.env:
-            return {'count': 0, 'amount': 0.0, 'states': []}
-
-        # as the user: their Branch / Site rules limit the totals
-        Model = self.env[model_name]
-        if not Model.check_access_rights('read', raise_exception=False):
-            return {'count': 0, 'amount': 0.0, 'states': []}
-
-        amount_field = next(
-            (name for name in ('amount', 'amount_total', 'total_amount') if name in Model._fields),
-            None,
-        )
-        actual_state = state_field if state_field in Model._fields else None
-        if not actual_state:
-            actual_state = next((name for name in ('state', 'status') if name in Model._fields), None)
-
-        aggregates = ['__count']
-        if amount_field:
-            aggregates.append(f'{amount_field}:sum')
-        groupby = [actual_state] if actual_state else []
-
-        try:
-            groups = Model._read_group(domain, groupby, aggregates)
-        except Exception:
-            return {'count': 0, 'amount': 0.0, 'states': []}
-
-        total_count = 0
-        total_amount = 0.0
-        states = []
-        for group in groups:
-            if actual_state:
-                state_value, count = group[0], group[1]
-                amount = (group[2] or 0.0) if amount_field else 0.0
-                state_label = dict(Model._fields[actual_state].selection).get(state_value, state_value) if Model._fields[actual_state].type == 'selection' else str(state_value or 'Undefined')
-                states.append({'label': state_label or 'Undefined', 'count': count, 'amount': amount})
-            else:
-                count = group[0]
-                amount = (group[1] or 0.0) if amount_field else 0.0
-            total_count += count
-            total_amount += amount
-
-        return {'count': total_count, 'amount': total_amount, 'states': states}
-
-    @api.model
-    def _safe_dashboard_data(self, model_name, method_name, args=None):
-        """Call an existing dashboard data method without hiding the failure in logs."""
-        try:
-            return getattr(self.env[model_name], method_name)(*(args or []))
-        except Exception:
-            _logger.exception('Management Dashboard: %s.%s failed', model_name, method_name)
-            return {}
 
     @api.model
     def _money(self, value):
         return 'Rs. %s' % format(float(value or 0.0), ',.2f')
 
     @api.model
-    def get_cards(self):
-        """Return management cards using the same KPI sources as each dashboard."""
-        user = self.env.user
-        cards = []
+    def _model_summary(self, model_name, domain=None, amount_field=None):
+        if model_name not in self.env:
+            return {'count': 0, 'amount': 0.0}
+        Model = self.env[model_name]
+        if not Model.check_access_rights('read', raise_exception=False):
+            return {'count': 0, 'amount': 0.0}
+        field = amount_field if amount_field in Model._fields else next(
+            (f for f in ('amount', 'amount_total', 'total_amount') if f in Model._fields), None)
+        aggregates = ['__count'] + ([field + ':sum'] if field else [])
+        try:
+            row = Model._read_group(domain or [], [], aggregates)[0]
+            return {'count': row[0], 'amount': (row[1] or 0.0) if field else 0.0}
+        except Exception:
+            _logger.exception('Management Dashboard summary failed for %s', model_name)
+            return {'count': 0, 'amount': 0.0}
 
+    @api.model
+    def _safe_call(self, model, method, args=None):
+        try:
+            return getattr(self.env[model], method)(*(args or []))
+        except Exception:
+            _logger.exception('Management Dashboard: %s.%s failed', model, method)
+            return {}
+
+    @api.model
+    def get_filter_options(self):
+        try:
+            return self.env['donation.inflow.dashboard'].get_segment_hierarchy()
+        except Exception:
+            _logger.exception('Unable to load Management Dashboard segment filters')
+            return {'segments_l1': [], 'segments_l2': [], 'segments_l3': [], 'segments_l4': []}
+
+    @api.model
+    def get_cards(self, date_from=None, date_to=None, segment_type=None,
+                  segment_l1=None, segment_l2=None, segment_l3=None, segment_l4=None):
+        user, cards = self.env.user, []
+        segment_id = segment_l4 or segment_l3 or segment_l2 or segment_l1 or False
         for card in self._CARDS:
             if not user.has_group(card['group']):
                 continue
-
-            metrics = []
-            if card['key'] == 'treasury':
+            key, metrics = card['key'], []
+            if key == 'treasury':
                 for label, model_name, domain in card['lines']:
-                    state_field = 'status' if model_name == 'journal.transfer' else 'state'
-                    data = self._model_summary(model_name, domain, state_field)
-                    metrics.append({'label': label, 'count': data['count'],
-                                    'amount': self._money(data['amount'])})
-
-            elif card['key'] == 'balance_sheet':
-                data = self._safe_dashboard_data('bn.balance.sheet.dashboard', 'get_report_data')
+                    date_domain = list(domain)
+                    TreasuryModel = self.env[model_name] if model_name in self.env else False
+                    date_field = next((f for f in ('date', 'cheque_date', 'deposit_date', 'create_date') if TreasuryModel and f in TreasuryModel._fields), None)
+                    if date_field and date_from: date_domain.append((date_field, '>=', date_from))
+                    if date_field and date_to: date_domain.append((date_field, '<=', date_to + (' 23:59:59' if date_field == 'create_date' else '')))
+                    summary = self._model_summary(model_name, date_domain)
+                    metrics.append({'label': label, 'value': summary['count'], 'amount': self._money(summary['amount'])})
+            elif key == 'balance_sheet':
+                data = self._safe_call('bn.balance.sheet.dashboard', 'get_report_data')
                 report = data.get('data') or {}
-                metrics = [
-                    {'label': 'Total Assets', 'value': report.get('total_assets', 'Rs. 0.00')},
-                    {'label': 'Total Liabilities', 'value': report.get('total_liability', 'Rs. 0.00')},
-                    {'label': 'Total Equity', 'value': report.get('total_equity', 'Rs. 0.00')},
-                    {'label': 'Net Profit', 'value': report.get('total_earnings', 'Rs. 0.00')},
-                ]
-
-            elif card['key'] == 'profit_loss':
-                data = self._safe_dashboard_data('profit.loss.dashboard', 'get_dashboard_data')
-                income = float(data.get('total_income') or 0.0)
-                expense = float(data.get('total_expense') or 0.0)
+                metrics = [{'label': label, 'value': report.get(field, 'Rs. 0.00')} for label, field in
+                           [('Total Assets', 'total_assets'), ('Total Liabilities', 'total_liability'), ('Total Equity', 'total_equity'), ('Net Profit', 'total_earnings')]]
+            elif key == 'profit_loss':
+                data = self._safe_call('profit.loss.dashboard', 'get_dashboard_data', [date_from, date_to])
+                income, expense = float(data.get('total_income') or 0), float(data.get('total_expense') or 0)
                 profit = float(data.get('net_profit') or income - expense)
-                margin = (profit / income * 100.0) if income else 0.0
-                metrics = [
-                    {'label': 'Total Income', 'value': self._money(income)},
-                    {'label': 'Total Expenses', 'value': self._money(expense)},
-                    {'label': 'Net Profit', 'value': self._money(profit)},
-                    {'label': 'Profit Margin', 'value': '%.1f %%' % margin},
-                ]
-
-            elif card['key'] == 'donation_box':
-                data = self._safe_dashboard_data('donation.box.dashboard', 'get_dashboard_data')
+                metrics = [{'label': 'Total Income', 'value': self._money(income)}, {'label': 'Total Expenses', 'value': self._money(expense)},
+                           {'label': 'Net Profit', 'value': self._money(profit)}]
+            elif key == 'livestock':
+                data = self._safe_call('livestock.dashboard', 'get_dashboard_data', [date_from, date_to, False, False, False, False, segment_id, segment_type])
+                counts = {r.get('key'): r.get('count', 0) for r in data.get('state_chart', [])}
+                metrics = [{'label': label, 'value': counts.get(state, 0)} for label, state in
+                           [('Draft', 'not_received'), ('Slaughter', 'slaughtered'), ('Cutting', 'cutting'), ('Split', 'material_request'), ('Done', 'done')]]
+                move_domain = [('purchase_line_id', '!=', False), ('state', '=', 'done')]
+                if date_from:
+                    move_domain.append(('date', '>=', date_from + ' 00:00:00'))
+                if date_to:
+                    move_domain.append(('date', '<=', date_to + ' 23:59:59'))
+                move = self._model_summary('stock.move', move_domain)
+                Move = self.env['stock.move']
+                qty = amount = 0.0
+                if 'stock.move' in self.env and Move.check_access_rights('read', raise_exception=False):
+                    try:
+                        fields_to_sum = ['quantity:sum'] if 'quantity' in Move._fields else ['product_uom_qty:sum']
+                        rows = Move.search(move_domain)
+                        qty = sum((m.quantity if 'quantity' in m._fields else m.product_uom_qty) for m in rows)
+                        amount = sum((m.quantity if 'quantity' in m._fields else m.product_uom_qty) * (m.purchase_line_id.price_unit or 0.0) for m in rows if m.purchase_line_id)
+                    except Exception:
+                        _logger.exception('Unable to calculate livestock purchase move history')
+                metrics.extend([
+                    {'label': 'Purchase Quantity', 'value': qty},
+                    {'label': 'Purchase Amount', 'value': self._money(amount)},
+                    {'label': 'Purchase History', 'value': move['count'], 'button': True,
+                     'button_label': 'View Purchase History',
+                     'action': {'model': 'stock.move', 'domain': move_domain, 'name': 'Livestock Purchase Move History'}},
+                ])
+            elif key == 'donation_inflow':
+                data = self._safe_call('donation.inflow.dashboard', 'get_dashboard_data', [date_from, date_to, segment_l1, segment_l2, segment_l3, segment_l4, segment_type])
                 kpi = data.get('kpi') or {}
+                direct_domain = []
+                Direct = self.env['direct.deposit'] if 'direct.deposit' in self.env else False
+                if Direct and 'date' in Direct._fields:
+                    if date_from: direct_domain.append(('date', '>=', date_from))
+                    if date_to: direct_domain.append(('date', '<=', date_to))
+                direct = self._model_summary('direct.deposit', direct_domain)
                 metrics = [
-                    {'label': 'Total Collection', 'value': self._money(
-                        float(str(kpi.get('total_collection') or '0').replace(',', '')))},
-                    {'label': 'Available Boxes', 'value': kpi.get('available', 0)},
-                    {'label': 'Not Collected', 'value': kpi.get('not_collected_count', 0)},
+                    {'label': 'API Collection', 'value': kpi.get('api_amount', self._money(0)), 'amount': '%s records' % (kpi.get('api_records', 0))},
+                    {'label': 'Wallet', 'value': kpi.get('file_amount', self._money(0)), 'amount': '%s records' % (kpi.get('file_records', 0))},
+                    {'label': 'Direct Deposit', 'value': self._money(direct['amount']), 'amount': '%s records' % direct['count']},
                 ]
-
-            elif card['key'] == 'donation_in_kind':
-                data = self._safe_dashboard_data('donation.in.kind', 'get_din_dashboard_data')
+            elif key == 'donation_in_kind':
+                data = self._safe_call('donation.in.kind', 'get_din_dashboard_data', [date_from, date_to, segment_id, segment_type])
                 kpi = data.get('kpi') or {}
-                metrics = [
-                    {'label': 'Total Records', 'value': kpi.get('total_records', 0)},
-                    {'label': 'Total Quantity', 'value': kpi.get('total_quantity', '0')},
-                    {'label': 'Total Value', 'value': kpi.get('total_value', 'Rs. 0.00')},
-                ]
-
-            elif card['key'] == 'donation_inflow':
-                data = self._safe_dashboard_data('donation.inflow.dashboard', 'get_dashboard_data')
+                states = kpi.get('state_counts') or {}
+                labels = kpi.get('state_labels') or {}
+                validated_keys = [s for s, label in labels.items() if str(label).lower() in ('validated', 'done', 'approved')]
+                amounts = kpi.get('state_amounts') or {}
+                validated_amount = sum(amounts.get(s, 0.0) for s in validated_keys)
+                not_validated_amount = sum(amount for state, amount in amounts.items() if state not in validated_keys)
+                metrics = [{'label': 'Total Records', 'value': kpi.get('total_records', 0)},
+                           {'label': 'Total Quantity', 'value': kpi.get('total_quantity', '0')},
+                           {'label': 'Total Value', 'value': kpi.get('total_value', 'Rs. 0.00')},
+                           {'label': 'Validated Amount', 'value': self._money(validated_amount)},
+                           {'label': 'Not Validated Amount', 'value': self._money(not_validated_amount)}]
+            elif key == 'donation_box':
+                data = self._safe_call('donation.box.dashboard', 'get_dashboard_data', [date_from, date_to])
                 kpi = data.get('kpi') or {}
-                metrics = [
-                    {'label': 'Total Amount', 'value': kpi.get('total_amount', 'Rs. 0.00')},
-                    {'label': 'Total Records', 'value': kpi.get('total_records', 0)},
-                ]
-
-            elif card['key'] == 'profile_management':
-                data = self._safe_dashboard_data('profile.management.dashboard', 'get_dashboard_data')
+                collection_domain = [('state', 'in', ['donation_submit', 'pending', 'paid'])]
+                if date_from: collection_domain.append(('date', '>=', date_from))
+                if date_to: collection_domain.append(('date', '<=', date_to))
+                collection = self._model_summary('rider.collection', collection_domain, 'amount')
+                metrics = [{'label': 'Collection Quantity', 'value': collection['count'], 'button': True, 'button_label': 'View Quantity',
+                            'action': {'model': 'rider.collection', 'domain': collection_domain, 'name': 'Donation Box Collections'}},
+                           {'label': 'Collection Amount', 'value': self._money(collection['amount']), 'button': True, 'button_label': 'View Amount',
+                            'action': {'model': 'rider.collection', 'domain': collection_domain, 'name': 'Donation Box Collections'}},
+                           {'label': 'Available Boxes', 'value': kpi.get('available', 0)},
+                           {'label': 'Not Collected', 'value': kpi.get('not_collected_count', 0)}]
+            elif key == 'pos_order':
+                pos_domain = self.env['pos.order']._get_order_domain(date_from=date_from, segment_id=segment_id, segment_type=segment_type)
+                if date_to:
+                    pos_domain += [('date_order', '<=', date_to + ' 23:59:59')]
+                order_summary = self._model_summary('pos.order', pos_domain, 'amount_total')
+                Pos = self.env['pos.order']
+                top_customers = Pos.get_the_top_customer(date_from=date_from, date_to=date_to, segment_id=segment_id, segment_type=segment_type)
+                customer_values, customer_names = top_customers[0][:3], top_customers[1][:3]
+                top_locations = []
+                try:
+                    groups = Pos._read_group(pos_domain + [('config_id.analytic_account_id', '!=', False)], ['config_id'], ['amount_total:sum'], order='amount_total desc', limit=3)
+                    top_locations = [{'name': config.name, 'amount': self._money(amount)} for config, amount in groups if config]
+                except Exception:
+                    _logger.exception('Unable to calculate POS top locations')
+                metrics = [{'label': 'Total POS Orders', 'value': order_summary['count'], 'amount': self._money(order_summary['amount'])}]
+                metrics += [{'label': 'Top Location: ' + row['name'], 'value': row['amount']} for row in top_locations]
+                metrics += [{'label': 'Top Customer: ' + str(name), 'value': self._money(value)} for name, value in zip(customer_names, customer_values)]
+            elif key == 'profile_management':
+                data = self._safe_call('profile.management.dashboard', 'get_dashboard_data', [date_from, date_to])
                 kpi = data.get('kpi') or {}
-                metrics = [
-                    {'label': 'Registered', 'value': kpi.get('registered', 0)},
-                    {'label': 'Drafts', 'value': kpi.get('draft', 0)},
-                    {'label': 'Rejected', 'value': kpi.get('rejected', 0)},
-                    {'label': 'Donors', 'value': kpi.get('donors', 0)},
-                    {'label': 'Donees', 'value': kpi.get('donees', 0)},
-                ]
-
-            elif card['key'] == 'livestock':
-                data = self._safe_dashboard_data('livestock.dashboard', 'get_dashboard_data')
-                state_counts = {row.get('key'): row.get('count', 0)
-                                for row in data.get('state_chart', [])}
-                metrics = [
-                    {'label': 'Draft', 'value': state_counts.get('not_received', 0)},
-                    {'label': 'Slaughter', 'value': state_counts.get('slaughtered', 0)},
-                    {'label': 'Cutting', 'value': state_counts.get('cutting', 0)},
-                    {'label': 'Split', 'value': state_counts.get('material_request', 0)},
-                    {'label': 'Done', 'value': state_counts.get('done', 0)},
-                ]
-
-            elif card['key'] == 'shariah':
-                data = self._safe_dashboard_data('shariah.dashboard', 'get_dashboard_data')
+                metrics = [{'label': label, 'value': kpi.get(field, 0)} for label, field in
+                           [('Registered', 'registered'), ('Drafts', 'draft'), ('Rejected', 'rejected'), ('Donors', 'donors'), ('Donees', 'donees')]]
+            elif key == 'shariah':
+                data = self._safe_call('shariah.dashboard', 'get_dashboard_data', [date_from, date_to])
                 kpi = data.get('kpis') or {}
-                metrics = [
-                    {'label': 'Total Closing Balance', 'value': self._money(kpi.get('total_closing'))},
-                    {'label': 'Total Inflows', 'value': self._money(kpi.get('total_inflow'))},
-                    {'label': 'Total Outflows', 'value': self._money(kpi.get('total_outflow'))},
-                ]
-
-            elif card.get('count_model'):
-                summary = self._model_summary(card['count_model'], card.get('count_domain', []))
-                metrics = [
-                    {'label': 'Total Records', 'value': summary['count']},
-                    {'label': 'Total Amount', 'value': self._money(summary['amount'])},
-                ]
-
-            cards.append({
-                'key': card['key'], 'title': card['title'], 'icon': card['icon'],
-                'color': card['color'], 'tag': card['tag'], 'metrics': metrics,
-            })
+                metrics = [{'label': label, 'value': self._money(kpi.get(field))} for label, field in
+                           [('Total Closing Balance', 'total_closing'), ('Total Inflows', 'total_inflow'), ('Total Outflows', 'total_outflow')]]
+            cards.append({'key': key, 'title': card['title'], 'icon': card['icon'], 'color': card['color'],
+                          'tag': card['tag'], 'grouped': key in self._GROUP_KEYS, 'metrics': metrics})
         return cards
