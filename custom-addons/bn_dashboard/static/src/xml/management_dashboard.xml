@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="bn_dashboard.ManagementDashboard">
+        <div class="o_management_dashboard container-fluid">
+            <div class="o_mgmt_page_header d-flex justify-content-between align-items-center mb-3">
+                <div>
+                    <h2 class="mb-1"><i class="fa fa-th-large me-2 text-primary"/>Management Dashboard</h2>
+                    <p class="text-muted mb-0">Key performance indicators across your management dashboards</p>
+                </div>
+                <button class="btn btn-outline-primary btn-sm" t-on-click="loadCards" t-att-disabled="state.loading">
+                    <i t-att-class="state.loading ? 'fa fa-spinner fa-spin me-1' : 'fa fa-refresh me-1'"/>Refresh
+                </button>
+            </div>
+            <div t-if="state.loading" class="text-center text-muted py-5">
+                <i class="fa fa-spinner fa-spin me-2"/>Loading dashboard figures...
+            </div>
+            <div t-elif="!state.cards.length" class="alert alert-info">No dashboards are available for your user.</div>
+            <div t-else="" class="row g-3">
+                <t t-foreach="state.cards" t-as="card" t-key="card.key">
+                    <div class="col-12 col-md-6 col-xxl-4">
+                        <section class="card o_mgmt_card h-100" t-on-click="() => this.openDashboard(card)" role="button">
+                            <header class="o_mgmt_card_header">
+                                <h4><i t-attf-class="fa {{card.icon}} me-2 text-{{card.color}}"/><t t-esc="card.title"/></h4>
+                                <i class="fa fa-chevron-right text-muted"/>
+                            </header>
+                            <div class="o_mgmt_metrics_grid">
+                                <t t-foreach="card.metrics" t-as="metric" t-key="metric.label">
+                                    <div class="o_mgmt_metric">
+                                        <div class="o_mgmt_metric_label"><t t-esc="metric.label"/></div>
+                                        <div class="o_mgmt_metric_value" t-esc="metric.value !== undefined ? metric.value : metric.count"/>
+                                        <div t-if="metric.amount !== undefined" class="o_mgmt_metric_amount">
+                                            <span class="text-muted">Total Amount</span>
+                                            <strong t-esc="metric.amount"/>
+                                        </div>
+                                    </div>
+                                </t>
+                            </div>
+                        </section>
+                    </div>
+                </t>
+            </div>
+        </div>
+    </t>
+</templates>

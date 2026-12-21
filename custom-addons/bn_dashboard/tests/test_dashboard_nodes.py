@@ -80,3 +80,23 @@ class TestDashboardNodes(TransactionCase):
         self.assertEqual((sees(self.city), sees(self.lahore_user)), (True, False))
         line.transfer_location = wh_lahore.lot_stock_id  # sent to Lahore
         self.assertEqual((sees(self.city), sees(self.lahore_user)), (False, True))
+
+    def test_management_dashboard_follows_the_rules(self):
+        """The cards count as the user, not as the superuser."""
+        Dash = self.env['bn.management.dashboard']
+        Cheque = self.env['pos.cheque']
+        for user in (self.city, self.lahore_user, self.nothing):
+            self.assertEqual(Dash.with_user(user)._model_summary('pos.cheque')['count'],
+                             Cheque.with_user(user).search_count([]))
+        keys = [card['key'] for card in Dash.with_user(self.city).get_cards()]
+        self.assertIn('treasury', keys)
+        self.assertNotIn('balance_sheet', keys, 'only the dashboards of their groups')
+
+    def test_balance_sheet_user_runs_the_report(self):
+        user = self.env['res.users'].with_context(no_reset_password=True).create({
+            'name': 'dn_bs', 'login': 'dn_bs', 'all_nodes': True,
+            'groups_id': [(6, 0, [self.env.ref('base.group_user').id,
+                                  self.env.ref('bn_dashboard.group_balance_sheet_dashboard_user').id])]})
+        Dashboard = self.env['bn.balance.sheet.dashboard'].with_user(user)
+        wizard_id = Dashboard.create_wizard()['wizard_id']
+        self.assertTrue(Dashboard.get_report_data(wizard_id=wizard_id)['wizard_id'])

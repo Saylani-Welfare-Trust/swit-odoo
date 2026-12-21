@@ -1,0 +1,404 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="bn_dashboard.BalanceSheetDashboard">
+        <div class="o_bn_balance_sheet container-fluid p-3">
+
+            <!-- ===== Filter bar ===== -->
+            <div class="row mb-3 align-items-end g-2">
+                <div class="col-auto">
+                    <label class="form-label small text-muted">From</label>
+                    <input type="date" class="form-control form-control-sm"
+                           name="start_date" t-att-value="state.date_from"
+                           t-on-change="onDateChange"/>
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small text-muted">To</label>
+                    <input type="date" class="form-control form-control-sm"
+                           name="end_date" t-att-value="state.date_to"
+                           t-on-change="onDateChange"/>
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small text-muted d-block">Quick</label>
+                    <div class="btn-group btn-group-sm">
+                        <button class="btn btn-outline-secondary"
+                                data-value="month" t-on-click="onDateShortcut">This Month</button>
+                        <button class="btn btn-outline-secondary"
+                                data-value="quarter" t-on-click="onDateShortcut">This Quarter</button>
+                        <button class="btn btn-outline-secondary"
+                                data-value="year" t-on-click="onDateShortcut">This Year</button>
+                        <button class="btn btn-outline-secondary"
+                                data-value="last-month" t-on-click="onDateShortcut">Last Month</button>
+                        <button class="btn btn-outline-secondary"
+                                data-value="last-quarter" t-on-click="onDateShortcut">Last Quarter</button>
+                        <button class="btn btn-outline-secondary"
+                                data-value="last-year" t-on-click="onDateShortcut">Last Year</button>
+                    </div>
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small text-muted d-block">Entries</label>
+                    <select class="form-select form-select-sm"
+                            t-on-change="onTargetChange">
+                        <option value="posted"
+                                t-att-selected="state.target_move === 'posted'">Posted</option>
+                        <option value="draft"
+                                t-att-selected="state.target_move === 'draft'">Draft</option>
+                    </select>
+                </div>
+                <div class="col-auto position-relative">
+                    <label class="form-label small text-muted d-block">Segment</label>
+                    <button class="btn btn-outline-secondary btn-sm" t-on-click="toggleSegmentPanel">
+                        <i class="fa fa-map-marker me-1"/>
+                        <t t-if="!state.selectedSegmentIds.length">By Location</t>
+                        <t t-else="">
+                            <span t-esc="state.selectedSegmentIds.length"/> selected
+                        </t>
+                    </button>
+                    <div t-if="state.segmentPanelOpen"
+                         class="card shadow o_bn_segment_panel position-absolute mt-1 p-2"
+                         style="z-index: 10; min-width: 280px; max-height: 320px; overflow-y: auto;">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="fw-bold small">Filter by Province / City / Zone</span>
+                            <button class="btn btn-link btn-sm text-danger p-0"
+                                    t-if="state.selectedSegmentIds.length"
+                                    t-on-click="clearSegments">Clear</button>
+                        </div>
+                        <t t-foreach="state.segments.provinces" t-as="province" t-key="province.id">
+                            <div class="form-check">
+                                <input type="checkbox" class="form-check-input"
+                                       t-att-checked="isSegmentSelected(province.id)"
+                                       t-att-data-id="province.id" t-on-change="toggleSegment"/>
+                                <label class="form-check-label fw-semibold" t-esc="province.name"/>
+                            </div>
+                            <t t-foreach="state.segments.cities.filter((c) => c.province_id === province.id)"
+                               t-as="city" t-key="city.id">
+                                <div class="form-check ms-3">
+                                    <input type="checkbox" class="form-check-input"
+                                           t-att-checked="isSegmentSelected(city.id)"
+                                           t-att-data-id="city.id" t-on-change="toggleSegment"/>
+                                    <label class="form-check-label" t-esc="city.name"/>
+                                </div>
+                                <t t-foreach="state.segments.zones.filter((z) => z.city_id === city.id)"
+                                   t-as="zone" t-key="zone.id">
+                                    <div class="form-check ms-5">
+                                        <input type="checkbox" class="form-check-input"
+                                               t-att-checked="isSegmentSelected(zone.id)"
+                                               t-att-data-id="zone.id" t-on-change="toggleSegment"/>
+                                        <label class="form-check-label small" t-esc="zone.name"/>
+                                    </div>
+                                </t>
+                            </t>
+                        </t>
+                    </div>
+                </div>
+                <div class="col-auto ms-auto">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text">Compare</span>
+                        <input type="number" class="form-control" min="1" max="12"
+                               t-model="state.comparison_period"/>
+                        <button class="btn btn-outline-primary"
+                                t-on-click="applyComparisonPeriod">Months</button>
+                        <button class="btn btn-outline-primary"
+                                t-on-click="applyComparisonYear">Years</button>
+                        <button class="btn btn-outline-danger"
+                                t-on-click="clearComparison">Clear</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== KPI cards ===== -->
+            <div class="row g-2 mb-3" t-if="state.data">
+                <div class="col-md-3">
+                    <div class="card border-0 shadow-sm text-center h-100">
+                        <div class="card-body">
+                            <div class="text-muted small">Total Assets</div>
+                            <div class="h4 mb-0 text-primary"
+                                 t-esc="state.data.total_assets"/>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card border-0 shadow-sm text-center h-100">
+                        <div class="card-body">
+                            <div class="text-muted small">Total Liabilities</div>
+                            <div class="h4 mb-0 text-danger"
+                                 t-esc="state.data.total_liability"/>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card border-0 shadow-sm text-center h-100">
+                        <div class="card-body">
+                            <div class="text-muted small">Total Equity</div>
+                            <div class="h4 mb-0 text-success"
+                                 t-esc="state.data.total_equity"/>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card border-0 shadow-sm text-center h-100">
+                        <div class="card-body">
+                            <div class="text-muted small">Net Profit</div>
+                            <div t-attf-class="h4 mb-0 #{state.data.total >= 0 ? 'text-success' : 'text-danger'}"
+                                 t-esc="state.data.total_earnings"/>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== Loading state ===== -->
+            <div class="text-center text-muted py-5" t-if="state.loading">
+                <i class="fa fa-spinner fa-spin fa-2x"/>
+                <div class="mt-2">Loading balance sheet…</div>
+            </div>
+
+            <!-- ===== Balance sheet sections ===== -->
+            <div class="row g-3"
+                 t-if="state.data and state.datas and state.datas.length and !state.loading">
+
+                <!-- ASSETS -->
+                <div class="col-lg-6">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-header bg-primary text-white fw-bold">
+                            ASSETS
+                        </div>
+                        <div class="card-body p-0">
+                            <table class="table table-sm mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Account</th>
+                                        <th class="text-end"
+                                            t-foreach="state.year" t-as="y"
+                                            t-key="y_index" t-esc="y"/>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <!-- Asset sections before total -->
+                                    <t t-foreach="assetSections" t-as="sec" t-key="sec.key">
+                                        <tr class="fw-semibold">
+                                            <td t-esc="sec.label"/>
+                                            <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                <td class="text-end"
+                                                    t-esc="getSectionTotal(d, sec.key)"/>
+                                            </t>
+                                        </tr>
+                                        <t t-foreach="getAccounts(sec.key)" t-as="acc" t-key="acc_index">
+                                            <tr>
+                                                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                                                <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                    <td class="text-end small"
+                                                        t-esc="getAmount(d, sec.key, acc.name)"/>
+                                                </t>
+                                            </tr>
+                                        </t>
+                                    </t>
+
+                                    <tr class="table-light fw-bold">
+                                        <td>Total Current Assets</td>
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                            <td class="text-end"
+                                                t-esc="d.total_current_asset"/>
+                                        </t>
+                                    </tr>
+
+                                    <!-- Asset sections after total (Fixed / Non-current) -->
+                                    <t t-foreach="assetSectionsAfter" t-as="sec" t-key="sec.key">
+                                        <tr class="fw-semibold">
+                                            <td t-esc="sec.label"/>
+                                            <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                <td class="text-end"
+                                                    t-esc="getSectionTotal(d, sec.key)"/>
+                                            </t>
+                                        </tr>
+                                        <t t-foreach="getAccounts(sec.key)" t-as="acc" t-key="acc_index">
+                                            <tr>
+                                                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                                                <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                    <td class="text-end small"
+                                                        t-esc="getAmount(d, sec.key, acc.name)"/>
+                                                </t>
+                                            </tr>
+                                        </t>
+                                    </t>
+
+                                    <tr class="table-primary fw-bold">
+                                        <td>TOTAL ASSETS</td>
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                            <td class="text-end"
+                                                t-esc="d.total_assets"/>
+                                        </t>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- LIABILITIES + EQUITY -->
+                <div class="col-lg-6">
+                    <div class="card border-0 shadow-sm mb-3">
+                        <div class="card-header bg-danger text-white fw-bold">
+                            LIABILITIES
+                        </div>
+                        <div class="card-body p-0">
+                            <table class="table table-sm mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Account</th>
+                                        <th class="text-end"
+                                            t-foreach="state.year" t-as="y"
+                                            t-key="y_index" t-esc="y"/>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-foreach="liabilitySections" t-as="sec" t-key="sec.key">
+                                        <tr class="fw-semibold">
+                                            <td t-esc="sec.label"/>
+                                            <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                <td class="text-end"
+                                                    t-esc="getSectionTotal(d, sec.key)"/>
+                                            </t>
+                                        </tr>
+                                        <t t-foreach="getAccounts(sec.key)" t-as="acc" t-key="acc_index">
+                                            <tr>
+                                                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                                                <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                    <td class="text-end small"
+                                                        t-esc="getAmount(d, sec.key, acc.name)"/>
+                                                </t>
+                                            </tr>
+                                        </t>
+                                    </t>
+
+                                    <tr class="table-light fw-bold">
+                                        <td>Total Current Liabilities</td>
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                            <td class="text-end"
+                                                t-esc="d.total_current_liability"/>
+                                        </t>
+                                    </tr>
+
+                                    <t t-foreach="liabilitySectionsAfter" t-as="sec" t-key="sec.key">
+                                        <tr class="fw-semibold">
+                                            <td t-esc="sec.label"/>
+                                            <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                <td class="text-end"
+                                                    t-esc="getSectionTotal(d, sec.key)"/>
+                                            </t>
+                                        </tr>
+                                        <t t-foreach="getAccounts(sec.key)" t-as="acc" t-key="acc_index">
+                                            <tr>
+                                                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                                                <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                    <td class="text-end small"
+                                                        t-esc="getAmount(d, sec.key, acc.name)"/>
+                                                </t>
+                                            </tr>
+                                        </t>
+                                    </t>
+
+                                    <tr class="table-danger fw-bold">
+                                        <td>TOTAL LIABILITIES</td>
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                            <td class="text-end"
+                                                t-esc="d.total_liability"/>
+                                        </t>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card border-0 shadow-sm">
+                        <div class="card-header bg-success text-white fw-bold">
+                            EQUITY
+                        </div>
+                        <div class="card-body p-0">
+                            <table class="table table-sm mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Account</th>
+                                        <th class="text-end"
+                                            t-foreach="state.year" t-as="y"
+                                            t-key="y_index" t-esc="y"/>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td>Current Earnings</td>
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                            <td class="text-end"
+                                                t-esc="d.total_earnings"/>
+                                        </t>
+                                    </tr>
+
+                                    <t t-foreach="equitySectionsBefore" t-as="sec" t-key="sec.key">
+                                        <tr class="fw-semibold">
+                                            <td t-esc="sec.label"/>
+                                            <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                <td class="text-end"
+                                                    t-esc="getSectionTotal(d, sec.key)"/>
+                                            </t>
+                                        </tr>
+                                        <t t-foreach="getAccounts(sec.key)" t-as="acc" t-key="acc_index">
+                                            <tr>
+                                                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                                                <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                    <td class="text-end small"
+                                                        t-esc="getAmount(d, sec.key, acc.name)"/>
+                                                </t>
+                                            </tr>
+                                        </t>
+                                    </t>
+
+                                    <tr class="table-light fw-bold">
+                                        <td>Total Unallocated Earnings</td>
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                            <td class="text-end"
+                                                t-esc="d.total_unallocated_earning"/>
+                                        </t>
+                                    </tr>
+
+                                    <t t-foreach="equitySectionsAfter" t-as="sec" t-key="sec.key">
+                                        <tr class="fw-semibold">
+                                            <td t-esc="sec.label"/>
+                                            <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                <td class="text-end"
+                                                    t-esc="getSectionTotal(d, sec.key)"/>
+                                            </t>
+                                        </tr>
+                                        <t t-foreach="getAccounts(sec.key)" t-as="acc" t-key="acc_index">
+                                            <tr>
+                                                <td class="ps-4 small text-muted" t-esc="acc.name"/>
+                                                <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                                    <td class="text-end small"
+                                                        t-esc="getAmount(d, sec.key, acc.name)"/>
+                                                </t>
+                                            </tr>
+                                        </t>
+                                    </t>
+
+                                    <tr class="table-success fw-bold">
+                                        <td>TOTAL EQUITY</td>
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                            <td class="text-end"
+                                                t-esc="d.total_equity"/>
+                                        </t>
+                                    </tr>
+                                    <tr class="table-dark text-white fw-bold">
+                                        <td>LIABILITIES + EQUITY</td>
+                                        <t t-foreach="state.datas" t-as="d" t-key="d_index">
+                                            <td class="text-end"
+                                                t-esc="d.total_balance"/>
+                                        </t>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </t>
+
+</templates>

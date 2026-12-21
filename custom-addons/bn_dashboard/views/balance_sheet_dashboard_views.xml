@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Client action -->
+    <record id="action_balance_sheet_dashboard" model="ir.actions.client">
+        <field name="name">Balance Sheet Dashboard</field>
+        <field name="tag">balance_sheet_dashboard</field>
+    </record>
+
+    <!-- Menu entry under the existing Dashboard root -->
+    <menuitem id="menu_balance_sheet_dashboard"
+              name="Balance Sheet"
+              parent="menu_dashboard_root"
+              action="action_balance_sheet_dashboard"
+              groups="bn_dashboard.group_balance_sheet_dashboard_user"
+              sequence="2"/>
+</odoo>
