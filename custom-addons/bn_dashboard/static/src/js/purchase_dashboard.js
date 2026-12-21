@@ -107,6 +107,10 @@ class PurchaseDashboard extends Component {
         await this.load_data();
     }
 
+    isVendorSelected(vendorId) {
+        return String(this.state.partner_id) === String(vendorId);
+    }
+
     async openAllOrders() {
         const act = await this.orm.call(
             "bn.purchase.dashboard",

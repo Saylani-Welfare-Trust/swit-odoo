@@ -37,7 +37,7 @@
                             <option value="">All Vendors</option>
                             <t t-foreach="state.vendors" t-as="v" t-key="v.id">
                                 <option t-att-value="v.id"
-                                        t-att-selected="String(state.partner_id) === String(v.id)"
+                                        t-att-selected="isVendorSelected(v.id)"
                                         t-esc="v.name"/>
                             </t>
                         </select>
@@ -136,8 +136,8 @@
                                             <div class="small text-muted mb-1" style="font-size: 10px;"
                                                  t-esc="t.amount"/>
                                             <div class="bg-primary rounded-top"
-                                                 t-attf-style="height: #{t.height_pct}%; min-height: 3px; opacity: 0.85;"
-                                                 t-att-title="`${t.count} orders · ${t.amount}`"/>
+                                                t-attf-style="height: #{t.height_pct}%; min-height: 3px; opacity: 0.85;"
+                                                t-att-title="t.count + ' orders · ' + t.amount"/>
                                             <div class="small text-muted mt-1" style="font-size: 10px;"
                                                  t-esc="t.label"/>
                                         </div>
