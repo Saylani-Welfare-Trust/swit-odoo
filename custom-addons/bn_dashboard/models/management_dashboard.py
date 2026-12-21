@@ -64,7 +64,9 @@ class BnManagementDashboard(models.AbstractModel):
 
     @api.model
     def get_cards(self, date_from=None, date_to=None, segment_type=None,
-                  segment_l1=None, segment_l2=None, segment_l3=None, segment_l4=None):
+                  segment_l1=None, segment_l2=None, segment_l3=None, segment_l4=None,
+                  province_id=None, city_id=None, zone_id=None, config_id=None,
+                  category_id=None, amount_min=None, amount_max=None):
         user, cards = self.env.user, []
         segment_id = segment_l4 or segment_l3 or segment_l2 or segment_l1 or False
         for card in self._CARDS:
@@ -174,9 +176,12 @@ class BnManagementDashboard(models.AbstractModel):
                            {'label': 'Available Boxes', 'value': kpi.get('available', 0)},
                            {'label': 'Not Collected', 'value': kpi.get('not_collected_count', 0)}]
             elif key == 'pos_order':
-                pos_domain = self.env['pos.order']._get_order_domain(date_from=date_from, segment_id=segment_id, segment_type=segment_type)
-                if date_to:
-                    pos_domain += [('date_order', '<=', date_to + ' 23:59:59')]
+                pos_domain = self.env['pos.order']._get_order_domain(
+                    config_id=config_id, date_from=date_from, date_to=date_to,
+                    province_id=province_id, city_id=city_id, zone_id=zone_id,
+                    segment_id=segment_id, segment_type=segment_type)
+                pos_domain = self.env['pos.order']._apply_dashboard_filters(
+                    pos_domain, category_id=category_id, amount_min=amount_min, amount_max=amount_max)
                 order_summary = self._model_summary('pos.order', pos_domain, 'amount_total')
                 Pos = self.env['pos.order']
                 top_customers = Pos.get_the_top_customer(date_from=date_from, date_to=date_to, segment_id=segment_id, segment_type=segment_type)

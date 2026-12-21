@@ -78,3 +78,11 @@
     }
     .o_mgmt_other > h4 { font-size: 1.05rem; font-weight: 650; color: #344256; }
 }
+
+.o_management_dashboard {
+    .o_mgmt_filters {
+        .form-label { display: block; margin-bottom: 5px; color: #7b8794; font-size: .70rem; font-weight: 700; letter-spacing: .035em; text-transform: uppercase; }
+        .form-control, .form-select { min-height: 40px; border-color: #e1e5ea; border-radius: 8px; font-size: .88rem; }
+        .form-control:focus, .form-select:focus { border-color: #8c83b5; box-shadow: 0 0 0 .15rem rgba(112, 99, 155, .12); }
+    }
+}
