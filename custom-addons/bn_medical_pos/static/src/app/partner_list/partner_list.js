@@ -102,7 +102,7 @@ patch(PartnerListScreen.prototype, {
             const regId = partnerData.primary_registration_id || "";
             this.notification.add(
                 existing
-                    ? sprintf(_t("%s (%s) is already a registered donee: tagged as patient."), partner.name, regId)
+                    ? sprintf(_t("%s (%s) already has a profile with this contact number or CNIC: tagged as patient."), partner.name, regId)
                     : sprintf(_t("Patient %s registered (%s)."), partner.name, regId),
                 4000
             );

@@ -3,6 +3,7 @@
 import { AbstractAwaitablePopup } from "@point_of_sale/app/popup/abstract_awaitable_popup";
 import { usePos } from "@point_of_sale/app/store/pos_hook";
 import { useService } from "@web/core/utils/hooks";
+import { sprintf } from "@web/core/utils/strings";
 import { debounce } from "@web/core/utils/timing";
 import { _t } from "@web/core/l10n/translation";
 import { onMounted, useRef, useState } from "@odoo/owl";
@@ -174,10 +175,14 @@ export class PatientPopup extends AbstractAwaitablePopup {
         if (!form.name.trim()) {
             return _t("Please enter the patient's name.");
         }
-        if (!/^\d{10}$/.test(form.mobile)) {
+        // one of the two is enough
+        if (!form.mobile && !form.cnic_no) {
+            return _t("Please enter the contact number or the CNIC.");
+        }
+        if (form.mobile && !/^\d{10}$/.test(form.mobile)) {
             return _t("Contact number must contain exactly 10 digits.");
         }
-        if (!/^\d{5}-\d{7}-\d$/.test(form.cnic_no)) {
+        if (form.cnic_no && !/^\d{5}-\d{7}-\d$/.test(form.cnic_no)) {
             return _t("CNIC must be in the format XXXXX-XXXXXXX-X.");
         }
         if (!form.date_of_birth) {
@@ -211,24 +216,42 @@ export class PatientPopup extends AbstractAwaitablePopup {
             this.props.close({ confirmed: true, payload: result });
         } catch (error) {
             if (isConnectionLost(error)) {
-                this.props.close({ confirmed: true, payload: this.registerOffline(vals) });
-                return;
+                const payload = this.registerOffline(vals);
+                if (!payload.error) {
+                    this.props.close({ confirmed: true, payload });
+                    return;
+                }
+                this.state.error = payload.error;
+            } else {
+                this.state.error = this.errorMessage(error);
             }
-            this.state.error = this.errorMessage(error);
             this.state.saving = false;
         }
     }
 
     /**
-     * Offline: the patient with this CNIC kept on this counter, else a patient
-     * kept here until the server registers it with its first order.
+     * Offline: the patient with this CNIC (or this mobile, when no CNIC is given)
+     * kept on this counter, else a patient kept here until the server registers
+     * it with its first order.
      */
     registerOffline(vals) {
-        const known = Object.values(this.pos.db.partner_by_id || {}).find(
-            (partner) => isMedicalPatient(partner) && partner.cnic_no === vals.cnic_no
+        const patients = Object.values(this.pos.db.partner_by_id || {}).filter(isMedicalPatient);
+        const known = patients.find((partner) =>
+            vals.cnic_no ? partner.cnic_no === vals.cnic_no : partner.mobile === vals.mobile
         );
         if (known) {
             return { partner: known, existing: true, offline: true };
+        }
+        // the number of a patient with another CNIC: the server would refuse it
+        const other = vals.mobile && patients.find((partner) => partner.mobile === vals.mobile && partner.cnic_no);
+        if (other) {
+            return {
+                error: sprintf(
+                    _t("Contact number %s belongs to %s, who has another CNIC. Correct it, or leave it empty to register with the CNIC only."),
+                    vals.mobile,
+                    other.name
+                ),
+            };
         }
         const partner = this.pos.bnSaveOfflinePartner(vals, {
             kind: "patient",

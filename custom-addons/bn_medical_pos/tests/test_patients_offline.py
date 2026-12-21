@@ -110,6 +110,17 @@ class TestPatientsOffline(TransactionCase):
         _result, order = self._sync(self._ui(info, -502))
         self.assertEqual(order.partner_id, known, 'the person known by CNIC, no duplicate')
 
+    def test_offline_patient_with_the_mobile_of_a_donor(self):
+        """Registered offline with a mobile only: the donor who has it becomes the patient."""
+        donor = self.env['res.partner'].create({
+            'name': 'MHO Donor', 'mobile': '3066666666',
+            'category_id': [(6, 0, self.env.ref('bn_profile_management.donor_partner_category').ids)]})
+        info = {'ref': 'mho-ref-e', 'kind': 'patient', 'vals': {
+            'name': 'MHO Donor', 'mobile': '3066666666', 'cnic_no': '', 'date_of_birth': '1990-01-01'}}
+        _result, order = self._sync(self._ui(info, -505))
+        self.assertEqual(order.partner_id, donor)
+        self.assertTrue(donor.filtered_domain(self.env['res.partner']._mh_patient_domain()))
+
     def test_order_kept_when_the_offline_patient_is_refused(self):
         info = {'ref': 'mho-ref-c', 'kind': 'patient', 'vals': {
             'name': 'MHO Bad', 'mobile': '12', 'cnic_no': '1', 'date_of_birth': '1990-01-01'}}

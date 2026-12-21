@@ -6,7 +6,7 @@
 // found while the server cannot be reached. A patient registered offline is
 // kept on this counter with a temporary id and travels with its orders: the
 // server registers the patient when it receives the first one (the person
-// already known by CNIC becomes the patient instead of a duplicate) and the
+// already known by CNIC or mobile becomes the patient, not a duplicate) and the
 // counter swaps in the real contact.
 
 import { patch } from "@web/core/utils/patch";
