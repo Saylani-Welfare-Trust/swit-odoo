@@ -95,7 +95,12 @@ class BnManagementDashboard(models.AbstractModel):
                 counts = {r.get('key'): r.get('count', 0) for r in data.get('state_chart', [])}
                 metrics = [{'label': label, 'value': counts.get(state, 0)} for label, state in
                            [('Draft', 'not_received'), ('Slaughter', 'slaughtered'), ('Cutting', 'cutting'), ('Split', 'material_request'), ('Done', 'done')]]
-                move_domain = [('purchase_line_id', '!=', False), ('state', '=', 'done')]
+                move_domain = [
+                    ('purchase_line_id', '!=', False),
+                    ('state', '=', 'done'),
+                    # Only include purchase movements for products marked as livestock.
+                    ('product_id.is_livestock', '=', True),
+                ]
                 if date_from:
                     move_domain.append(('date', '>=', date_from + ' 00:00:00'))
                 if date_to:
