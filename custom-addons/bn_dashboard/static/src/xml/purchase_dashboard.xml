@@ -1,0 +1,340 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="bn_dashboard.PurchaseDashboard">
+        <div class="o_bn_purchase_dashboard container-fluid p-3">
+
+            <!-- ===== Top Action + Filter bar ===== -->
+            <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+                <div class="d-flex flex-wrap align-items-end gap-2">
+                    <div>
+                        <label class="form-label small text-muted">From</label>
+                        <input type="date" class="form-control form-control-sm"
+                               name="start_date" t-att-value="state.date_from"
+                               t-on-change="onDateChange"/>
+                    </div>
+                    <div>
+                        <label class="form-label small text-muted">To</label>
+                        <input type="date" class="form-control form-control-sm"
+                               name="end_date" t-att-value="state.date_to"
+                               t-on-change="onDateChange"/>
+                    </div>
+                    <div>
+                        <label class="form-label small text-muted d-block">Quick</label>
+                        <div class="btn-group btn-group-sm">
+                            <button class="btn btn-outline-secondary" data-value="month" t-on-click="onQuickDate">This Month</button>
+                            <button class="btn btn-outline-secondary" data-value="quarter" t-on-click="onQuickDate">This Quarter</button>
+                            <button class="btn btn-outline-secondary" data-value="year" t-on-click="onQuickDate">This Year</button>
+                            <button class="btn btn-outline-secondary" data-value="last-month" t-on-click="onQuickDate">Last Month</button>
+                            <button class="btn btn-outline-secondary" data-value="last-quarter" t-on-click="onQuickDate">Last Quarter</button>
+                            <button class="btn btn-outline-secondary" data-value="last-year" t-on-click="onQuickDate">Last Year</button>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="form-label small text-muted d-block">Vendor</label>
+                        <select class="form-select form-select-sm" style="min-width: 180px;"
+                                t-on-change="onVendorChange">
+                            <option value="">All Vendors</option>
+                            <t t-foreach="state.vendors" t-as="v" t-key="v.id">
+                                <option t-att-value="v.id"
+                                        t-att-selected="String(state.partner_id) === String(v.id)"
+                                        t-esc="v.name"/>
+                            </t>
+                        </select>
+                    </div>
+                </div>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-primary btn-sm" t-on-click="openNewRfq">
+                        <i class="fa fa-plus me-1"/> New RFQ
+                    </button>
+                    <button class="btn btn-outline-primary btn-sm" t-on-click="openAllOrders">
+                        <i class="fa fa-list me-1"/> All Orders
+                    </button>
+                </div>
+            </div>
+
+            <!-- ===== State Tabs ===== -->
+            <ul class="nav nav-pills mb-3">
+                <t t-foreach="stateTabs" t-as="tab" t-key="tab.key">
+                    <li class="nav-item">
+                        <a href="#"
+                           t-attf-class="nav-link #{state.active_tab === tab.key ? 'active' : ''}"
+                           t-on-click="() => this.onTabChange(tab.key)"
+                           t-esc="tab.label"/>
+                    </li>
+                </t>
+            </ul>
+
+            <!-- ===== Loading ===== -->
+            <div class="text-center text-muted py-5" t-if="state.loading">
+                <i class="fa fa-spinner fa-spin fa-2x"/>
+                <div class="mt-2">Loading purchase data…</div>
+            </div>
+
+            <t t-if="state.data and !state.loading">
+
+                <!-- ===== KPI Cards ===== -->
+                <div class="row g-2 mb-3">
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm h-100">
+                            <div class="card-body text-center">
+                                <div class="text-muted small">Total Spend</div>
+                                <div class="h4 mb-1 text-primary">
+                                    <t t-esc="state.data.currency"/> <t t-esc="state.data.total_amount"/>
+                                </div>
+                                <div class="small text-muted">
+                                    Untaxed: <t t-esc="state.data.untaxed_amount"/> ·
+                                    Tax: <t t-esc="state.data.tax_amount"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm h-100">
+                            <div class="card-body text-center">
+                                <div class="text-muted small">Purchase Orders</div>
+                                <div class="h4 mb-1 text-success" t-esc="state.data.order_count"/>
+                                <div class="small text-muted">
+                                    Avg: <t t-esc="state.data.avg_order"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm h-100">
+                            <div class="card-body text-center">
+                                <div class="text-muted small">Total Qty Ordered</div>
+                                <div class="h4 mb-1 text-info" t-esc="state.data.total_qty"/>
+                                <div class="small text-muted">All products in period</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm h-100">
+                            <div class="card-body text-center">
+                                <div class="text-muted small">Pending Receipts</div>
+                                <div class="h4 mb-1 text-warning" t-esc="state.data.pending_receipts_count"/>
+                                <div class="small text-muted">
+                                    Value: <t t-esc="state.data.currency"/> <t t-esc="state.data.pending_receipts_amount"/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===== Trend + State Breakdown ===== -->
+                <div class="row g-3 mb-3">
+                    <!-- Monthly Spend Trend -->
+                    <div class="col-lg-7">
+                        <div class="card border-0 shadow-sm h-100">
+                            <div class="card-header bg-white fw-bold">Monthly Spend Trend</div>
+                            <div class="card-body">
+                                <div class="d-flex align-items-end justify-content-between"
+                                     style="height: 200px; gap: 8px;">
+                                    <t t-foreach="state.data.trend" t-as="t" t-key="t_index">
+                                        <div class="flex-fill text-center d-flex flex-column justify-content-end h-100">
+                                            <div class="small text-muted mb-1" style="font-size: 10px;"
+                                                 t-esc="t.amount"/>
+                                            <div class="bg-primary rounded-top"
+                                                 t-attf-style="height: #{t.height_pct}%; min-height: 3px; opacity: 0.85;"
+                                                 t-att-title="`${t.count} orders · ${t.amount}`"/>
+                                            <div class="small text-muted mt-1" style="font-size: 10px;"
+                                                 t-esc="t.label"/>
+                                        </div>
+                                    </t>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- State Breakdown -->
+                    <div class="col-lg-5">
+                        <div class="card border-0 shadow-sm h-100">
+                            <div class="card-header bg-white fw-bold">Orders by Status</div>
+                            <div class="card-body p-0">
+                                <table class="table table-sm mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Status</th>
+                                            <th class="text-end">Count</th>
+                                            <th class="text-end">Amount</th>
+                                            <th style="width: 90px;">Share</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="state.data.state_rows" t-as="s" t-key="s.state">
+                                            <tr>
+                                                <td t-esc="s.label"/>
+                                                <td class="text-end" t-esc="s.count"/>
+                                                <td class="text-end" t-esc="s.amount"/>
+                                                <td>
+                                                    <div class="progress" style="height: 8px;">
+                                                        <div class="progress-bar bg-primary"
+                                                             t-attf-style="width: #{s.pct}%"/>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===== Top Vendors + Top Products ===== -->
+                <div class="row g-3 mb-3">
+                    <div class="col-lg-6">
+                        <div class="card border-0 shadow-sm h-100">
+                            <div class="card-header bg-white fw-bold">Top Vendors</div>
+                            <div class="card-body p-0">
+                                <table class="table table-sm table-hover mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Vendor</th>
+                                            <th class="text-end">Orders</th>
+                                            <th class="text-end">Amount</th>
+                                            <th style="width: 110px;">Share</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-if="!state.data.top_vendors.length">
+                                            <td colspan="4" class="text-center text-muted py-3">No data</td>
+                                        </tr>
+                                        <t t-foreach="state.data.top_vendors" t-as="v" t-key="v_index">
+                                            <tr>
+                                                <td class="text-truncate" style="max-width: 220px;" t-esc="v.name"/>
+                                                <td class="text-end" t-esc="v.count"/>
+                                                <td class="text-end" t-esc="v.amount"/>
+                                                <td>
+                                                    <div class="d-flex align-items-center gap-1">
+                                                        <div class="progress flex-grow-1" style="height: 8px;">
+                                                            <div class="progress-bar bg-success"
+                                                                 t-attf-style="width: #{v.pct}%"/>
+                                                        </div>
+                                                        <span class="small text-muted" t-esc="v.pct + '%'"/>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-6">
+                        <div class="card border-0 shadow-sm h-100">
+                            <div class="card-header bg-white fw-bold">Top Purchased Products</div>
+                            <div class="card-body p-0">
+                                <table class="table table-sm table-hover mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Product</th>
+                                            <th class="text-end">Qty</th>
+                                            <th class="text-end">Subtotal</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-if="!state.data.top_products.length">
+                                            <td colspan="3" class="text-center text-muted py-3">No data</td>
+                                        </tr>
+                                        <t t-foreach="state.data.top_products" t-as="p" t-key="p_index">
+                                            <tr>
+                                                <td class="text-truncate" style="max-width: 260px;" t-esc="p.name"/>
+                                                <td class="text-end" t-esc="p.qty_display"/>
+                                                <td class="text-end fw-semibold" t-esc="p.subtotal"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===== Recent Orders + Pending Orders ===== -->
+                <div class="row g-3">
+                    <div class="col-lg-6">
+                        <div class="card border-0 shadow-sm h-100">
+                            <div class="card-header bg-white fw-bold">Recent Purchase Orders</div>
+                            <div class="card-body p-0" style="max-height: 360px; overflow-y: auto;">
+                                <table class="table table-sm table-hover mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Order</th>
+                                            <th>Vendor</th>
+                                            <th>Date</th>
+                                            <th>Status</th>
+                                            <th class="text-end">Total</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-if="!state.data.recent_orders.length">
+                                            <td colspan="5" class="text-center text-muted py-3">No orders</td>
+                                        </tr>
+                                        <t t-foreach="state.data.recent_orders" t-as="o" t-key="o.id">
+                                            <tr class="cursor-pointer" t-on-click="() => this.openOrder(o.id)">
+                                                <td class="fw-semibold text-primary" t-esc="o.name"/>
+                                                <td class="text-truncate" style="max-width: 160px;" t-esc="o.partner"/>
+                                                <td t-esc="o.date_order"/>
+                                                <td>
+                                                    <span t-attf-class="badge #{stateBadgeClass(o.state)}"
+                                                          t-esc="o.state_label"/>
+                                                </td>
+                                                <td class="text-end fw-semibold" t-esc="o.amount_total"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-6">
+                        <div class="card border-0 shadow-sm h-100">
+                            <div class="card-header bg-white fw-bold">Pending / Action Needed</div>
+                            <div class="card-body p-0" style="max-height: 360px; overflow-y: auto;">
+                                <table class="table table-sm table-hover mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Order</th>
+                                            <th>Vendor</th>
+                                            <th>Status</th>
+                                            <th>Receipt</th>
+                                            <th class="text-end">Total</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-if="!state.data.pending_orders.length">
+                                            <td colspan="5" class="text-center text-muted py-3">Nothing pending</td>
+                                        </tr>
+                                        <t t-foreach="state.data.pending_orders" t-as="o" t-key="o.id">
+                                            <tr class="cursor-pointer" t-on-click="() => this.openOrder(o.id)">
+                                                <td class="fw-semibold text-primary" t-esc="o.name"/>
+                                                <td class="text-truncate" style="max-width: 150px;" t-esc="o.partner"/>
+                                                <td>
+                                                    <span t-attf-class="badge #{stateBadgeClass(o.state)}"
+                                                          t-esc="o.state_label"/>
+                                                </td>
+                                                <td>
+                                                    <span t-if="o.receipt_status"
+                                                          t-attf-class="badge #{receiptBadgeClass(o.receipt_status)}"
+                                                          t-esc="o.receipt_status"/>
+                                                    <span t-else="" class="text-muted small">—</span>
+                                                </td>
+                                                <td class="text-end fw-semibold" t-esc="o.amount_total"/>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </t>
+        </div>
+    </t>
+
+</templates>
