@@ -478,13 +478,46 @@ class TestMedicalFlow(MedicalCase):
             'groups_id': [(6, 0, [self.env.ref('base.group_user').id, self.env.ref('bn_medical_pos.group_medical_manager').id])]})
         self.assertIn('name="price_unit"', self.env['medical.prescription'].with_user(manager).get_view(view.id)['arch'])
 
-    def test_approval_without_stop_negative_stock(self):
-        """Stop Negative Stock off: no stock is needed on hand to prescribe."""
+    def test_approval_needs_stock_without_stop_negative_stock(self):
+        """Stop Negative Stock off lets the stock go below zero elsewhere, not a prescription."""
         self.env.company.stop_negative_stock = False
         _order, prescription = self._till()
-        prescription.write({'line_ids': [(0, 0, {'product_id': self.medicine.id, 'qty': 2, 'price_unit': 50})]})
-        prescription.action_approve()
+        service = self.env['product.product'].create({
+            'name': 'Dressing', 'detailed_type': 'service', 'available_in_pos': True,
+            'pos_categ_ids': [(6, 0, self.medicine.pos_categ_ids.ids)]})
+        prescription.write({'line_ids': [(0, 0, {'product_id': product.id, 'qty': 2, 'price_unit': 50})
+                                         for product in (self.medicine, service)]})
+        for on_hand in (0, -3):
+            if on_hand:
+                self._stock(on_hand)
+            with self.assertRaises(UserError) as refused:
+                prescription.with_user(self.doctor_user).action_approve()
+            self.assertIn('Paracetamol', str(refused.exception))
+            self.assertNotIn('Dressing', str(refused.exception), "a service has no stock")
+            self.assertEqual(prescription.state, 'draft')
+        self._stock(4)  # -3 + 4 = 1
+        prescription.with_user(self.doctor_user).action_approve()
         self.assertEqual(prescription.state, 'approved')
+
+    def test_buttons_of_the_previous_prescriptions_and_referrals(self):
+        _order, prescription = self._till()
+        as_doctor = prescription.with_user(self.doctor_user)
+        self.assertEqual((as_doctor.previous_count, as_doctor.referral_count), (0, 0), "no button")
+        mine, others = self._approved(), self._approved(doctor=self.other_doctor)
+        self._refer(prescription, self.doctor_user, self.other_doctor)
+        self._return(prescription, self.other_user, 'Healed')
+        self.assertEqual((as_doctor.previous_count, as_doctor.referral_count), (2, 1))
+        # a doctor can't open the other doctors' prescriptions: a popup with the summary
+        for action, field in ((as_doctor.action_open_previous(), 'previous_prescriptions'),
+                              (as_doctor.action_open_referrals(), 'referral_ids')):
+            self.assertEqual((action['res_id'], action['target']), (prescription.id, 'new'))
+            self.assertIn('name="%s"' % field, as_doctor.get_view(action['views'][0][0], 'form')['arch'])
+        # an administrator opens the list
+        manager = self.env['res.users'].create({
+            'name': 'MH Admin', 'login': 'mh_admin_buttons', 'all_nodes': True,
+            'groups_id': [(6, 0, [self.env.ref('base.group_user').id, self.env.ref('bn_medical_pos.group_medical_manager').id])]})
+        action = prescription.with_user(manager).action_open_previous()
+        self.assertEqual(self.env['medical.prescription'].with_user(manager).search(action['domain']), mine | others)
 
     def test_doctor_chooses_the_location(self):
         self.env.company.stop_negative_stock = True

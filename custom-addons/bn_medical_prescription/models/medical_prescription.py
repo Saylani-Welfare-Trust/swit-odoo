@@ -75,6 +75,9 @@ class MedicalPrescription(models.Model):
 
     previous_prescriptions = fields.Html(
         'Previous Prescriptions', compute='_compute_previous_prescriptions', sanitize=False)
+    # the buttons beside Patient, shown when there are any
+    previous_count = fields.Integer('Prescriptions', compute='_compute_previous_prescriptions')
+    referral_count = fields.Integer('Referral Count', compute='_compute_referral_count', compute_sudo=True)
 
     line_ids = fields.One2many('medical.prescription.line', 'prescription_id', 'Products', copy=True)
     amount_total = fields.Monetary('Total', compute='_compute_amount_total', store=True)
@@ -110,35 +113,50 @@ class MedicalPrescription(models.Model):
             is_open = any(not referral.returned_date for referral in referrals)
             prescription.referral_state = ('referred' if is_open else 'returned') if referrals else False
 
+    @api.depends('referral_ids')
+    def _compute_referral_count(self):
+        for prescription in self:
+            prescription.referral_count = len(prescription.referral_ids)
+
+    @api.model
+    def _user_sees_all(self):
+        """The users who see the prescriptions of every doctor (same as the record rules)"""
+        user = self.env.user
+        return user.has_group(MEDICAL_MANAGER) or (
+            user.has_group('base.group_system') and not user.has_group(MEDICAL_DOCTOR))
+
+    def _get_previous_prescriptions(self):
+        """What was prescribed to the patient before, by any doctor of the company, the latest first; and those
+        the user's own doctors referred to another doctor: hidden from them. Both as superuser, a doctor has no
+        access to the other doctors' prescriptions: only for the summary."""
+        self.ensure_one()
+        user = self.env.user
+        current = self.sudo()
+        nothing = current.browse()
+        patient = current.partner_id._origin
+        if not patient or not any(user.has_group(group) for group in (MEDICAL_USER, MEDICAL_DOCTOR)):
+            return nothing, nothing
+        domain = [
+            ('partner_id', '=', patient.id),
+            ('company_id', '=', current.company_id.id),
+            ('state', 'in', ('approved', 'billed')),
+            ('id', '!=', current._origin.id),
+        ]
+        if current.approved_date:
+            domain.append(('approved_date', '<', current.approved_date))
+        previous = current.search(domain, order='approved_date desc, id desc')
+        hidden = nothing if self._user_sees_all() else previous.filtered(
+            lambda p: user in p.referrer_ids.user_ids and user not in p.doctor_id.user_ids)
+        return previous - hidden, hidden
+
+    # not with compute_sudo, which doesn't go with a field that depends on the user
     @api.depends('partner_id', 'company_id', 'approved_date')
     @api.depends_context('uid')
     def _compute_previous_prescriptions(self):
-        """What was prescribed to the patient before, by any doctor of the company, for the doctor to see.
-        The prescriptions the user's own doctors referred to another doctor stay hidden from them: only counted.
-        Read as superuser: a doctor has no access to the other doctors' prescriptions, only to this summary
-        (not with compute_sudo, which doesn't go with a field that depends on the user)."""
-        user = self.env.user
-        is_doctor = user.has_group(MEDICAL_DOCTOR)
-        # the users of the record rules who see every prescription
-        sees_all = user.has_group(MEDICAL_MANAGER) or (user.has_group('base.group_system') and not is_doctor)
         for prescription in self:
+            previous, hidden = prescription._get_previous_prescriptions()
+            prescription.previous_count = len(previous)
             prescription.previous_prescriptions = False
-            current = prescription.sudo()
-            patient = current.partner_id._origin
-            if not patient or not (is_doctor or user.has_group(MEDICAL_USER)):
-                continue
-            domain = [
-                ('partner_id', '=', patient.id),
-                ('company_id', '=', current.company_id.id),
-                ('state', 'in', ('approved', 'billed')),
-                ('id', '!=', current._origin.id),
-            ]
-            if current.approved_date:
-                domain.append(('approved_date', '<', current.approved_date))
-            previous = current.search(domain, order='approved_date desc, id desc')
-            hidden = current.browse() if sees_all else previous.filtered(
-                lambda p: user in p.referrer_ids.user_ids and user not in p.doctor_id.user_ids)
-            previous -= hidden
             if previous or hidden:
                 prescription.previous_prescriptions = self.env['ir.qweb'].sudo()._render(
                     'bn_medical_prescription.previous_prescriptions', {
@@ -307,11 +325,9 @@ class MedicalPrescription(models.Model):
         return products.with_company(self.company_id).with_context(**context)
 
     def _check_on_hand(self):
-        """Stock-tracked products must be on hand at the counter's location"""
+        """Stock-tracked products must be on hand at the prescription's location. Always, also when the
+        company lets its stock go below zero (Stop Negative Stock off)"""
         for prescription in self.sudo():
-            # only with Stop Negative Stock: otherwise stock may go below zero
-            if not prescription.company_id.stop_negative_stock:
-                continue
             products = prescription.line_ids.product_id.filtered(lambda p: p.detailed_type == 'product')
             empty = prescription._stock_products(products).filtered(lambda p: p.qty_available <= 0)
             if empty:
@@ -390,6 +406,30 @@ class MedicalPrescription(models.Model):
             'type': 'ir.actions.act_window', 'name': _('Patient'), 'res_model': 'mh.patient',
             'res_id': self.partner_id.id, 'view_mode': 'form', 'views': [(False, 'form')],
         }
+
+    def _action_popup(self, name, view):
+        """A part of this prescription in a popup, read only"""
+        self.ensure_one()
+        view = self.env.ref('bn_medical_prescription.%s' % view)
+        return {
+            'type': 'ir.actions.act_window', 'name': name, 'res_model': self._name, 'res_id': self.id,
+            'view_mode': 'form', 'views': [(view.id, 'form')], 'target': 'new',
+        }
+
+    def action_open_previous(self):
+        """The previous prescriptions of the patient: the list, for the users who can open them all;
+        a doctor can't open the other doctors' prescriptions and gets the summary"""
+        self.ensure_one()
+        if not self._user_sees_all():
+            return self._action_popup(_('Previous Prescriptions'), 'medical_prescription_view_form_previous')
+        previous, _hidden = self._get_previous_prescriptions()
+        action = self.env['ir.actions.act_window']._for_xml_id('bn_medical_prescription.medical_prescription_action')
+        name = _('Previous Prescriptions')
+        action.update(name=name, display_name=name, domain=[('id', 'in', previous.ids)], context={'create': False})
+        return action
+
+    def action_open_referrals(self):
+        return self._action_popup(_('Referrals'), 'medical_prescription_view_form_referrals')
 
     def action_open_bill(self):
         self.ensure_one()
