@@ -65,6 +65,15 @@ class ManagementDashboard extends Component {
         this.action.doAction({ type: "ir.actions.client", tag: card.tag, name: card.title });
     }
 
+    onMetricClick(metric, card) {
+        // OWL requires every t-on-* expression to resolve to a function.
+        // Metrics without an action are informational and intentionally do nothing.
+        if (!metric || !metric.action) {
+            return;
+        }
+        return this.openMetric(metric, card);
+    }
+
     openMetric(metric, card) {
         if (metric.action) {
             this.action.doAction({

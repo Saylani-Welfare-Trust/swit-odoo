@@ -58,7 +58,7 @@
                         <button t-if="metric.button" class="o_mgmt_metric o_mgmt_metric_button text-start" t-on-click="() => this.openMetric(metric, card)">
                             <span class="o_mgmt_metric_label"><t t-esc="metric.label"/></span><strong class="o_mgmt_metric_value"><t t-esc="metric.value"/></strong><span class="small text-primary mt-1"><t t-esc="metric.button_label or 'View Details'"/> <i class="fa fa-external-link ms-1"/></span>
                         </button>
-                        <div t-else="" class="o_mgmt_metric" t-on-click="metric.action ? () => this.openMetric(metric, card) : undefined">
+                        <div t-else="" class="o_mgmt_metric" t-on-click="() => this.onMetricClick(metric, card)">
                             <div class="o_mgmt_metric_label"><t t-esc="metric.label"/></div>
                             <div class="o_mgmt_metric_value" t-esc="metric.value !== undefined ? metric.value : metric.count"/>
                             <div t-if="metric.amount !== undefined" class="o_mgmt_metric_amount"><span class="text-muted">Details</span><strong t-esc="metric.amount"/></div>
