@@ -7,7 +7,7 @@ from odoo.tools.date_utils import get_month, get_fiscal_year, get_quarter, subtr
 
 VIEW_TYPE = 'list' if odoo.release.version_info[0] >= 17 else 'tree'
 
-VIEW_FIELD_TYPE = 'tree'
+VIEW_FIELD_TYPE = VIEW_TYPE
 
 
 
