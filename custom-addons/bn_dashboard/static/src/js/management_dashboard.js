@@ -54,20 +54,48 @@ class ManagementDashboard extends Component {
 
     async loadCards() {
         this.state.loading = true;
+
+        // 1. Remember which cards were open before the refresh
+        const previouslyOpen = Object.keys(this.state.cardOpen || {}).filter(
+            (key) => this.state.cardOpen[key]
+        );
+
         try {
-            // Metadata only: do not calculate all dashboard KPIs on first load.
-            this.state.cards = await this.orm.call("bn.management.dashboard", "get_cards", [], {
-                ...this._filterParams(), card_keys: [],
-            });
+            // 2. Reload card metadata with the new filters
+            this.state.cards = await this.orm.call(
+                "bn.management.dashboard",
+                "get_cards",
+                [],
+                { ...this._filterParams(), card_keys: [] }
+            );
+
+            // 3. Rebuild cardOpen keeping only keys that still exist
+            const availableKeys = new Set(this.state.cards.map((c) => c.key));
+            const newCardOpen = {};
+            for (const key of previouslyOpen) {
+                if (availableKeys.has(key)) {
+                    newCardOpen[key] = true;
+                }
+            }
+            this.state.cardOpen = newCardOpen;
+
+            // Reset loaded/loading flags so metrics are fetched fresh
             this.state.cardLoaded = {};
             this.state.cardLoading = {};
-            this.state.cardOpen = {};
         } catch (error) {
             console.error("Management Dashboard: failed to load cards", error);
             this.state.cards = [];
+            this.state.cardOpen = {};
         } finally {
             this.state.loading = false;
         }
+
+        // 4. Auto-reload metrics for every card that was open
+        await Promise.all(
+            Object.keys(this.state.cardOpen)
+                .filter((key) => this.state.cardOpen[key])
+                .map((key) => this.loadCardMetrics(key, true))
+        );
     }
 
     async loadCardMetrics(key, force = false) {
