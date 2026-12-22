@@ -204,18 +204,40 @@ class PlanningProduct(models.Model):
                 raise UserError(_('%(plan)s is %(state)s: its lines cannot be changed.', plan=plan.display_name,
                                   state=dict(plan._fields['state'].selection).get(plan.state)))
 
+    def _changed_keys(self, vals, creating=False):
+        """The fields vals really changes: the form also sends fields it
+        shows but the user did not touch (Approved Qty 0, empty Remarks...).
+        A new line: those with a value; a saved line: those whose value
+        differs from what every line in self holds."""
+        keys = set()
+        for key, value in vals.items():
+            field = self._fields.get(key)
+            if creating:
+                if value or key in ('product_id', 'requested_qty') or field is None:
+                    keys.add(key)
+                continue
+            if field is None or field.type in ('one2many', 'many2many') or not self:
+                keys.add(key)
+                continue
+            new = field.convert_to_cache(value, self)
+            if any(field.convert_to_cache(line[key], line) != new for line in self):
+                keys.add(key)
+        return keys
+
     @api.model_create_multi
     def create(self, vals_list):
         if not (self.env.context.get('planning_sync') or self.env.su):
             for vals in vals_list:
                 plan = self.env['monthly.planning'].browse(vals.get('plan_id'))
-                self.new({'plan_id': plan.id})._check_user_change(set(vals) - {'plan_id'}, creating=True)
+                keys = self._changed_keys(vals, creating=True) - {'plan_id'}
+                self.new({'plan_id': plan.id})._check_user_change(keys, creating=True)
                 if 'requested_qty' in vals:
                     vals['requested_edited'] = True
         return super().create(vals_list)
 
     def write(self, vals):
-        self._check_user_change(vals)
+        if not (self.env.context.get('planning_sync') or self.env.su):
+            self._check_user_change(self._changed_keys(vals))
         if 'requested_qty' in vals and not self.env.context.get('planning_sync'):
             vals = dict(vals, requested_edited=True)
         if 'transfer_qty' in vals:
@@ -314,6 +336,14 @@ class StockMove(models.Model):
 
     planning_product_id = fields.Many2one('monthly.planning.product', string='Plan Line', readonly=True,
                                           index='btree_not_null', ondelete='set null', copy=False)
+
+    def _prepare_move_split_vals(self, qty):
+        # a backorder (or any split) of a planned transfer stays on its plan line:
+        # otherwise the plan shows the backordered quantity as still to transfer
+        vals = super()._prepare_move_split_vals(qty)
+        if self.planning_product_id:
+            vals['planning_product_id'] = self.planning_product_id.id
+        return vals
 
     def write(self, vals):
         res = super().write(vals)

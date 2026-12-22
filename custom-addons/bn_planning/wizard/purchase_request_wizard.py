@@ -52,7 +52,7 @@ class MonthlyPlanningPrWizard(models.TransientModel):
                 already += sum(line.supply_picking_ids.filtered(lambda p: p.state != 'cancel').move_ids.filtered(
                     lambda m: m.product_id == product and m.state != 'cancel').mapped('product_qty'))
             need = max(demand - covered - already, 0.0)
-            surplus = self._surplus(product, plan.warehouse_id, taken)
+            surplus = self._surplus(product, plan.warehouse_id, taken, self._receivers(line))
             transfer = min(need, sum(surplus.values()))
             self._take(product, surplus, transfer, taken)
             wiz_lines.append((0, 0, {
@@ -75,13 +75,21 @@ class MonthlyPlanningPrWizard(models.TransientModel):
         return max(product.sudo().with_context(location=location.id).free_qty, 0.0) if location else 0.0
 
     @api.model
-    def _surplus(self, product, warehouse, taken):
+    def _receivers(self, plan_lines):
+        """The warehouses the consolidated lines deliver to (their location
+        plans'): their stock is what the plan supplies, never a spare to take
+        back from them."""
+        return plan_lines.sudo().location_line_ids.plan_id.warehouse_id
+
+    @api.model
+    def _surplus(self, product, warehouse, taken, exclude=None):
         """{warehouse: quantity} another warehouse can give: its free stock
         less what its own approved plans still have to send from it (approved,
-        not transferred yet), less what this wizard already takes from it."""
+        not transferred yet), less what this wizard already takes from it.
+        The warehouses in ``exclude`` (those the plan delivers to) give none."""
         Warehouse = self.env['stock.warehouse'].sudo()
         others = Warehouse.search([('company_id', '=', (warehouse.company_id or self.env.company).id),
-                                   ('id', '!=', warehouse.id)])
+                                   ('id', 'not in', (warehouse | (exclude or Warehouse)).ids)])
         planned = {}
         for line in self.env['monthly.planning.product'].sudo().search([
                 ('product_id', '=', product.id), ('plan_kind', '=', 'location'),
@@ -116,7 +124,7 @@ class MonthlyPlanningPrWizard(models.TransientModel):
         taken = {}
         by_route = {}
         for line in lines:
-            surplus = self._surplus(line.product_id, line.warehouse_id, taken)
+            surplus = self._surplus(line.product_id, line.warehouse_id, taken, self._receivers(line.source_product_ids))
             product = line.product_id.sudo()
             allocation, missing = self._take(line.product_id, surplus, line.transfer_qty, taken)
             if float_compare(missing, 0.0, precision_rounding=product.uom_id.rounding) > 0:

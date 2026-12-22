@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from odoo import Command, fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.modules.module import get_module_path
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 
 from odoo.addons.bn_stock_location.tests.test_node_access import NodeFixture
 
@@ -428,6 +428,36 @@ class TestPlans(PlanningCase):
                          (self.d(8), self.d(14), self.wh_gulshan.lot_stock_id))
         self.assertTrue(self._line(nxt).used_qty, 'filled from what the location used')
 
+    def test_form_adds_lines_by_hand_without_suggestions(self):
+        """A location with no earlier use suggests nothing: the products are
+        added by hand. The form also sends the columns it shows untouched
+        (Approved Qty 0, empty Remarks...): the plan is saved, on create and
+        on edit, but a real Approved Qty is still refused in Draft."""
+        location = self.wh_lahore.lot_stock_id
+        form_line = lambda product, qty: (0, 0, {
+            'from_trend': False, 'product_id': product.id, 'used_qty': 0, 'suggested_qty': 0,
+            'requested_qty': qty, 'approved_qty': 0, 'remarks': False})
+        plan = self.env['monthly.planning'].with_user(self.planner).create({
+            'program_id': self.general.id, 'location_dest_id': location.id, 'period': 'monthly',
+            'from_date': self.today, 'product_line_ids': [form_line(self.oil, 123)]})
+        self.assertFalse(plan.product_line_ids.filtered('from_trend'), 'nothing suggested here')
+        self.assertEqual(self._line(plan, self.oil).requested_qty, 123)
+        plan.with_user(self.planner).write({'product_line_ids': [form_line(self.flour, 7)]})
+        line = self._line(plan, self.flour)
+        self.assertEqual(line.requested_qty, 7)
+        # the form sends a saved line again with its untouched values
+        line.with_user(self.planner).write({'requested_qty': 8, 'approved_qty': 0, 'remarks': False})
+        self.assertEqual(line.requested_qty, 8)
+        with self.assertRaisesRegex(UserError, 'In Draft'):
+            line.with_user(self.planner).write({'approved_qty': 5})
+        with self.assertRaisesRegex(UserError, 'In Draft'):
+            plan.with_user(self.planner).write({'product_line_ids': [(0, 0, dict(
+                form_line(self.rice, 1)[2], approved_qty=4))]})
+        with self.assertRaisesRegex(UserError, 'filled by the system'):
+            line.with_user(self.planner).write({'used_qty': 3})
+        plan.with_user(self.planner).action_submit()
+        self.assertEqual((plan.state, self._line(plan.consolidated_id, self.oil).requested_qty), ('submitted', 123))
+
     def test_source_location_chosen_per_plan(self):
         """No Central Store: Confirm needs none; only the Manager chooses the
         Source Location of each consolidated plan, before approving; the next
@@ -613,6 +643,45 @@ class TestTransfer(PlanningCase):
         line.move_ids.picking_id.action_cancel()
         self.assertEqual((line.transferred_qty, plans.state), (0, 'approved'))
 
+    def test_backorder_stays_on_the_plan_line(self):
+        """Only 30 of 50 are there: the transfer is validated with a backorder
+        of 20. The backorder still counts for the plan line: nothing is left
+        to transfer again and the plan is done."""
+        self._stock(self.rice, self.store, 30)
+        cons, plans = self._approved([(self.wh_gulshan, 50)])
+        line = self._line(plans)
+        line.with_user(self.planner).transfer_qty = 50
+        plans.with_user(self.planner).action_transfer()
+        picking = line.move_ids.picking_id
+        picking.action_assign()
+        self.assertEqual(picking.move_ids.quantity, 30)
+        action = picking.button_validate()
+        Form(self.env['stock.backorder.confirmation'].with_context(action['context'])).save().process()
+        backorder = self.env['stock.picking'].search([('backorder_id', '=', picking.id)])
+        self.assertTrue(backorder, 'the 20 missing went to a backorder')
+        self.assertEqual(backorder.move_ids.planning_product_id, line, 'the backorder keeps the plan line')
+        self.assertEqual((line.transferred_qty, line.received_qty, line.remaining_qty), (50, 30, 0))
+        self.assertEqual(plans.state, 'done')
+        with self.assertRaisesRegex(UserError, 'Done'):
+            line.with_user(self.planner).transfer_qty = 20
+
+    def test_shortfall_from_the_form_is_kept_on_the_plan(self):
+        """The wizard filled through its form (what the browser sends): the
+        requisition is recorded on the plan lines, so Difference Only then
+        orders nothing twice."""
+        self._stock(self.rice, self.store, 100)
+        cons, plans = self._approved([(self.wh_gulshan, 300)])
+        action = cons.with_user(self.buyer).action_shortfall()
+        wizard = Form(self.env['monthly.planning.pr.wizard'].with_user(self.buyer).with_context(action['context']))
+        wizard.save().action_confirm()
+        requisition = self._line(cons).purchase_requisition_ids
+        self.assertEqual(requisition.line_ids.mapped('product_qty'), [200])
+        again = cons.with_user(self.buyer).action_shortfall()
+        self.assertEqual(again['context'].get('default_mode'), 'difference')
+        wizard = Form(self.env['monthly.planning.pr.wizard'].with_user(self.buyer).with_context(again['context'])).save()
+        rice = wizard.line_ids.filtered(lambda l: l.product_id == self.rice)
+        self.assertEqual((rice.already_ordered_qty, rice.order_qty), (200, 0), 'nothing ordered twice')
+
     def test_transfer_only_when_approved(self):
         plan = self._plan()
         self._request(plan, 10)
@@ -631,6 +700,23 @@ class TestTransfer(PlanningCase):
         self.assertEqual((rice.demand_qty, rice.on_hand_qty, rice.need_qty, rice.order_qty), (400, 100, 300, 300))
         wizard.action_confirm()
         self.assertTrue(self._line(cons).purchase_requisition_ids)
+
+    def test_shortfall_never_takes_back_from_the_receiving_warehouse(self):
+        """Gulshan asks 100 and holds 70 itself: the shortfall must not send
+        Gulshan's stock to the store only to send it back. Lahore's spare
+        still counts."""
+        self._stock(self.rice, self.wh_gulshan.lot_stock_id, 70)
+        self._stock(self.rice, self.wh_lahore.lot_stock_id, 30)
+        cons, plans = self._approved([(self.wh_gulshan, 100)], source=self.store)
+        action = cons.with_user(self.buyer).action_shortfall()
+        wizard = Form(self.env['monthly.planning.pr.wizard'].with_user(self.buyer).with_context(
+            action['context'])).save()
+        rice = wizard.line_ids
+        self.assertEqual((rice.need_qty, rice.available_elsewhere_qty, rice.transfer_qty, rice.order_qty),
+                         (100, 30, 30, 70), 'only Lahore gives')
+        wizard.action_confirm()
+        supply = self._line(cons).supply_picking_ids
+        self.assertEqual(supply.location_id, self.wh_lahore.lot_stock_id)
 
     def test_shortfall_takes_spare_stock_of_other_warehouses(self):
         """Johar holds 80 rice, 30 of it still to be sent by an approved plan
