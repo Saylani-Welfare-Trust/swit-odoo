@@ -471,3 +471,38 @@ class TestSadqaEJariya(TransactionCase):
         hod = application.line_ids.filtered('is_hod')
         self.assertTrue(hod)
         self.assertEqual(hod.disbursement_category_id, bank)
+
+    def test_in_kind_delivery_source_chosen_on_the_transfer(self):
+        """An In Kind line chooses no location: its delivery is reserved by Odoo
+        at the branch warehouse holding the goods; the storekeeper may change
+        the source on the transfer; done disburses, cancelled goes back to Draft."""
+        self.assertNotIn('source_location_id', self.env['sadqa.jariya.line']._fields)
+        plan = self.env['account.analytic.plan'].search([('name', '=', 'Location')], limit=1) \
+            or self.env['account.analytic.plan'].create({'name': 'Location'})
+        branch = self.env['account.analytic.account'].create({'name': 'SJ Branch', 'plan_id': plan.id})
+        warehouse = self.env['stock.warehouse'].create({'name': 'SJ WH', 'code': 'SJW', 'node_id': branch.id})
+        shelf = self.env['stock.location'].create({'name': 'SJ Shelf', 'location_id': warehouse.lot_stock_id.id})
+        product = self.env['product.product'].create({'name': 'SJ Fan', 'detailed_type': 'product'})
+        product.product_tmpl_id.is_sadqa_jariya = True
+        self.env['stock.quant']._update_available_quantity(product, warehouse.lot_stock_id, 5)
+        self.env['stock.quant']._update_available_quantity(product, shelf, 5)
+        application = self.env['sadqa.jariya'].create({'donee_id': self._institution('Kind Masjid').id})
+        in_kind = self.env.ref('bn_sadqa_e_jariya.disbursement_category_in_kind')
+        line = self.env['sadqa.jariya.line'].create({
+            'application_id': application.id, 'product_id': product.id, 'quantity': 3,
+            'disbursement_category_id': in_kind.id, 'analytic_account_id': branch.id})
+        line.action_delivered()
+        picking = self.env['stock.picking'].search([('sadqa_jariya_line_id', '=', line.id)])
+        self.assertEqual(picking.picking_type_id.warehouse_id, warehouse)
+        self.assertEqual(picking.state, 'assigned')
+        self.assertEqual(line.state, 'delivered')
+        picking.action_cancel()
+        self.assertEqual(line.state, 'draft', 'cancelled: delivered again')
+        line.action_delivered()
+        picking = self.env['stock.picking'].search([('sadqa_jariya_line_id', '=', line.id), ('state', '!=', 'cancel')])
+        picking.location_id = shelf
+        self.assertEqual(picking.move_line_ids.location_id, shelf)
+        picking.button_validate()
+        self.assertEqual(picking.state, 'done')
+        self.assertEqual(product.with_context(location=shelf.id).qty_available, 2)
+        self.assertEqual(line.state, 'disbursed')

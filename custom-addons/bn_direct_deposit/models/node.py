@@ -5,7 +5,7 @@ class DirectDepositNode(models.Model):
     _name = 'direct.deposit'
     _inherit = ['direct.deposit', 'bn.program.location.mixin']
 
-    # --- Source / Destination Location dropdowns (goods paid for) ------------
+    # --- where the goods paid for leave from (chosen on the transfer) --------
     _bn_location_program = 'direct_deposit'
 
     def _bn_location_depends(self):

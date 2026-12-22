@@ -1,5 +1,6 @@
 from odoo import models, fields
 
+
 class StockPicking(models.Model):
     _inherit = 'stock.picking'
 
@@ -7,17 +8,21 @@ class StockPicking(models.Model):
     welfare_line_id = fields.Many2one('welfare.line', string='Welfare Line', store=True)
 
     def button_validate(self):
-        """Override to auto-complete/disburse welfare and recurring lines when picking is validated"""
+        """A validated delivery disburses its line: once the transfer is done (a
+        backorder or confirmation wizard may still be open), as superuser (the
+        warehouse user needs no Welfare access)."""
         res = super().button_validate()
-        Welfare = self.env['welfare']
-        for picking in self:
-            if picking.origin:
-                welfare = Welfare.search([('name', '=', picking.origin)], limit=1)
-                if welfare:
-                    # Only disburse recurring line linked to this picking
-                    if picking.recurring_line_id and picking.recurring_line_id.state == 'delivered':
-                        picking.recurring_line_id.action_disbursed()
-                    # CASE 2: No recurring line → use welfare_line_id
-                    elif picking.welfare_line_id and picking.welfare_line_id.state == 'delivered':
-                        picking.welfare_line_id.action_disbursed()
+        for picking in self.sudo().filtered(lambda p: p.state == 'done'):
+            line = picking.recurring_line_id or picking.welfare_line_id
+            if line.state == 'delivered':
+                line.action_disbursed()
+        return res
+
+    def action_cancel(self):
+        """A cancelled delivery puts its line back to Draft: it can be delivered again."""
+        res = super().action_cancel()
+        for picking in self.sudo().filtered(lambda p: p.state == 'cancel'):
+            line = picking.recurring_line_id or picking.welfare_line_id
+            if line.state == 'delivered':
+                line.state = 'draft'
         return res

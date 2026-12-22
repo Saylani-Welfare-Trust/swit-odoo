@@ -648,16 +648,12 @@ class MedicalEquipment(models.Model):
         if self.picking_id:
             raise UserError(_('%s is already validated.') % self.name)
 
-        # the request's Ship From warehouse (a Branch / Site may run several)
+        # the Medical Equipment type of the branch warehouse holding the serials,
+        # from its default source: the storekeeper may change it on the transfer
         operation_type = self._me_picking_type()
-        # the request's Source / Destination Location, else its operation type's
-        source = self.source_location_id or operation_type.default_location_src_id
-        destination = self.destination_location_id or operation_type.default_location_dest_id
-        allowed = self._bn_allowed_sources()
-        if self.source_location_id and allowed and self.source_location_id not in allowed:
-            raise UserError(_('%(location)s is not a location of the warehouses %(name)s can ship from.',
-                              location=self.source_location_id.display_name, name=self.name))
-        # the serials (reserved for this application when it was completed) must be in that location
+        source = operation_type.default_location_src_id or operation_type.warehouse_id.lot_stock_id
+        destination = operation_type.default_location_dest_id or self.env.ref('stock.stock_location_customers')
+        # the serials (reserved for this application when it was completed) must be in that warehouse
         for line in self.medical_equipment_line_ids.filtered('lot_ids'):
             missing = line.lot_ids.filtered(lambda lot: not self.env['stock.quant'].sudo().search_count([
                 ('lot_id', '=', lot.id), ('location_id', 'child_of', source.id), ('quantity', '>', 0)]))
@@ -666,12 +662,15 @@ class MedicalEquipment(models.Model):
                     'lots': ', '.join(missing.mapped('name')), 'product': line.product_id.display_name,
                     'location': source.display_name})
 
-        # Prepare stock picking values
-        picking_vals = {
+        # the transfer, made as superuser (the Medical Equipment group checked
+        # above is the gate), reserved with the request's serials and left to the
+        # storekeeper: the request is Validated when the transfer is done
+        stock_picking = self.env['stock.picking'].sudo().create({
             'picking_type_id': operation_type.id,
+            'partner_id': self.donee_id.id,
             'location_id': source.id,
             'location_dest_id': destination.id,
-            'origin': self.name,  # Reference to your medical equipment record
+            'origin': self.name,
             'source_record_ref': '%s,%s' % (self._name, self.id),
             'scheduled_date': fields.Datetime.now(),
             'move_ids': [(0, 0, {
@@ -680,29 +679,25 @@ class MedicalEquipment(models.Model):
                 'product_uom': product_line.product_id.uom_id.id,
                 'location_id': source.id,
                 'location_dest_id': destination.id,
-                'lot_ids': [(6, 0, product_line.lot_ids.ids)],        
                 'name': product_line.product_id.name,
+                # the request's own serials, not any of the location's
+                'lot_ids': [(6, 0, product_line.lot_ids.ids)],
             }) for product_line in self.medical_equipment_line_ids],
-        }
-        
-
-        # Create the stock picking
-        stock_picking = self.env['stock.picking'].create(picking_vals)  
+        })
         stock_picking.action_confirm()
         stock_picking.action_assign()
-        stock_picking.button_validate()
-        
-        
-                
-        # Link the stock picking to your medical equipment record
-        self.write({
-            'picking_id': stock_picking.id,
-            'warehouse_id': operation_type.warehouse_id.id,
-            'state': 'validate'  # Or whatever your next state should be
-        })
-        
+        self.picking_id = stock_picking
         return True
-    
+
+    def _me_picking_done(self, picking):
+        """The storekeeper validated the request's transfer."""
+        for request in self.filtered(lambda r: r.picking_id == picking and r.state in ('sd_received', 'payment_received')):
+            request.state = 'validate'
+
+    def _me_picking_cancelled(self, picking):
+        """The request's transfer was cancelled: Validate makes a new one."""
+        self.filtered(lambda r: r.picking_id == picking and r.state in ('sd_received', 'payment_received')).picking_id = False
+
     def action_approval(self):
         """
         Handle approval based on case type.

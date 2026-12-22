@@ -24,3 +24,14 @@ class StockPicking(models.Model):
                     microfinance._complete_application()
         
         return res
+
+    def action_cancel(self):
+        """A cancelled Microfinance delivery puts its loan back to Approved:
+        Proceed makes a new one."""
+        res = super().action_cancel()
+        for picking in self.sudo().filtered(
+                lambda p: p.state == 'cancel' and p.picking_type_id.program_type == 'microfinance_delivery'):
+            loan = self.env['microfinance'].sudo().search([('picking_ids', 'in', picking.id)], limit=1)
+            if loan.state == 'wfd' and not loan.in_recovery:
+                loan._mf_set_state('approve')
+        return res

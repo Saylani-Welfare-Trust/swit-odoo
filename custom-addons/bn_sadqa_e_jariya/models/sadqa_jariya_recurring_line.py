@@ -42,12 +42,12 @@ class SadqaJariyaRecurringLine(models.Model):
     quantity = fields.Float('Quantity', default=1.0)
     on_hand_qty = fields.Float(
         string='On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
-        help="On hand at the line's Source Location (else in its Branch / Site's warehouses).")
+        help="On hand in the Branch / Site's warehouses (the delivery leaves from the one holding it).")
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 
-    @api.depends('product_id', 'node_id', 'source_location_id')
+    @api.depends('product_id', 'node_id')
     def _compute_on_hand_qty(self):
-        # at the line's Source Location, else in its Branch / Site's warehouses
+        # in the Branch / Site's warehouses
         for rec in self:
             rec.on_hand_qty = rec._bn_on_hand(rec.product_id)
 
@@ -158,8 +158,8 @@ class SadqaJariyaRecurringLine(models.Model):
         for line in self.filtered(lambda l: l.disbursement_category_id.name == 'In Kind'):
             if line.state != 'draft':
                 raise ValidationError(_('A delivery is only created for a Draft line (%s).') % line.display_name)
-            # the line's Source / Destination Location (default: the branch warehouse
-            # holding the product); its warehouse gives the operation type
+            # the program's operation type of the branch warehouse holding the product
+            # (its default source; the storekeeper may change it on the transfer)
             picking_type, location_src, location_dest = line._bn_route()
             picking = self.env['stock.picking'].create({
                 'partner_id': line.donee_id.id,
@@ -170,7 +170,7 @@ class SadqaJariyaRecurringLine(models.Model):
                 'sadqa_jariya_recurring_line_id': line.id,
                 'source_record_ref': '%s,%s' % (line.application_id._name, line.application_id.id) if line.application_id else False,
             })
-            move = self.env['stock.move'].create({
+            self.env['stock.move'].create({
                 'name': line.product_id.display_name,
                 'product_id': line.product_id.id,
                 'product_uom_qty': line.quantity,
@@ -179,15 +179,8 @@ class SadqaJariyaRecurringLine(models.Model):
                 'location_id': location_src.id,
                 'location_dest_id': location_dest.id,
             })
-            self.env['stock.move.line'].create({
-                'move_id': move.id,
-                'product_id': line.product_id.id,
-                'product_uom_id': line.product_id.uom_id.id,
-                'quantity': line.quantity,
-                'picking_id': picking.id,
-                'location_id': location_src.id,
-                'location_dest_id': location_dest.id,
-            })
+            # reserved by Odoo; the storekeeper may change the Source Location on the transfer
+            picking.action_confirm()
             picking.action_assign()
             line.state = 'delivered'
 

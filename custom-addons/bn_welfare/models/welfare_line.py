@@ -94,12 +94,12 @@ class WelfareLine(models.Model):
 
     on_hand_qty = fields.Float(
         string='On Hand', compute='_compute_on_hand_qty', compute_sudo=True, digits='Product Unit of Measure',
-        help="On hand at the line's Source Location (else in its Branch / Site's warehouses).")
+        help="On hand in the Branch / Site's warehouses (the delivery leaves from the one holding it).")
     stock_uom_id = fields.Many2one(related='product_id.uom_id', string='Unit')
 
-    @api.depends('product_id', 'node_id', 'source_location_id')
+    @api.depends('product_id', 'node_id')
     def _compute_on_hand_qty(self):
-        # at the line's Source Location, else in its Branch / Site's warehouses
+        # in the Branch / Site's warehouses
         for rec in self:
             rec.on_hand_qty = rec._bn_on_hand(rec.product_id)
     
@@ -490,10 +490,9 @@ class WelfareLine(models.Model):
             if self.disbursement_category_id.name == 'In Kind':
                 StockPicking = self.env['stock.picking']
                 StockMove = self.env['stock.move']
-                StockMoveLine = self.env['stock.move.line']
                 
-                # the line's Source / Destination Location (default: the branch
-                # warehouse holding the goods); its warehouse gives the operation type
+                # the program's operation type of the branch warehouse holding the goods
+                # (its default source; the storekeeper may change it on the transfer)
                 picking_type, location_src, location_dest = self._bn_route()
 
                 picking_vals = {
@@ -517,17 +516,9 @@ class WelfareLine(models.Model):
                     'location_id': location_src.id if location_src else False,
                     'location_dest_id': location_dest.id if location_dest else False,
                 }
-                move = StockMove.create(move_vals)
-                move_line_vals = {
-                    'move_id': move.id,
-                    'product_id': self.product_id.id,
-                    'product_uom_id': self.product_id.uom_id.id,
-                    'quantity': self.quantity,
-                    'picking_id': picking.id,
-                    'location_id': location_src.id if location_src else False,
-                    'location_dest_id': location_dest.id if location_dest else False,
-                }
-                StockMoveLine.create(move_line_vals)
+                StockMove.create(move_vals)
+                # reserved by Odoo; the storekeeper may change the Source Location on the transfer
+                picking.action_confirm()
                 picking.action_assign()
                 self.state = 'delivered'
 

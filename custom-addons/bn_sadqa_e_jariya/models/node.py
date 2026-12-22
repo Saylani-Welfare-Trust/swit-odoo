@@ -18,7 +18,7 @@ class SadqaJariyaLineNode(models.Model):
     _name = 'sadqa.jariya.line'
     _inherit = ['sadqa.jariya.line', 'bn.program.location.mixin']
 
-    # --- Source / Destination Location dropdowns (In Kind deliveries) ---------
+    # --- where In Kind deliveries leave from (chosen on the transfer) --------
     _bn_location_program = 'sadqa_jariya'
 
     def _bn_location_depends(self):
@@ -44,7 +44,7 @@ class SadqaJariyaRecurringLineNode(models.Model):
     _name = 'sadqa.jariya.recurring.line'
     _inherit = ['sadqa.jariya.recurring.line', 'bn.program.location.mixin']
 
-    # --- Source / Destination Location dropdowns (In Kind deliveries) ---------
+    # --- where In Kind deliveries leave from (chosen on the transfer) --------
     _bn_location_program = 'sadqa_jariya'
 
     def _bn_location_depends(self):

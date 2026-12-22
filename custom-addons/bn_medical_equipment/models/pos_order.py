@@ -126,9 +126,9 @@ class POSOrder(models.Model):
             cheque.medical_security_deposit_id = deposit
 
     def _bn_stock_elsewhere_lines(self):
-        """The equipment settled at the POS is delivered from the Medical
-        Equipment location when its request is validated (action_validate),
-        with its serial numbers: the POS order moves no stock for it. The
+        """The equipment settled at the POS is delivered by the Medical
+        Equipment transfer made when its request is validated (action_validate),
+        with its serial numbers, and done by the storekeeper: the POS order moves no stock for it. The
         order carries the request number as its source document."""
         lines = super()._bn_stock_elsewhere_lines()
         names = {name for name in self.mapped('source_document') if name}

@@ -397,8 +397,8 @@ class DirectDeposit(models.Model):
         if not product_lines:
             return False
 
-        # the deposit's Source / Destination Location: by default the Direct Deposit
-        # Delivery type of its branch warehouse holding the goods (else the creator's)
+        # the Direct Deposit Delivery type of the branch warehouse holding the goods
+        # (else the creator's), from its default source: validated at once (POS counter)
         picking_type, source_location, destination_location = self._bn_route(
             [(line.product_id, line.quantity) for line in product_lines])
         picking = StockPicking.create({

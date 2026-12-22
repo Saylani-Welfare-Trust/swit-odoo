@@ -18,7 +18,7 @@ class WelfareLineNode(models.Model):
     _name = 'welfare.line'
     _inherit = ['welfare.line', 'bn.program.location.mixin']
 
-    # --- Source / Destination Location dropdowns (In Kind deliveries) ---------
+    # --- where In Kind deliveries leave from (chosen on the transfer) --------
     _bn_location_program = 'welfare'
 
     def _bn_location_depends(self):
@@ -50,7 +50,7 @@ class WelfareRecurringLineNode(models.Model):
     _name = 'welfare.recurring.line'
     _inherit = ['welfare.recurring.line', 'bn.program.location.mixin']
 
-    # --- Source / Destination Location dropdowns (In Kind deliveries) ---------
+    # --- where In Kind deliveries leave from (chosen on the transfer) --------
     _bn_location_program = 'welfare'
 
     def _bn_location_depends(self):

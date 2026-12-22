@@ -437,6 +437,33 @@ class TestMicrofinance(TransactionCase):
         self.assertEqual(sorted(receipt.move_ids.mapped(lambda m: (m.product_id.name, m.product_uom_qty))),
                          [('Battery T', 1.0), ('Solar Plate T', 2.0)], 'every product comes back')
 
+    def test_cancelled_delivery_proceeded_again_and_source_changed(self):
+        """A cancelled Microfinance delivery puts the loan back to Approved
+        (Proceed makes a new one); the storekeeper may change its source."""
+        line, plate, battery = self._solar_setup()
+        loan = self._solar_loan(line, plate, battery)
+        loan.no_of_installment_id = line.loan_product_line_ids[1].installment_ids
+        loan.action_move_to_hod()
+        loan.with_user(self.hod).action_move_to_member()
+        loan.with_user(self.member).action_approve()
+        loan.action_sd_slip()
+        result = self.env['microfinance.installment'].with_user(self.cashier).create_microfinance_security_deposit(
+            {'microfinance_request_no': loan.name, 'amount': loan.security_deposit})
+        loan.write({'sd_slip_id': result['deposit_id'], 'delivery_date': fields.Date.today()})
+        loan.sudo().warehouse_location_id = self.warehouse.lot_stock_id
+        loan.action_proceed()
+        self.assertEqual(loan.state, 'wfd')
+        loan.sudo().picking_ids.action_cancel()
+        self.assertEqual(loan.state, 'approve', 'back to Approved')
+        loan.action_proceed()
+        delivery = loan.sudo().picking_ids.filtered(lambda p: p.state != 'cancel')
+        self.assertEqual(len(delivery), 1)
+        shelf = self.env['stock.location'].create({'name': 'MF Shelf', 'location_id': self.warehouse.lot_stock_id.id})
+        for product in (plate, battery):
+            self.env['stock.quant']._update_available_quantity(product, shelf, 10)
+        delivery.location_id = shelf
+        self.assertEqual(delivery.move_line_ids.location_id, shelf, 'the reservation follows the source')
+
     def test_delivery_without_sale_order_standard_valuation(self):
         """No sale order: the delivery is made straight from stock to Customers,
         with Odoo's standard valuation (Dr Stock Output / Cr Stock); the recovery
