@@ -1,6 +1,6 @@
 {
     'name': 'Planning',
-    'version': '17.0.4.4.0',
+    'version': '17.0.4.5.0',
     'summary': 'Goods plans per location and program, filled from what the program used there before, '
                'consolidated per program and period, '
                'approved by the Manager and the HOD, transferred to the locations; '
@@ -10,6 +10,7 @@
     'license': 'LGPL-3',
     'category': 'BytesNode/Planning',
     'depends': [
+        'bn_master_setup',
         'bn_stock_location',
         'mail',
         'product',

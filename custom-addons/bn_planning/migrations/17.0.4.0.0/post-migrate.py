@@ -1,6 +1,5 @@
 """Planning 4.0, after the update.
 
-- The Central Store of the Settings: the source of the latest consolidated plan.
 - One consolidated plan per program, period and start date: those still
   before the HOD are merged; when one is already approved by the HOD, the
   others are kept as old plans (finished as before).
@@ -19,14 +18,6 @@ _logger = logging.getLogger(__name__)
 
 OPEN_STEPS = ('submitted', 'manager')
 GONE = ('planning.type', 'planning.line')
-
-
-def _central_store(env):
-    latest = env['monthly.planning'].search([('plan_kind', '=', 'consolidated'),
-                                             ('source_location_id', '!=', False)], order='id desc', limit=1)
-    for company in env['res.company'].search([('planning_source_location_id', '=', False)]):
-        if latest and (not latest.source_location_id.company_id or latest.source_location_id.company_id == company):
-            company.planning_source_location_id = latest.source_location_id
 
 
 def _consolidated(env):
@@ -110,7 +101,6 @@ def migrate(cr, version):
     if not version:
         return
     env = api.Environment(cr, SUPERUSER_ID, {'planning_sync': True, 'tracking_disable': True})
-    _central_store(env)
     _consolidated(env)
     _drafts(env)
     _schedules(env)

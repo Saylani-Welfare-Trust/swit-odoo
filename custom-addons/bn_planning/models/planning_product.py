@@ -63,7 +63,7 @@ class PlanningProduct(models.Model):
                                help='Location plan: on hand at its location. Consolidated plan: at its source.')
     suggested_qty = fields.Float('Suggested', digits='Product Unit of Measure', readonly=True,
                                  compute='_compute_from_locations', store=True, recursive=True,
-                                 help='Avg. Used (+/- the adjustment of the Settings) − On Hand when the plan was '
+                                 help='Avg. Used (+/- the adjustment of the Planning Setup) − On Hand when the plan was '
                                       'filled, never below 0, rounded up.')
 
     # ── what is asked, approved, transferred ──────────────────────────────
@@ -277,7 +277,7 @@ class PlanningProduct(models.Model):
                                   plan.display_name))
             for line in lines:
                 line._check_transfer_qty(line.transfer_qty)
-            # the central store is another Branch's location: the user may not read it
+            # the source store is another Branch's location: the user may not read it
             source = plan.sudo().consolidated_id.source_location_id
             dest = plan.sudo().location_dest_id
             if not source or not dest:

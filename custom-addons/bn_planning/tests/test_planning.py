@@ -39,7 +39,8 @@ class PlanningCase(NodeFixture):
             ids = [ref('base.group_user').id, ref('stock.group_stock_user').id, ref('bn_planning.group_planning_root').id]
             ids += [ref('bn_planning.%s' % g).id for g in groups]
             return env['res.users'].with_context(no_reset_password=True).create(dict({
-                'name': login, 'login': login, 'groups_id': [(6, 0, ids)], 'all_nodes': True,
+                'name': login, 'login': login, 'email': '%s@example.com' % login,
+                'groups_id': [(6, 0, ids)], 'all_nodes': True,
                 'allowed_product_category_ids': [(6, 0, env['product.category'].search([]).ids)]}, **vals))
         cls.planner = user('pl_user', 'group_planning_user')
         cls.buyer = user('pl_buyer', 'group_planning_user')
@@ -62,8 +63,8 @@ class PlanningCase(NodeFixture):
         cls.general = env['planning.program'].create({'name': 'PL General'})
         cls.central = env['stock.warehouse'].create({'name': 'PL Central Store', 'code': 'PLC'})
         cls.store = cls.central.lot_stock_id
-        env.company.write({'planning_source_location_id': cls.store.id, 'planning_trend_periods': 3,
-                           'planning_trend_adjust': 0.0})
+        cls.plan_setup = env['planning.setup']._for_company()
+        cls.plan_setup.write({'trend_periods': 3, 'trend_adjust': 0.0, 'cover_periods': 1})
 
     # ── helpers ────────────────────────────────────────────────────────────
     def _plan(self, warehouse=None, period='monthly', start=None, user=None, **vals):
@@ -108,7 +109,14 @@ class PlanningCase(NodeFixture):
                 {'plan_id': plan.id, 'product_id': (product or self.rice).id, 'requested_qty': qty})
         return line
 
-    def _approved(self, quantities, hod_qty=None, product=None, start=None):
+    def _approve(self, cons, source=None):
+        """The Manager chooses the Source Location (the central store when
+        none is suggested) and approves."""
+        if source or not cons.source_location_id:
+            cons.with_user(self.head).source_location_id = source or self.store
+        cons.with_user(self.head).action_approve()
+
+    def _approved(self, quantities, hod_qty=None, product=None, start=None, source=None):
         """Location plans (warehouse → requested) confirmed, approved by the
         Manager, then by the HOD (hod_qty: the HOD's figure). Returns
         (consolidated, plans)."""
@@ -119,7 +127,7 @@ class PlanningCase(NodeFixture):
             plan.with_user(self.planner).action_submit()
             plans |= plan
         cons = plans.consolidated_id
-        cons.with_user(self.head).action_approve()
+        self._approve(cons, source)
         if hod_qty is not None:
             self._line(cons, product).with_user(self.hod).approved_qty = hod_qty
         cons.with_user(self.hod).action_hod_approve()
@@ -163,7 +171,7 @@ class TestTrend(PlanningCase):
         self._use(self.rice, 10, 65)
         self._use(self.flour, 10, 5)
         self._stock(self.rice, self.wh_gulshan.lot_stock_id, 4)
-        self.env.company.planning_trend_adjust = 10
+        self.plan_setup.trend_adjust = 10
         plan = self._plan()
         rice = self._line(plan)
         self.assertEqual((rice.used_qty, rice.on_hand_qty, rice.suggested_qty), (10, 4, 7), '10 × 1.1 − 4 = 7')
@@ -173,8 +181,7 @@ class TestTrend(PlanningCase):
         self._stock(self.rice, self.wh_gulshan.lot_stock_id, 100)
         plan.with_user(self.planner).action_refresh()
         self.assertEqual((rice.suggested_qty, rice.requested_qty), (0, 0), 'never below 0')
-        self.env.company.planning_trend_adjust = 0
-        self.env.company.planning_trend_periods = 1
+        self.plan_setup.write({'trend_adjust': 0, 'trend_periods': 1})
         plan.with_user(self.planner).action_refresh()
         self.assertEqual((rice.used_qty, plan.trend_periods), (10, 1))
 
@@ -421,12 +428,46 @@ class TestPlans(PlanningCase):
                          (self.d(8), self.d(14), self.wh_gulshan.lot_stock_id))
         self.assertTrue(self._line(nxt).used_qty, 'filled from what the location used')
 
-    def test_confirm_needs_the_central_store(self):
+    def test_source_location_chosen_per_plan(self):
+        """No Central Store: Confirm needs none; only the Manager chooses the
+        Source Location of each consolidated plan, before approving; the next
+        plan of the program suggests it."""
+        self.assertNotIn('source_location_id', self.env['planning.setup']._fields)
+        self.assertNotIn('planning_source_location_id', self.env['res.company']._fields)
         plan = self._plan()
         self._request(plan, 5)
-        self.env.company.planning_source_location_id = False
-        with self.assertRaisesRegex(UserError, 'Central Store'):
-            plan.with_user(self.planner).action_submit()
+        plan.with_user(self.planner).action_submit()
+        cons = plan.consolidated_id
+        self.assertFalse(cons.source_location_id, 'nothing to suggest for the first plan of the program')
+        with self.assertRaisesRegex(UserError, 'Source Location'):
+            cons.with_user(self.head).action_approve()
+        with self.assertRaisesRegex(UserError, 'Source Location'):
+            cons.with_user(self.head).action_shortfall()
+        johar = self.wh_johar.lot_stock_id
+        with self.assertRaisesRegex(AccessError, 'Source Location'):
+            cons.with_user(self.planner).source_location_id = johar
+        self.assertFalse(cons.source_location_id, 'a location user cannot choose the store')
+        cons.with_user(self.head).source_location_id = johar
+        self.assertEqual((cons.warehouse_id, cons.location_dest_id), (self.wh_johar, johar),
+                         'the warehouse follows the source')
+        cons.with_user(self.head).source_location_id = self.store
+        self.assertEqual(cons.warehouse_id, self.central)
+        cons.with_user(self.head).action_approve()
+        cons.with_user(self.hod).action_hod_approve()
+        with self.assertRaises(UserError):
+            cons.with_user(self.head).source_location_id = johar
+        # the next plan of the same program suggests the store
+        nxt = self._plan(start=plan.to_date + timedelta(days=1))
+        self._request(nxt, 3)
+        nxt.with_user(self.planner).action_submit()
+        self.assertEqual((nxt.consolidated_id.source_location_id, nxt.consolidated_id.warehouse_id),
+                         (self.store, self.central))
+        # another program has its own
+        other = self.env['planning.program'].create({'name': 'PL Other'})
+        third = self._plan(program_id=other.id)
+        self._request(third, 2)
+        third.with_user(self.planner).action_submit()
+        self.assertFalse(third.consolidated_id.source_location_id)
 
 
 @tagged('post_install', '-at_install')
@@ -442,7 +483,8 @@ class TestConsolidation(PlanningCase):
             plans |= plan
         plans[0].with_user(self.planner).action_submit()
         cons = plans[0].consolidated_id
-        self.assertEqual((cons.plan_kind, cons.state, cons.source_location_id), ('consolidated', 'submitted', self.store))
+        self.assertEqual((cons.plan_kind, cons.state, cons.source_location_id), ('consolidated', 'submitted',
+                         self.env['stock.location']), 'the Manager chooses the store')
         self.assertEqual(cons.waiting_plan_ids & plans, plans[1:], 'the locations not confirmed yet')
         for plan in plans[1:]:
             plan.with_user(self.planner).action_submit()
@@ -450,7 +492,7 @@ class TestConsolidation(PlanningCase):
         self.assertEqual(self._line(cons).requested_qty, 1500)
         with self.assertRaises(AccessError):
             cons.with_user(self.planner).action_approve()
-        cons.with_user(self.head).action_approve()
+        self._approve(cons)
         self.assertEqual((cons.state, self._line(cons).approved_qty), ('manager', 1500))
         with self.assertRaises(UserError):
             self._line(cons).with_user(self.head).approved_qty = 100
@@ -488,12 +530,12 @@ class TestConsolidation(PlanningCase):
         self._request(first, 10)
         first.with_user(self.planner).action_submit()
         cons = first.consolidated_id
-        cons.with_user(self.head).action_approve()
+        self._approve(cons)
         late = self._plan(warehouse=self.wh_lahore)
         self._request(late, 5)
         late.with_user(self.planner).action_submit()
         self.assertEqual((cons.state, self._line(cons).requested_qty), ('submitted', 15))
-        cons.with_user(self.head).action_approve()
+        self._approve(cons)
         cons.with_user(self.hod).action_hod_approve()
         third = self._plan(warehouse=self.wh_johar)
         self._request(third, 5)
@@ -509,12 +551,12 @@ class TestConsolidation(PlanningCase):
         b.with_user(self.planner).action_withdraw()
         self.assertEqual((b.state, self._line(cons).requested_qty), ('draft', 10))
         b.with_user(self.planner).action_submit()
-        cons.with_user(self.head).action_approve()
+        self._approve(cons)
         wizard = self.env['planning.reset.wizard'].with_user(self.head).create(
             {'plan_ids': [(6, 0, cons.ids)], 'location_plan_ids': [(6, 0, a.ids)], 'reason': 'Too much'})
         wizard.action_confirm()
         self.assertEqual((a.state, b.state, cons.state), ('draft', 'submitted', 'submitted'))
-        cons.with_user(self.head).action_approve()
+        self._approve(cons)
         cons.with_user(self.hod).action_hod_approve()
         cons.with_user(self.head)._reset_draft('Wrong figure')
         self.assertEqual((cons.state, b.state, self._line(b).approved_qty), ('manager', 'submitted', 0))
@@ -595,10 +637,8 @@ class TestTransfer(PlanningCase):
         supplied from there: 50 are spare."""
         johar_store = self.wh_johar.lot_stock_id
         self._stock(self.rice, johar_store, 80)
-        self.env.company.planning_source_location_id = johar_store
-        self._approved([(self.wh_lahore, 30)], start=self.d(60))
-        self.env.company.planning_source_location_id = self.store
-        cons, plans = self._approved([(self.wh_gulshan, 100)])
+        self._approved([(self.wh_lahore, 30)], start=self.d(60), source=johar_store)
+        cons, plans = self._approved([(self.wh_gulshan, 100)], source=self.store)
         wizard = self.env['monthly.planning.pr.wizard'].with_user(self.buyer).with_context(
             cons.with_user(self.buyer).action_shortfall()['context']).create({})
         rice = wizard.line_ids
@@ -661,26 +701,48 @@ class TestAccess(PlanningCase):
         self._request(plan, 2)
         plan.with_user(self.planner).action_submit()
         cons = plan.consolidated_id
-        cons.with_user(self.head).action_approve()
+        self._approve(cons)
         with self.assertRaises(AccessError):
             cons.with_user(self.head).action_hod_approve()
         cons.with_user(self.hod).action_hod_approve()
         self.assertEqual(cons.approved_by_id, self.hod)
 
-    def test_settings_by_the_planning_manager(self):
-        Settings = self.env['planning.settings']
+    def test_planning_setup_by_the_planning_manager(self):
+        """Master Setup › Planning › Planning Setup: one per company, read by
+        every planning user, changed by the Planning Manager only; the
+        company keeps no planning fields."""
+        self.assertFalse([f for f in self.env['res.company']._fields if f.startswith('planning_')])
+        Setup = self.env['planning.setup']
+        action = Setup.with_user(self.head).action_open()
+        setup = Setup.browse(action['res_id'])
+        self.assertEqual((action['res_model'], setup, setup.company_id), ('planning.setup', self.plan_setup,
+                                                                          self.env.company))
+        self.assertEqual(Setup._for_company(), setup, 'one per company')
+        self.assertEqual(setup.with_company(self.env.company).display_name, 'Planning Setup')
+        self.assertEqual(setup.with_user(self.planner).trend_periods, 3, 'planning users read it')
         with self.assertRaises(AccessError):
-            Settings.with_user(self.planner).create({})
-        settings = Settings.with_user(self.head).create({})
-        self.assertEqual((settings.planning_trend_periods, settings.planning_source_location_id), (3, self.store))
-        settings.write({'planning_trend_periods': 6, 'planning_trend_adjust': 5,
-                        'planning_source_location_id': self.wh_johar.lot_stock_id.id})
-        settings.action_save()
-        company = self.env.company
-        self.assertEqual((company.planning_trend_periods, company.planning_trend_adjust,
-                          company.planning_source_location_id), (6, 5, self.wh_johar.lot_stock_id))
+            setup.with_user(self.planner).trend_periods = 6
+        with self.assertRaises(AccessError):
+            Setup.with_user(self.head).create({'company_id': self.env.company.id})
+        setup.with_user(self.head).write({'trend_periods': 6, 'trend_adjust': 5})
+        self.assertEqual((setup.trend_periods, setup.trend_adjust), (6, 5))
         with self.assertRaises(ValidationError):
-            company.planning_trend_periods = 0
+            setup.with_user(self.head).trend_periods = 0
+        with self.assertRaises(ValidationError):
+            setup.with_user(self.head).trend_adjust = -100
+        # changes are tracked in its chatter
+        self.env.flush_all()
+        self.env.cr.precommit.run()
+        self.assertTrue(setup.message_ids.tracking_value_ids, 'the change is in the chatter')
+        # a new company gets its own with the defaults
+        company = self.env['res.company'].create({'name': 'PL Other Company'})
+        other = Setup._for_company(company)
+        self.assertEqual((other.company_id, other.trend_periods, other.trend_adjust, other.cover_periods),
+                         (company, 3, 0, 1))
+        menu = self.env.ref('bn_planning.planning_setup_menu')
+        self.assertEqual(menu.parent_id.parent_id, self.env.ref('bn_master_setup.master_setup_menu'))
+        self.assertTrue(self.head.has_group('bn_master_setup.master_setup_root_group'),
+                        'a Planning Manager sees Master Setup')
 
 
 @tagged('post_install', '-at_install')
@@ -885,14 +947,14 @@ class TestPreview(PlanningCase):
     def test_cover_asks_for_more_periods(self):
         self._use(self.rice, 10, 5)
         self._stock(self.rice, self.wh_gulshan.lot_stock_id, 4)
-        self.env.company.planning_cover_periods = 2
+        self.plan_setup.cover_periods = 2
         plan = self._plan()
         self.assertEqual(self._line(plan).suggested_qty, 16, '10 × 2 − 4')
         with self.assertRaises(ValidationError):
-            self.env.company.planning_cover_periods = 0
-        settings = self.env['planning.settings'].with_user(self.head).create({'planning_cover_periods': 3})
-        settings.action_save()
-        self.assertEqual(self.env.company.planning_cover_periods, 3)
+            self.plan_setup.cover_periods = 0
+        self.plan_setup.with_user(self.head).cover_periods = 3
+        plan.with_user(self.planner).action_refresh()
+        self.assertEqual(self._line(plan).suggested_qty, 26, '10 × 3 − 4')
 
     def test_covered_by_stock_is_said(self):
         self._use(self.rice, 10, 5)
@@ -983,11 +1045,9 @@ class TestMigration(PlanningCase):
         b.with_context(planning_sync=True).consolidated_id = other
         a.consolidated_id._rebuild_lines()
         other._rebuild_lines()
-        self.env.company.planning_source_location_id = False
         _migration('17.0.4.0.0').migrate(self.env.cr, '17.0.3.3.0')
         self.assertEqual(a.consolidated_id, b.consolidated_id)
         self.assertEqual(self._line(a.consolidated_id).requested_qty, 3)
-        self.assertEqual(self.env.company.planning_source_location_id, self.store, 'Central Store set')
 
     def test_4_0_schedules_keep_their_programs(self):
         Schedule = self.env['planning.schedule']
@@ -1130,11 +1190,11 @@ class TestNarrowAccess(PlanningCase):
         base = [ref('base.group_user').id, ref('stock.group_stock_user').id, ref('bn_planning.group_planning_root').id]
         Users = env['res.users'].with_context(no_reset_password=True)
         cls.narrow_branch = Users.create({
-            'name': 'pl_narrow_branch', 'login': 'pl_narrow_branch', 'all_nodes': False,
+            'name': 'pl_narrow_branch', 'login': 'pl_narrow_branch', 'email': 'pl_narrow_branch@example.com', 'all_nodes': False,
             'allowed_node_ids': [(6, 0, cls.gulshan.ids)], 'allowed_product_category_ids': [(6, 0, other.ids)],
             'groups_id': [(6, 0, base + [ref('bn_planning.group_planning_user').id])]})
         cls.narrow_buyer = Users.create({
-            'name': 'pl_narrow_buyer', 'login': 'pl_narrow_buyer', 'all_nodes': True,
+            'name': 'pl_narrow_buyer', 'login': 'pl_narrow_buyer', 'email': 'pl_narrow_buyer@example.com', 'all_nodes': True,
             'allowed_product_category_ids': [(6, 0, other.ids)],
             'groups_id': [(6, 0, base + [ref('bn_planning.group_planning_manager').id,
                                          ref('purchase.group_purchase_user').id])]})
@@ -1189,3 +1249,40 @@ class TestConfirmNeedsProgram(PlanningCase):
         self.assertEqual(plan.state, 'draft')
         self.assertFalse(self.env['monthly.planning'].search([('plan_kind', '=', 'consolidated'),
                                                                ('program_id', '=', False), ('legacy', '=', False)]))
+
+
+@tagged('post_install', '-at_install')
+class TestPlanningSetupMigration(PlanningCase):
+
+    def test_4_5_moves_the_company_values_and_drops_the_central_store(self):
+        """4.5: the planning columns of the company go to the Planning Setup
+        (values it refuses keep the default), then are dropped; the Central
+        Store is not carried anywhere; waiting plans without a source are
+        listed."""
+        cr = self.env.cr
+        other = self.env['res.company'].create({'name': 'PL Migrated Company'})
+        cr.execute("""ALTER TABLE res_company ADD COLUMN planning_trend_periods integer,
+                      ADD COLUMN planning_trend_adjust double precision,
+                      ADD COLUMN planning_cover_periods integer,
+                      ADD COLUMN planning_source_location_id integer""")
+        cr.execute("""UPDATE res_company SET planning_trend_periods = 6, planning_trend_adjust = 12.5,
+                      planning_cover_periods = 1, planning_source_location_id = %s WHERE id = %s""",
+                   (self.store.id, self.env.company.id))
+        cr.execute("""UPDATE res_company SET planning_trend_periods = 40, planning_cover_periods = 2
+                      WHERE id = %s""", (other.id,))
+        plan = self._plan()
+        self._request(plan, 5)
+        plan.with_user(self.planner).action_submit()
+        module = _migration('17.0.4.5.0')
+        self.assertEqual(module.move_to_setup(self.env), 2)
+        Setup = self.env['planning.setup']
+        Setup.invalidate_model()
+        mine = Setup._for_company()
+        self.assertEqual((mine.trend_periods, mine.trend_adjust, mine.cover_periods), (6, 12.5, 1))
+        theirs = Setup._for_company(other)
+        self.assertEqual((theirs.trend_periods, theirs.cover_periods), (3, 2), '40 periods refused: default kept')
+        cr.execute("""SELECT column_name FROM information_schema.columns
+                      WHERE table_name = 'res_company' AND column_name LIKE %s""", ('planning\\_%',))
+        self.assertFalse(cr.fetchall(), 'the company columns are dropped')
+        self.assertIn(plan.consolidated_id, module.report_missing_sources(self.env))
+        self.assertEqual(module.move_to_setup(self.env), 0, 'nothing to move the second time')

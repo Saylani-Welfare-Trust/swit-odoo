@@ -1,47 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- ═══════ Settings ═══════ -->
-    <record id="view_planning_settings_form" model="ir.ui.view">
-        <field name="name">planning.settings.form</field>
-        <field name="model">planning.settings</field>
+    <!-- ═══════ Planning Setup (Master Setup › Planning) ═══════ -->
+    <record id="view_planning_setup_form" model="ir.ui.view">
+        <field name="name">planning.setup.form</field>
+        <field name="model">planning.setup</field>
         <field name="arch" type="xml">
-            <form string="Planning Settings">
-                <div class="alert alert-info" role="status">
-                    A new plan fills its products by itself from what its <b>program used</b> at its location
-                    before: the goods that left the location through the program's operation types (Welfare
-                    Delivery, Medical Equipment, Kitchen...), wherever they went, less returns. A program without
-                    operation types counts what the location gave to customers or production. Stock counts and
-                    scrap are never use. Draft plans read it again every night and when they are confirmed.
-                    <br/><b>Suggested</b> = Avg. Used × (1 + Adjustment %) × Cover − On Hand, never below 0,
-                    rounded up; the Requested Qty starts at it and the location can change it before confirming.
-                    A product whose On Hand already covers it shows <b>Covered by Stock</b> (Suggested 0).
+            <form string="Planning Setup" create="0" delete="0" duplicate="0">
+                <sheet>
+                    <div class="oe_title">
+                        <h1>Planning Setup</h1>
+                    </div>
+                    <div class="alert alert-info" role="status">
+                        A new plan fills its products by itself from what its <b>program used</b> at its location
+                        before: the goods that left the location through the program's operation types (Welfare
+                        Delivery, Medical Equipment, Kitchen...), wherever they went, less returns. A program without
+                        operation types counts what the location gave to customers or production. Stock counts and
+                        scrap are never use. Draft plans read it again every night and when they are confirmed.
+                        <br/><b>Suggested</b> = Avg. Used × (1 + Adjustment %) × Cover − On Hand, never below 0,
+                        rounded up; the Requested Qty starts at it and the location can change it before confirming.
+                        A product whose On Hand already covers it shows <b>Covered by Stock</b> (Suggested 0).
+                        <br/>The store the goods are sent from is chosen on each <b>Consolidated Plan</b> (Source
+                        Location) by the Planning Manager before approving.
+                    </div>
+                    <group>
+                        <group string="Requested quantities">
+                            <field name="trend_periods"/>
+                            <field name="trend_adjust"/>
+                            <field name="cover_periods"/>
+                        </group>
+                        <group>
+                            <field name="company_id" options="{'no_open': True}" groups="base.group_multi_company"/>
+                        </group>
+                    </group>
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="message_ids"/>
                 </div>
-                <group>
-                    <group string="Requested quantities">
-                        <field name="company_id" invisible="1"/>
-                        <field name="planning_trend_periods"/>
-                        <field name="planning_trend_adjust"/>
-                        <field name="planning_cover_periods"/>
-                    </group>
-                    <group string="Goods">
-                        <field name="planning_source_location_id" options="{'no_create': True, 'no_open': True}"/>
-                    </group>
-                </group>
-                <footer>
-                    <button name="action_save" type="object" string="Save" class="btn-primary"/>
-                    <button string="Cancel" class="btn-secondary" special="cancel"/>
-                </footer>
             </form>
         </field>
     </record>
 
-    <record id="action_planning_settings" model="ir.actions.act_window">
-        <field name="name">Planning Settings</field>
-        <field name="res_model">planning.settings</field>
-        <field name="view_mode">form</field>
-        <field name="target">new</field>
+    <record id="action_planning_setup" model="ir.actions.server">
+        <field name="name">Planning Setup</field>
+        <field name="model_id" ref="model_planning_setup"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_open()</field>
     </record>
+
+    <function model="planning.setup" name="_ensure_all"/>
 
     <!-- ═══════ Plan Schedules ═══════ -->
     <record id="view_planning_schedule_tree" model="ir.ui.view">
@@ -235,11 +243,14 @@
 
     <menuitem id="planning_config_menu" name="Configuration" parent="planning_root_menu" sequence="90"
               groups="bn_planning.group_planning_manager"/>
-    <menuitem id="planning_settings_menu" name="Settings" action="action_planning_settings"
-              parent="planning_config_menu" sequence="0" groups="bn_planning.group_planning_manager"/>
     <menuitem id="planning_schedule_menu" name="Plan Schedules" action="action_planning_schedule"
               parent="planning_config_menu" sequence="1" groups="bn_planning.group_planning_manager"/>
     <menuitem id="planning_program_menu" name="Programs" action="action_planning_program"
               parent="planning_config_menu" sequence="2" groups="bn_planning.group_planning_manager"/>
+
+    <menuitem id="master_setup_planning_menu" name="Planning" parent="bn_master_setup.master_setup_menu"
+              sequence="40" groups="bn_planning.group_planning_manager"/>
+    <menuitem id="planning_setup_menu" name="Planning Setup" action="action_planning_setup"
+              parent="master_setup_planning_menu" sequence="1" groups="bn_planning.group_planning_manager"/>
 
 </odoo>

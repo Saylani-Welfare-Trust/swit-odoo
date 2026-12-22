@@ -16,6 +16,7 @@
                 <field name="to_date"/>
                 <field name="node_id"/>
                 <field name="warehouse_id" optional="hide"/>
+                <field name="source_location_id" optional="show"/>
                 <field name="consolidated_id" optional="hide"/>
                 <field name="created_by" optional="hide"/>
                 <field name="state" widget="badge" decoration-info="state in ('submitted', 'manager')"
@@ -155,7 +156,8 @@
                             <field name="warehouse_id" options="{'no_open': True}"/>
                             <field name="source_location_id" options="{'no_create': True}"
                                    invisible="plan_kind != 'consolidated'"
-                                   readonly="state not in ('submitted', 'manager')"/>
+                                   readonly="state not in ('submitted', 'manager')"
+                                   required="plan_kind == 'consolidated' and state in ('submitted', 'manager')"/>
                             <field name="consolidated_id" invisible="plan_kind != 'location' or not consolidated_id"
                                    options="{'no_create': True}"/>
                         </group>
@@ -167,11 +169,16 @@
                             <field name="schedule_id" invisible="not schedule_id"/>
                         </group>
                     </group>
+                    <div class="alert alert-warning" role="status" invisible="plan_kind != 'consolidated' or state != 'submitted'"
+                         groups="bn_planning.group_planning_manager">
+                        <b>Manager</b>: choose the <b>Source Location</b> (the store the goods are sent from; the store
+                        of the last plan of this program is suggested), then <b>Approve</b>.
+                    </div>
                     <div class="alert alert-info" role="status" invisible="plan_kind != 'location' or state != 'draft' or legacy">
                         <div><i class="fa fa-line-chart me-1" title="Trend"/><field name="trend_note" nolabel="1" readonly="1" class="d-inline"/></div>
                         <div class="mt-1" invisible="not program_id"><i class="fa fa-info-circle me-1" title="Program"/><field name="program_how" nolabel="1" readonly="1" class="d-inline"/></div>
                         <div class="mt-1"><b>Avg. Used</b> = what the program used at this location per period, on
-                            average (read again every night and when you confirm). <b>Suggested</b> = Avg. Used × Cover − On Hand (with the adjustment and Cover of the Settings); <b>Covered by Stock</b> = On Hand is already enough.
+                            average (read again every night and when you confirm). <b>Suggested</b> = Avg. Used × Cover − On Hand (with the adjustment and Cover of the Planning Setup); <b>Covered by Stock</b> = On Hand is already enough.
                             Check the <b>Requested Qty</b> (add or remove products if needed), then <b>Confirm</b>.</div>
                     </div>
                     <div class="alert alert-warning" role="status" invisible="not fill_note">

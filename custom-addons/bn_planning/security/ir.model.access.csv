@@ -17,7 +17,10 @@ access_planning_product_user,monthly.planning.product user,model_monthly_plannin
 access_planning_product_audit,monthly.planning.product audit,model_monthly_planning_product,group_planning_audit,1,0,0,0
 access_planning_product_finance,monthly.planning.product finance,model_monthly_planning_product,group_planning_finance,1,0,0,0
 access_planning_product_stock_manager,monthly.planning.product stock manager,model_monthly_planning_product,stock.group_stock_manager,1,0,0,0
-access_planning_settings_manager,planning.settings manager,model_planning_settings,group_planning_manager,1,1,1,0
+access_planning_setup_user,planning.setup user,model_planning_setup,group_planning_user,1,0,0,0
+access_planning_setup_audit,planning.setup audit,model_planning_setup,group_planning_audit,1,0,0,0
+access_planning_setup_finance,planning.setup finance,model_planning_setup,group_planning_finance,1,0,0,0
+access_planning_setup_manager,planning.setup manager,model_planning_setup,group_planning_manager,1,1,0,0
 access_cash_forecast_manager,planning.cash.forecast manager,model_planning_cash_forecast,group_planning_manager,1,0,0,0
 access_cash_forecast_hod,planning.cash.forecast hod,model_planning_cash_forecast,group_planning_hod,1,0,0,0
 access_cash_forecast_audit,planning.cash.forecast audit,model_planning_cash_forecast,group_planning_audit,1,0,0,0

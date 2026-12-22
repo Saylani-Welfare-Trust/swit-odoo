@@ -59,7 +59,7 @@ class MonthlyPlanning(models.Model):
     Location Plan: one location, one program, one period (a day, a week or a
     month), every product. Its lines are filled from what the program used at
     the location in its last periods of the same length (Avg. Used); Requested
-    = Avg. Used (+/- the adjustment of the Settings) − On Hand, which the
+    = Avg. Used (+/- the adjustment of the Planning Setup) − On Hand, which the
     location may change before confirming. Consolidated Plan: one per
     program, period and start date; every confirmed location plan of the
     program joins it. The Manager approves it, the HOD
@@ -124,8 +124,9 @@ class MonthlyPlanning(models.Model):
                                             "are this location's.")
     source_location_id = fields.Many2one('stock.location', string='Source Location',
                                          domain="[('usage', '=', 'internal')]",
-                                         help='Consolidated Plan: where the goods are sent from (the Central '
-                                              'Store of the Settings).')
+                                         help='Consolidated Plan: the store the goods are sent from, chosen by '
+                                              'the Planning Manager before approving (suggested: the store of '
+                                              'the last plan of the same program).')
     trend_from = fields.Date('Trend From', readonly=True, copy=False,
                              help='The first day of the periods the Avg. Used was read from.')
     trend_periods = fields.Integer('Trend Periods', readonly=True, copy=False,
@@ -201,10 +202,10 @@ class MonthlyPlanning(models.Model):
         covered = self.product_line_ids.filtered(lambda l: l.used_qty > 0 and l.suggested_qty <= 0)
         if covered:
             notes.append(_('Covered by stock: %(products)s. Their On Hand is at least what %(n)s period(s) need '
-                           '(Avg. Used × Cover, Settings), so Suggested is 0. Type a Requested Qty to ask anyway.',
+                           '(Avg. Used × Cover, Planning Setup), so Suggested is 0. Type a Requested Qty to ask anyway.',
                            products=', '.join(covered.mapped('product_id.display_name')[:10])
                            + (' …' if len(covered) > 10 else ''),
-                           n=self.env.company.planning_cover_periods or 1))
+                           n=self.env['planning.setup']._for_company().cover_periods or 1))
         if self.product_line_ids.filtered(lambda l: l.used_qty > 0):
             return '\n'.join(notes)
         windows = self._trend_windows()
@@ -370,6 +371,9 @@ class MonthlyPlanning(models.Model):
     def write(self, vals):
         if not self.env.context.get('planning_sync') and not self.env.context.get('planning_migration'):
             keys = set(vals)
+            if 'source_location_id' in keys and any(p.plan_kind == 'consolidated' for p in self):
+                # the store the goods are sent from is the Planning Manager's choice
+                self._require(MANAGER, _('choose the Source Location of a Consolidated Plan'))
             for plan in self:
                 if plan.state == 'closed' and keys - {'message_main_attachment_id', 'activity_ids'}:
                     raise UserError(_('The plan %s is closed: it is read-only.', plan.display_name))
@@ -383,6 +387,10 @@ class MonthlyPlanning(models.Model):
                 elif plan.state != 'draft' and keys - allowed:
                     raise UserError(_('The plan %s is confirmed: it is changed in Draft only (a Planning Manager '
                                       'sends it back).', plan.display_name))
+        if vals.get('source_location_id') and self and all(p.plan_kind == 'consolidated' for p in self):
+            # a consolidated plan's warehouse (and stock read) follow its source
+            source = self.env['stock.location'].sudo().browse(vals['source_location_id'])
+            vals = dict(vals, location_dest_id=source.id, warehouse_id=source.warehouse_id.id)
         moved = set(vals) & {'period', 'from_date', 'location_dest_id', 'program_id'}
         if 'product_line_ids' in vals and not self._sync_context():
             commands, previewed = self._strip_trend(vals['product_line_ids'])
@@ -467,11 +475,11 @@ class MonthlyPlanning(models.Model):
     # ── trend ──────────────────────────────────────────────────────────────
     def _trend_windows(self):
         """[(first day, last day)] of the earlier periods of the same length
-        the Avg. Used is read from, the latest first (Settings: how many).
+        the Avg. Used is read from, the latest first (Planning Setup: how many).
         Periods before the location's first stock move are left out: a new
         location is not averaged with periods it did not exist in."""
         self.ensure_one()
-        count = max(self.env.company.planning_trend_periods or 3, 1)
+        count = max(self.env['planning.setup']._for_company().trend_periods or 3, 1)
         step = period_step(self.period)
         # a plan starting later is read from the periods up to today: the days
         # between today and its start have no use yet
@@ -558,9 +566,9 @@ class MonthlyPlanning(models.Model):
         plan, by product name. Suggested = Avg. Used × (1 + Adjustment %) ×
         Cover − On Hand, never below 0, rounded up."""
         self.ensure_one()
-        company = self.env.company
-        adjust = 1.0 + (company.planning_trend_adjust or 0.0) / 100.0
-        cover = max(company.planning_cover_periods or 1, 1)
+        setup = self.env['planning.setup']._for_company()
+        adjust = 1.0 + (setup.trend_adjust or 0.0) / 100.0
+        cover = max(setup.cover_periods or 1, 1)
         average, windows = self._trend()
         on_hand_of = self._on_hand(list(average))
         rows = []
@@ -648,27 +656,35 @@ class MonthlyPlanning(models.Model):
             if not plan.product_line_ids.filtered(lambda l: l.requested_qty > 0):
                 raise UserError(_('%(plan)s requests nothing: type a Requested Qty for what you need.\n\n%(why)s',
                                   plan=plan.display_name, why=plan._diagnose() or ''))
-            plan._central_store()
             plan.write({'state': 'submitted', 'submitted_by_id': self.env.uid})
             plan.sudo()._join_consolidated()
         return True
 
-    def _central_store(self):
-        store = self.env.company.sudo().planning_source_location_id
-        if not store:
-            raise UserError(_('Set the Central Store (where the planned goods are sent from) in Planning › '
-                              'Configuration › Settings first.'))
-        return store
+    def _suggested_source(self):
+        """The store of the last consolidated plan of the same program (none
+        for its first plan): the Planning Manager confirms or changes it."""
+        self.ensure_one()
+        last = self.sudo().search([('plan_kind', '=', 'consolidated'), ('legacy', '=', False),
+                                   ('program_id', '=', self.program_id.id),
+                                   ('source_location_id', '!=', False)],
+                                  order='from_date desc, id desc', limit=1)
+        return last.source_location_id
 
     def _consolidated_vals(self):
         self.ensure_one()
-        source = self._central_store()
+        source = self._suggested_source()
         return {
             'plan_kind': 'consolidated', 'period': self.period, 'from_date': self.from_date,
             'program_id': self.program_id.id,
-            'warehouse_id': (source.warehouse_id or self.warehouse_id).id,
+            'warehouse_id': source.warehouse_id.id,
             'source_location_id': source.id, 'location_dest_id': source.id, 'state': 'submitted',
         }
+
+    def _require_source(self):
+        for plan in self:
+            if not plan.source_location_id:
+                raise UserError(_('Choose the Source Location of %s (the store the goods are sent from) first.',
+                                  plan.display_name))
 
     def _join_consolidated(self):
         """(superuser) This confirmed location plan joins its consolidated plan."""
@@ -713,6 +729,7 @@ class MonthlyPlanning(models.Model):
         self._require(MANAGER, _('approve plans'))
         self._require_kind('consolidated')
         self._require_state(('submitted',), _('approved by the Manager'))
+        self._require_source()
         for plan in self:
             for line in plan.product_line_ids:
                 line.with_context(planning_sync=True).approved_qty = line.requested_qty
@@ -881,6 +898,7 @@ class MonthlyPlanning(models.Model):
         Purchase Requisition (or a transfer from another warehouse)."""
         self.ensure_one()
         self._require_kind('consolidated')
+        self._require_source()
         lines = self.product_line_ids.filtered(lambda l: (l.approved_qty or l.requested_qty) > 0)
         if not lines:
             raise UserError(_('Nothing is requested in %s.', self.display_name))

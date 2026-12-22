@@ -1,4 +1,4 @@
-from . import res_config
+from . import planning_setup
 from . import planning_program
 from . import monthly_planning
 from . import planning_product
