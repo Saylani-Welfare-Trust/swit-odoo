@@ -1,6 +1,6 @@
 {
     'name': 'Medical Prescription Billing',
-    'version': '1.24',
+    'version': '1.25',
     'summary': 'One Medical & Health counter: paid till with a doctor, prescription approved on stock, then its bill',
     'description': """
 Flow on a Medical & Health POS counter:
@@ -11,6 +11,8 @@ Flow on a Medical & Health POS counter:
    A draft can be referred to another doctor (Refer), for one of the products they are listed on (its new Category): it becomes theirs, and the doctor who referred it no longer sees it.
    They prescribe it themselves, or return it with their remarks (e.g. after an MRI or an X-Ray): the doctor who referred it sees it again and completes it.
 3. Counter: the approved prescription loads for the patient and is billed.
+   The bill delivers its products at once from the prescription's Location (validated: the stock valuation
+   is posted, and the closing of the session books their cost); its refunds go back to the counter's stock.
 """,
     'author': 'BytesNode',
     'website': 'https://bytesnode.com/',

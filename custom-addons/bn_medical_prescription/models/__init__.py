@@ -6,5 +6,6 @@ from . import medical_prescription_referral
 from . import product
 from . import pos_order
 from . import pos_session
+from . import stock_picking
 from . import mh_patient
 from . import node

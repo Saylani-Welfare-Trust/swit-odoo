@@ -555,6 +555,52 @@ class TestMedicalFlow(MedicalCase):
         with self.assertRaises(UserError):
             self.session.pos_check_medical_prescription(prescription.id, self.patient.id)
 
+    def test_bill_delivers_from_the_prescription_location(self):
+        """The bill's goods leave at once from the prescription's location, validated and valued, as a
+        delivery of the bill (the closing of the session books its cost); the POS moves no stock for them."""
+        shelf = self.env['stock.location'].create({
+            'name': 'MH Shelf', 'usage': 'internal', 'location_id': self.location.location_id.id})
+        self.medicine.standard_price = 30
+        _order, prescription = self._till()
+        prescription.write({'location_id': shelf.id, 'line_ids': [(0, 0, {'product_id': self.medicine.id, 'qty': 1})]})
+        self.env['stock.quant']._update_available_quantity(self.medicine, shelf, 5)
+        prescription.action_approve()
+        bill = self._order(self.medicine, prescription=prescription, amount=50)
+
+        delivery = prescription.picking_ids
+        self.assertEqual(len(delivery), 1)
+        self.assertEqual(delivery.state, 'done')
+        self.assertEqual(delivery.location_id, shelf)
+        self.assertEqual(delivery.location_dest_id.usage, 'customer')
+        self.assertEqual(delivery.partner_id, self.patient)
+        self.assertEqual((delivery.pos_order_id, delivery.pos_session_id), (bill, self.session))
+        self.assertIn(delivery, bill.picking_ids)
+        self.assertEqual(delivery.move_ids.quantity, 1)
+        self.assertAlmostEqual(sum(delivery.move_ids.stock_valuation_layer_ids.mapped('value')), -30)
+        self.assertEqual(prescription.delivery_count, 1)
+        self.assertEqual(prescription.action_open_deliveries()['res_id'], delivery.id)
+
+        # once: the order synced again, the session closed
+        bill._create_order_picking()
+        self.session._create_picking_at_end_of_session()
+        moves = self.env['stock.move'].search([('product_id', '=', self.medicine.id)])
+        self.assertEqual(moves.picking_id, delivery)
+        self.assertEqual(self.medicine.with_context(location=shelf.id).qty_available, 4)
+        self.assertEqual(self.medicine.with_context(location=self.location.id).qty_available, 0)
+
+    def test_bill_needs_stock_at_the_prescription_location(self):
+        """Stop Negative Stock: the bill comes in only while its goods are still at the prescription's location."""
+        self.env.company.stop_negative_stock = True
+        prescription = self._approved()
+        self._stock(-5)
+        with self.assertRaises(UserError):
+            self._order(self.medicine, prescription=prescription, amount=50)
+        self.assertEqual(prescription.state, 'approved')
+        self._stock(1)
+        self._order(self.medicine, prescription=prescription, amount=50)
+        self.assertEqual(prescription.state, 'billed')
+        self.assertEqual(prescription.picking_ids.state, 'done')
+
 
 class TestMedicalPatientIsOneContact(MedicalCase):
 

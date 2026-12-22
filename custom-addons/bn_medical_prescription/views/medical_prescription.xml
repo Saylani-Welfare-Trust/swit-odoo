@@ -85,6 +85,10 @@
                                 <span class="o_stat_text">Bill</span>
                             </div>
                         </button>
+                        <button name="action_open_deliveries" type="object" class="oe_stat_button" icon="fa-truck" groups="stock.group_stock_user"
+                                invisible="not delivery_count">
+                            <field name="delivery_count" widget="statinfo" string="Delivery"/>
+                        </button>
                     </div>
                     <widget name="web_ribbon" title="Billed" bg_color="text-bg-success" invisible="state != 'billed'"/>
                     <widget name="web_ribbon" title="Cancelled" bg_color="text-bg-danger" invisible="state != 'cancel'"/>

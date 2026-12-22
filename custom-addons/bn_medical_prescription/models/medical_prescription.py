@@ -95,6 +95,14 @@ class MedicalPrescription(models.Model):
     pos_order_id = fields.Many2one('pos.order', 'Bill', readonly=True, copy=False, index='btree_not_null')
     billed_date = fields.Datetime('Billed On', readonly=True, copy=False)
     billing_config_id = fields.Many2one(related='pos_order_id.config_id', string='Billing Counter')
+    # the goods its bills delivered from its location (pos.order._bn_medical_deliver)
+    picking_ids = fields.One2many('stock.picking', 'medical_prescription_id', 'Deliveries', readonly=True)
+    delivery_count = fields.Integer('Delivery Count', compute='_compute_delivery_count', compute_sudo=True)
+
+    @api.depends('picking_ids')
+    def _compute_delivery_count(self):
+        for prescription in self:
+            prescription.delivery_count = len(prescription.picking_ids)
 
     @api.depends('intake_order_id')
     def _compute_has_till(self):
@@ -316,11 +324,16 @@ class MedicalPrescription(models.Model):
             'params': {'type': 'success', 'message': message, 'next': action},
         }
 
-    def _stock_products(self, products):
-        """The products with their on hand quantity at the prescription's location, else the counter's
-        stock location (anywhere in the company when there is neither)"""
+    def _stock_location(self):
+        """Where the products are given from: the prescription's location, else the counter's stock location"""
         self.ensure_one()
-        location = self.location_id or self.desk_config_id.picking_type_id.default_location_src_id
+        return self.location_id or self.desk_config_id.picking_type_id.default_location_src_id
+
+    def _stock_products(self, products):
+        """The products with their on hand quantity at the stock location of the prescription
+        (anywhere in the company when it has none)"""
+        self.ensure_one()
+        location = self._stock_location()
         context = {'location': location.id, 'compute_child': True} if location else {}
         return products.with_company(self.company_id).with_context(**context)
 
@@ -334,7 +347,7 @@ class MedicalPrescription(models.Model):
                 raise UserError(_(
                     "%(name)s can't be marked Prescribed: no stock on hand at %(location)s for\n%(products)s",
                     name=prescription.name,
-                    location=(prescription.location_id or prescription.desk_config_id.picking_type_id.default_location_src_id).display_name or _('the company'),
+                    location=prescription._stock_location().display_name or _('the company'),
                     products='\n'.join('- %s (on hand: %s)' % (p.display_name, p.qty_available) for p in empty),
                 ))
 
@@ -437,6 +450,17 @@ class MedicalPrescription(models.Model):
             'type': 'ir.actions.act_window', 'name': _('Bill'), 'res_model': 'pos.order',
             'res_id': self.pos_order_id.id, 'view_mode': 'form', 'views': [(False, 'form')],
         }
+
+    def action_open_deliveries(self):
+        self.ensure_one()
+        action = self.env['ir.actions.act_window']._for_xml_id('stock.action_picking_tree_all')
+        pickings = self.picking_ids
+        action['context'] = {'create': False}
+        if len(pickings) == 1:
+            action.update(views=[(False, 'form')], view_mode='form', res_id=pickings.id)
+        else:
+            action['domain'] = [('id', 'in', pickings.ids)]
+        return action
 
     def action_open_till(self):
         self.ensure_one()
