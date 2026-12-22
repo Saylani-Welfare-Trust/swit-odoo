@@ -1,15 +1,72 @@
 /** @odoo-module **/
 
 /**
- * Print a dashboard element using a temporary print portal under <body>.
- * This keeps normal document flow so multi-page pagination works in all
- * Chromium / Firefox browsers (no position:absolute clipping).
- *
- * @param {HTMLElement} element - Root element of the dashboard to print.
- * @param {string} [title="Dashboard Report"] - Document title during print.
- * @param {Function} [onAfterPrint] - Optional callback called after dialog closes.
+ * Auto-discover the currently visible dashboard root element.
+ * Fallback used when the caller passes an invalid element — Owl 2 does not
+ * populate `this.el` automatically, so several dashboards still pass `undefined`.
  */
-export function printDashboardElement(element, title = "Dashboard Report", onAfterPrint = null) {
+function findDashboardRoot() {
+    // 1. Known root classes (most specific first)
+    const knownSelectors = [
+        ".o_management_dashboard",
+        ".o_bn_balance_sheet",
+        ".o_bn_purchase_dashboard",
+        ".o_treasury_dashboard",
+        ".o_treasury_dash",
+        ".o_donation_box_dashboard",
+        ".o_donation_dash",
+        ".o_donation_in_kind_dashboard",
+        ".o_donation_inflow_dashboard",
+        ".o_pos_dashboard",
+        ".o_pos_order_dashboard",
+        ".o_profit_loss_dashboard",
+        ".o_livestock_dashboard",
+        ".o_shariah_dashboard",
+        ".o_balance_sheet_dashboard",
+        ".o_profile_management_dashboard",
+        ".o_server_status_dashboard",
+    ];
+    for (const sel of knownSelectors) {
+        const el = document.querySelector(sel);
+        if (el && el.isConnected) return el;
+    }
+
+    // 2. Any connected element whose class contains "dashboard"
+    const candidates = document.querySelectorAll('[class*="dashboard"]');
+    for (const el of candidates) {
+        if (!el.isConnected || el.childElementCount === 0) continue;
+        // Prefer classes that start with "o_" (Odoo convention)
+        const hasOdooClass = Array.from(el.classList).some((c) =>
+            /^o_.*dashboard/i.test(c)
+        );
+        if (hasOdooClass) return el;
+    }
+
+    // 3. Final fallback: the Odoo action container (guaranteed to exist)
+    return (
+        document.querySelector(".o_action_manager > .o_action") ||
+        document.querySelector(".o_action_manager") ||
+        null
+    );
+}
+
+/**
+ * Print a dashboard element using a temporary print portal under <body>.
+ * Normal document flow is preserved so multi-page pagination works correctly.
+ *
+ * @param {HTMLElement} [element] - Dashboard root. If null/undefined, auto-discovered.
+ * @param {string} [title="Dashboard Report"] - Document title during print.
+ * @param {Function} [onAfterPrint] - Optional callback after the print dialog closes.
+ */
+export function printDashboardElement(
+    element,
+    title = "Dashboard Report",
+    onAfterPrint = null
+) {
+    // Auto-discover if the caller passed nothing usable
+    if (!element || !element.isConnected) {
+        element = findDashboardRoot();
+    }
     if (!element || !element.isConnected) {
         console.warn("Dashboard print: target element is not available.");
         return;
@@ -23,12 +80,16 @@ export function printDashboardElement(element, title = "Dashboard Report", onAft
     portal.id = "bn-dashboard-print-portal";
     portal.className = "bn-dashboard-print-portal";
 
-    // Clone so we never mutate the live Owl DOM
+    // Clone the dashboard, strip interactive chrome
     const clone = element.cloneNode(true);
-    // Remove interactive buttons / filter bars from the clone
-    clone.querySelectorAll(
-        ".o_mgmt_filters, .o_mgmt_page_header button, .o_mgmt_card_header button, .o_mgmt_no_print"
-    ).forEach((el) => el.remove());
+    clone
+        .querySelectorAll(
+            "button, .btn, .d-print-none, .o_bn_dashboard_print_button, " +
+                "input, select, textarea, .o_mgmt_filters, .o_mgmt_no_print"
+        )
+        .forEach((el) => el.remove());
+    // Remove inline <style> tags (runtime CSS is injected below)
+    clone.querySelectorAll("style").forEach((el) => el.remove());
 
     portal.appendChild(clone);
     document.body.appendChild(portal);
@@ -40,14 +101,14 @@ export function printDashboardElement(element, title = "Dashboard Report", onAft
             size: A4 landscape;
             margin: 10mm;
         }
-
         @media print {
             html, body {
                 background: #fff !important;
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
+                height: auto !important;
+                overflow: visible !important;
             }
-            /* Hide the entire Odoo app; show only our portal */
             body.bn-dashboard-printing > *:not(#bn-dashboard-print-portal) {
                 display: none !important;
             }
@@ -60,169 +121,68 @@ export function printDashboardElement(element, title = "Dashboard Report", onAft
                 color: #111 !important;
                 font-size: 10px !important;
                 line-height: 1.3 !important;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+                    "Helvetica Neue", Arial, sans-serif !important;
             }
             #bn-dashboard-print-portal .container-fluid {
                 padding: 0 !important;
-            }
-
-            /* Header (print-friendly, no buttons) */
-            #bn-dashboard-print-portal .o_mgmt_page_header {
-                display: flex !important;
-                justify-content: space-between !important;
-                align-items: baseline !important;
-                border-bottom: 2px solid #0d6efd !important;
-                padding-bottom: 4px !important;
-                margin-bottom: 8px !important;
-            }
-            #bn-dashboard-print-portal .o_mgmt_page_header h2 {
-                font-size: 16px !important;
                 margin: 0 !important;
-                color: #0d6efd !important;
             }
-            #bn-dashboard-print-portal .o_mgmt_page_header p {
+            /* Hide controls that should never print */
+            #bn-dashboard-print-portal button,
+            #bn-dashboard-print-portal .btn,
+            #bn-dashboard-print-portal .d-print-none,
+            #bn-dashboard-print-portal .o_bn_dashboard_print_button,
+            #bn-dashboard-print-portal input,
+            #bn-dashboard-print-portal select,
+            #bn-dashboard-print-portal textarea {
                 display: none !important;
             }
-            #bn-dashboard-print-portal .o_mgmt_page_header button {
-                display: none !important;
-            }
-
-            /* Groups */
-            #bn-dashboard-print-portal .o_mgmt_group {
-                border: 1px solid #d0d7de !important;
-                border-radius: 6px !important;
-                margin-bottom: 10px !important;
-                break-inside: auto !important;
-                page-break-inside: auto !important;
+            /* Avoid cards/tables breaking across pages */
+            #bn-dashboard-print-portal .card,
+            #bn-dashboard-print-portal .o_dashboard_card,
+            #bn-dashboard-print-portal tr {
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
                 box-shadow: none !important;
             }
-            #bn-dashboard-print-portal .o_mgmt_group_toggle {
-                display: flex !important;
-                align-items: center !important;
-                justify-content: space-between !important;
-                width: 100% !important;
-                background: #eef3fb !important;
-                border: none !important;
-                border-bottom: 1px solid #d0d7de !important;
-                padding: 5px 8px !important;
-                font-size: 11px !important;
-                font-weight: 700 !important;
-                color: #1f2a44 !important;
-                cursor: default !important;
-                pointer-events: none !important;
+            /* Fit charts / images */
+            #bn-dashboard-print-portal canvas,
+            #bn-dashboard-print-portal svg,
+            #bn-dashboard-print-portal img {
+                max-width: 100% !important;
+                height: auto !important;
             }
-            #bn-dashboard-print-portal .o_mgmt_group_toggle i.fa {
-                font-size: 11px !important;
-                width: 14px !important;
-                height: 14px !important;
-                line-height: 14px !important;
-                margin-right: 4px !important;
-            }
-            #bn-dashboard-print-portal .o_mgmt_group_toggle .fa-chevron-up,
-            #bn-dashboard-print-portal .o_mgmt_group_toggle .fa-chevron-down {
-                display: none !important;
-            }
-
-            /* Cards grid: 2 cards per row on A4 landscape */
-            #bn-dashboard-print-portal .o_mgmt_cards_grid {
+            /* Rows become 2-column grid in print */
+            #bn-dashboard-print-portal .row {
                 display: grid !important;
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
                 gap: 8px !important;
-                padding: 8px !important;
-            }
-            #bn-dashboard-print-portal .o_mgmt_cards_grid > div {
-                width: 100% !important;
-                max-width: none !important;
-                min-width: 0 !important;
-            }
-
-            /* Card */
-            #bn-dashboard-print-portal .o_mgmt_card {
-                border: 1px solid #d0d7de !important;
-                border-radius: 6px !important;
-                box-shadow: none !important;
-                break-inside: avoid !important;
-                page-break-inside: avoid !important;
                 margin: 0 !important;
-                background: #fff !important;
             }
-            #bn-dashboard-print-portal .o_mgmt_card_header {
-                display: flex !important;
-                align-items: center !important;
-                justify-content: space-between !important;
-                background: #f6f8fa !important;
-                border-bottom: 1px solid #d0d7de !important;
-                padding: 4px 8px !important;
+            /* Tidy large headings/numbers */
+            #bn-dashboard-print-portal h1,
+            #bn-dashboard-print-portal h2 {
+                font-size: 16px !important;
+                margin: 0 0 6px 0 !important;
             }
-            #bn-dashboard-print-portal .o_mgmt_card_header h4 {
-                font-size: 11px !important;
-                font-weight: 700 !important;
-                margin: 0 !important;
-                color: #1f2a44 !important;
+            #bn-dashboard-print-portal h3,
+            #bn-dashboard-print-portal h4 {
+                font-size: 12px !important;
+                margin: 0 0 4px 0 !important;
             }
-            #bn-dashboard-print-portal .o_mgmt_card_header i.fa {
-                font-size: 11px !important;
-                width: 14px !important;
-                height: 14px !important;
-                line-height: 14px !important;
+            #bn-dashboard-print-portal .display-1,
+            #bn-dashboard-print-portal .display-2,
+            #bn-dashboard-print-portal .display-3,
+            #bn-dashboard-print-portal .display-4 {
+                font-size: 18px !important;
             }
-            #bn-dashboard-print-portal .o_mgmt_card_header button,
-            #bn-dashboard-print-portal .o_mgmt_card_header .btn {
-                display: none !important;
-            }
-
-            /* Metric tiles */
-            #bn-dashboard-print-portal .o_mgmt_metrics_grid {
-                display: grid !important;
-                grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-                gap: 5px !important;
-                padding: 6px !important;
-            }
-            #bn-dashboard-print-portal .o_mgmt_metric {
-                border: 1px solid #e5e7eb !important;
-                border-radius: 5px !important;
-                background: #fafbfc !important;
-                padding: 5px 6px !important;
-                min-width: 0 !important;
-                display: flex !important;
-                flex-direction: column !important;
-                justify-content: space-between !important;
-                text-align: left !important;
-                box-shadow: none !important;
-            }
-            #bn-dashboard-print-portal .o_mgmt_metric_label {
-                font-size: 8.5px !important;
-                color: #57606a !important;
-                text-transform: uppercase !important;
-                letter-spacing: 0.02em !important;
-                white-space: normal !important;
+            /* Long currency values wrap */
+            #bn-dashboard-print-portal td,
+            #bn-dashboard-print-portal th,
+            #bn-dashboard-print-portal .card-body {
                 word-break: break-word !important;
-            }
-            #bn-dashboard-print-portal .o_mgmt_metric_value {
-                font-size: 11px !important;
-                font-weight: 700 !important;
-                color: #1f2a44 !important;
-                margin-top: 2px !important;
-                white-space: normal !important;
-                word-break: break-all !important;
                 overflow-wrap: anywhere !important;
-            }
-            #bn-dashboard-print-portal .o_mgmt_metric_amount {
-                font-size: 8.5px !important;
-                color: #0d6efd !important;
-                margin-top: 2px !important;
-                white-space: normal !important;
-                word-break: break-all !important;
-            }
-            #bn-dashboard-print-portal .o_mgmt_metric_amount strong {
-                font-size: 9px !important;
-                color: #1f2a44 !important;
-            }
-            #bn-dashboard-print-portal .o_mgmt_metric_button {
-                cursor: default !important;
-            }
-            #bn-dashboard-print-portal .o_mgmt_metric_button .small {
-                font-size: 8px !important;
-                color: #0d6efd !important;
             }
         }
     `;
@@ -250,15 +210,13 @@ export function printDashboardElement(element, title = "Dashboard Report", onAft
     };
 
     window.addEventListener("afterprint", cleanup, { once: true });
-
-    // Wait for two animation frames so fonts/layout settle before print dialog
     window.requestAnimationFrame(() => {
         window.requestAnimationFrame(() => {
             try {
                 window.print();
-            } catch (error) {
+            } catch (e) {
                 cleanup();
-                console.error("Dashboard print failed:", error);
+                console.error("Dashboard print failed:", e);
             }
         });
     });
