@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="bn_dashboard.ManagementDashboard">
-        <div class="o_management_dashboard container-fluid">
+        <div class="o_management_dashboard container-fluid" t-ref="root">
             <style>
                 .o_mgmt_group_toggle { cursor: pointer; }
                 @media print {

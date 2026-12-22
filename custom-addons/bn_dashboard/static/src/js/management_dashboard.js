@@ -1,6 +1,6 @@
 /** @odoo-module **/
 import { printManagementDashboard } from "./management_print_utils";
-import { Component, onWillStart, useState } from "@odoo/owl";
+import { Component, onWillStart, useState, useRef } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 
@@ -10,6 +10,7 @@ class ManagementDashboard extends Component {
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
+        this.rootRef = useRef("root");
         this._loadingPromises = {};
 
         this.state = useState({
@@ -325,8 +326,11 @@ class ManagementDashboard extends Component {
             requestAnimationFrame(() => requestAnimationFrame(resolve))
         );
 
+        const rootEl =
+            (this.rootRef && this.rootRef.el) ||
+            document.querySelector(".o_management_dashboard");
         printManagementDashboard(
-            this.el,
+            rootEl,
             "Management Dashboard Report",
             () => {
                 this.state.groupedOpen = prevGrouped;
@@ -342,7 +346,10 @@ class ManagementDashboard extends Component {
         await new Promise((resolve) =>
             requestAnimationFrame(() => requestAnimationFrame(resolve))
         );
-        const cardEl = this.el && this.el.querySelector(`[data-card-key="${key}"]`);
+        const rootEl =
+            (this.rootRef && this.rootRef.el) ||
+            document.querySelector(".o_management_dashboard");
+        const cardEl = rootEl && rootEl.querySelector(`[data-card-key="${key}"]`);
         if (cardEl) {
             printManagementDashboard(cardEl, `${key} Dashboard Report`);
         }
