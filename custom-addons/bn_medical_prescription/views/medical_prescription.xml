@@ -13,6 +13,8 @@
                 <field name="mobile" optional="hide"/>
                 <field name="doctor_id" optional="show"/>
                 <field name="referred_by_id" optional="hide"/>
+                <field name="referral_state" widget="badge" optional="show" decoration-warning="referral_state == 'referred'"
+                       decoration-success="referral_state == 'returned'"/>
                 <field name="category_name" optional="show"/>
                 <field name="approved_date" optional="show"/>
                 <field name="desk_config_id" optional="hide" groups="bn_medical_pos.group_medical_user"/>
@@ -36,6 +38,12 @@
                 <header>
                     <button name="action_approve" type="object" string="Prescribed" class="btn-primary" invisible="state != 'draft'"
                             groups="bn_medical_pos.group_medical_user,bn_medical_pos.group_medical_doctor"/>
+                    <button name="%(bn_medical_prescription.medical_prescription_refer_action)d" type="action" string="Refer"
+                            context="{'default_prescription_id': id}" invisible="not id or state != 'draft'"
+                            groups="bn_medical_pos.group_medical_user,bn_medical_pos.group_medical_doctor"/>
+                    <button name="%(bn_medical_prescription.medical_prescription_return_action)d" type="action" string="Return to Doctor"
+                            context="{'default_prescription_id': id}" invisible="state != 'draft' or not referred_by_id"
+                            groups="bn_medical_pos.group_medical_user,bn_medical_pos.group_medical_doctor"/>
                     <button name="action_cancel" type="object" string="Cancel" invisible="state not in ('draft', 'approved')"
                             groups="bn_medical_pos.group_medical_manager" confirm="Cancel this prescription?"/>
                     <button name="action_draft" type="object" string="Reset to Draft" invisible="state != 'cancel'"
@@ -54,6 +62,15 @@
                                 <span class="o_stat_text">Patient</span>
                             </div>
                         </button>
+                        <!-- the previous prescriptions of the patient and the referrals: on these buttons only, not on the form -->
+                        <button name="action_open_previous" type="object" class="oe_stat_button" icon="fa-medkit"
+                                invisible="not previous_count">
+                            <field name="previous_count" widget="statinfo" string="Prescriptions"/>
+                        </button>
+                        <button name="action_open_referrals" type="object" class="oe_stat_button" icon="fa-share-square-o"
+                                invisible="not referral_count">
+                            <field name="referral_count" widget="statinfo" string="Referrals"/>
+                        </button>
                         <button name="action_open_till" type="object" class="oe_stat_button" icon="fa-ticket" groups="bn_medical_pos.group_medical_user"
                                 invisible="not intake_order_id">
                             <div class="o_stat_info">
@@ -67,6 +84,10 @@
                                 <span class="o_stat_value"><field name="pos_order_id" readonly="1" options="{'no_open': True}"/></span>
                                 <span class="o_stat_text">Bill</span>
                             </div>
+                        </button>
+                        <button name="action_open_deliveries" type="object" class="oe_stat_button" icon="fa-truck" groups="stock.group_stock_user"
+                                invisible="not delivery_count">
+                            <field name="delivery_count" widget="statinfo" string="Delivery"/>
                         </button>
                     </div>
                     <widget name="web_ribbon" title="Billed" bg_color="text-bg-success" invisible="state != 'billed'"/>
@@ -85,15 +106,12 @@
                         </group>
                         <group string="Doctor" name="desk">
                             <field name="doctor_id" readonly="has_till or state != 'draft'" options="{'no_create': True, 'no_open': True}"/>
-                            <!-- referral: the prescription and its category go to the doctor chosen here -->
-                            <field name="referred_doctor_id" invisible="not id" readonly="state != 'draft'"
-                                   options="{'no_create': True, 'no_open': True}" placeholder="Refer to another doctor..."/>
                             <field name="referred_by_id" invisible="not referred_by_id" options="{'no_open': True}"/>
                             <field name="location_id" readonly="state != 'draft'" options="{'no_create': True, 'no_open': True}"/>
                             <field name="doctor_name" readonly="1" invisible="doctor_id or not doctor_name"/>
-                            <field name="category_name" invisible="not has_till"/>
+                            <field name="category_name" invisible="not has_till and not referred_by_id"/>
                             <field name="category_product_ids" string="Category" widget="many2many_tags" options="{'no_create': True}"
-                                   invisible="has_till" readonly="state != 'draft'"
+                                   invisible="has_till or referred_by_id" readonly="state != 'draft'"
                                    groups="bn_medical_pos.group_medical_manager"/>
                             <field name="desk_config_id" invisible="not desk_config_id" groups="bn_medical_pos.group_medical_user"/>
                             <field name="approved_by_id" invisible="not approved_by_id" widget="many2one_avatar_user"/>
@@ -145,6 +163,45 @@
         </field>
     </record>
 
+    <!-- the popups of the Prescriptions and Referrals buttons -->
+    <record id="medical_prescription_view_form_previous" model="ir.ui.view">
+        <field name="name">medical.prescription.view.form.previous</field>
+        <field name="model">medical.prescription</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <form string="Previous Prescriptions" create="0" edit="0">
+                <field name="previous_prescriptions" readonly="1" nolabel="1" class="w-100"/>
+                <footer>
+                    <button string="Close" special="cancel" class="btn-secondary" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="medical_prescription_view_form_referrals" model="ir.ui.view">
+        <field name="name">medical.prescription.view.form.referrals</field>
+        <field name="model">medical.prescription</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <form string="Referrals" create="0" edit="0">
+                <field name="referral_ids" readonly="1" nolabel="1">
+                    <tree create="0" delete="0" no_open="1">
+                        <field name="referred_date" widget="date"/>
+                        <field name="from_doctor_id"/>
+                        <field name="to_doctor_id"/>
+                        <field name="category_id"/>
+                        <field name="request"/>
+                        <field name="returned_date" widget="date"/>
+                        <field name="remarks" decoration-bf="1"/>
+                    </tree>
+                </field>
+                <footer>
+                    <button string="Close" special="cancel" class="btn-secondary" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
     <record id="medical_prescription_view_search" model="ir.ui.view">
         <field name="name">medical.prescription.view.search</field>
         <field name="model">medical.prescription</field>
@@ -165,7 +222,8 @@
                 <filter name="filter_billed" string="Billed" domain="[('state', '=', 'billed')]"/>
                 <filter name="filter_cancel" string="Cancelled" domain="[('state', '=', 'cancel')]"/>
                 <separator/>
-                <filter name="filter_referred" string="Referred" domain="[('referred_by_id', '!=', False)]"/>
+                <filter name="filter_referred" string="Referred" domain="[('referral_state', '=', 'referred')]"/>
+                <filter name="filter_returned" string="Returned" domain="[('referral_state', '=', 'returned')]"/>
                 <separator/>
                 <filter name="filter_approved_date" string="Approved On" date="approved_date"/>
                 <group expand="0" string="Group By">
