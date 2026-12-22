@@ -67,52 +67,101 @@
 
                 <!-- ===== KPI Cards ===== -->
                 <div class="row g-2 mb-3">
+                    <!-- Total Spend -->
                     <div class="col-md-3">
-                        <div class="card border-0 shadow-sm h-100">
+                        <div class="card border-0 shadow-sm h-100 cursor-pointer"
+                            role="button"
+                            tabindex="0"
+                            title="View Purchase Orders"
+                            t-on-click="openAllOrders"
+                            t-on-keydown="(ev) => ev.key === 'Enter' &amp;&amp; this.openAllOrders()">
                             <div class="card-body text-center">
                                 <div class="text-muted small">Total Spend</div>
                                 <div class="h4 mb-1 text-primary">
-                                    <t t-esc="state.data.currency"/> <t t-esc="state.data.total_amount"/>
+                                    <t t-esc="state.data.currency"/>
+                                    <t t-esc="state.data.total_amount"/>
                                 </div>
                                 <div class="small text-muted">
                                     Untaxed: <t t-esc="state.data.untaxed_amount"/> ·
                                     Tax: <t t-esc="state.data.tax_amount"/>
                                 </div>
+                                <div class="small text-primary mt-2">
+                                    <i class="fa fa-external-link-alt"/> View Details
+                                </div>
                             </div>
                         </div>
                     </div>
+
+                    <!-- Purchase Orders -->
                     <div class="col-md-3">
-                        <div class="card border-0 shadow-sm h-100">
+                        <div class="card border-0 shadow-sm h-100 cursor-pointer"
+                            role="button"
+                            tabindex="0"
+                            title="View Purchase Orders"
+                            t-on-click="openAllOrders"
+                            t-on-keydown="(ev) => ev.key === 'Enter' &amp;&amp; this.openAllOrders()">
                             <div class="card-body text-center">
                                 <div class="text-muted small">Purchase Orders</div>
-                                <div class="h4 mb-1 text-success" t-esc="state.data.order_count"/>
+                                <div class="h4 mb-1 text-success"
+                                    t-esc="state.data.order_count"/>
                                 <div class="small text-muted">
                                     Avg: <t t-esc="state.data.avg_order"/>
                                 </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <div class="card border-0 shadow-sm h-100">
-                            <div class="card-body text-center">
-                                <div class="text-muted small">Total Qty Ordered</div>
-                                <div class="h4 mb-1 text-info" t-esc="state.data.total_qty"/>
-                                <div class="small text-muted">All products in period</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <div class="card border-0 shadow-sm h-100">
-                            <div class="card-body text-center">
-                                <div class="text-muted small">Pending Receipts</div>
-                                <div class="h4 mb-1 text-warning" t-esc="state.data.pending_receipts_count"/>
-                                <div class="small text-muted">
-                                    Value: <t t-esc="state.data.currency"/> <t t-esc="state.data.pending_receipts_amount"/>
+                                <div class="small text-primary mt-2">
+                                    <i class="fa fa-external-link-alt"/> View Orders
                                 </div>
                             </div>
                         </div>
                     </div>
+
+                    <!-- Total Quantity -->
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm h-100 cursor-pointer"
+                            role="button"
+                            tabindex="0"
+                            title="View Purchase Order Lines"
+                            t-on-click="openOrderLines"
+                            t-on-keydown="(ev) => ev.key === 'Enter' &amp;&amp; this.openOrderLines()">
+                            <div class="card-body text-center">
+                                <div class="text-muted small">Total Qty Ordered</div>
+                                <div class="h4 mb-1 text-info"
+                                    t-esc="state.data.total_qty"/>
+                                <div class="small text-muted">
+                                    All products in period
+                                </div>
+                                <div class="small text-primary mt-2">
+                                    <i class="fa fa-external-link-alt"/> View Products
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pending Receipts -->
+                    <div class="col-md-3">
+                        <div class="card border-0 shadow-sm h-100 cursor-pointer"
+                            role="button"
+                            tabindex="0"
+                            title="View Pending Receipts"
+                            t-on-click="openPendingReceipts"
+                            t-on-keydown="(ev) => ev.key === 'Enter' &amp;&amp; this.openPendingReceipts()">
+                            <div class="card-body text-center">
+                                <div class="text-muted small">Pending Receipts</div>
+                                <div class="h4 mb-1 text-warning"
+                                    t-esc="state.data.pending_receipts_count"/>
+                                <div class="small text-muted">
+                                    Value:
+                                    <t t-esc="state.data.currency"/>
+                                    <t t-esc="state.data.pending_receipts_amount"/>
+                                </div>
+                                <div class="small text-primary mt-2">
+                                    <i class="fa fa-external-link-alt"/> View Receipts
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                 </div>
+
 
                 <!-- ===== Trend + State Breakdown ===== -->
                 <div class="row g-3 mb-3">
