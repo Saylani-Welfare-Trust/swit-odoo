@@ -1,43 +1,87 @@
 /** @odoo-module **/
 
-/** Print one dashboard element using a dedicated report document. */
+/**
+ * Print a selected dashboard using the browser's native print engine.
+ * This deliberately avoids hidden iframes/popups: browsers may block or
+ * silently ignore print() from a zero-sized iframe in the Odoo backend.
+ */
 export function printDashboardElement(element, title = "Dashboard Report") {
-    if (!element) return;
-    const frame = document.createElement("iframe");
-    frame.setAttribute("aria-hidden", "true");
-    frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
-    document.body.appendChild(frame);
-    const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
-        .map((link) => `<link rel="stylesheet" href="${link.href}">`).join("");
-    const report = element.cloneNode(true);
-    report.querySelectorAll(".o_bn_dashboard_print_button, .o_mgmt_filters, .oh-filter-card, .o_mgmt_card_header button, .oh-page-header button, .o_mgmt_page_header button")
-        .forEach((node) => node.remove());
-    let didPrint = false;
-    const doPrint = () => {
-        if (didPrint) return;
-        didPrint = true;
-        frame.contentWindow.focus();
-        frame.contentWindow.print();
-        window.setTimeout(() => frame.remove(), 1500);
-    };
-    frame.onload = doPrint;
-    const doc = frame.contentDocument;
-    doc.open();
-    doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>${styles}
-        <style>
+    if (!element || !element.isConnected) {
+        console.warn("Dashboard print: target element is not available.");
+        return;
+    }
+
+    // Avoid stacking print sessions if the user clicks twice.
+    if (document.body.classList.contains("bn-dashboard-printing")) {
+        return;
+    }
+
+    const previousTitle = document.title;
+    const style = document.createElement("style");
+    style.id = "bn-dashboard-print-runtime-style";
+    style.textContent = `
+        @media print {
             @page { size: A4 landscape; margin: 12mm; }
-            * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-            html, body { width:100%; margin:0; padding:0; background:#fff !important; color:#202b3c; }
-            body { font-family: Arial, sans-serif; padding:10px; }
-            .card, section, tr, .o_mgmt_card { break-inside:avoid; box-shadow:none !important; }
-            .o_mgmt_metrics_grid { display:grid !important; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
-            .o_mgmt_metric { border:1px solid #ddd; background:#f7f8fa !important; padding:10px; }
-            .o_mgmt_group_toggle { display:none !important; }
-            button:not(.o_mgmt_metric_button), .o_mgmt_filters, .oh-filter-card, input, select { display:none !important; }
-            .o_mgmt_metric_button { display:flex !important; }
-            canvas, svg, img { max-width:100% !important; }
-        </style></head><body></body></html>`);
-    doc.body.appendChild(report);
-    doc.close();
-    window.setTimeout(doPrint, 1000);
+            html, body { background: #fff !important; }
+            body.bn-dashboard-printing * { visibility: hidden !important; }
+            body.bn-dashboard-printing .bn-dashboard-print-target,
+            body.bn-dashboard-printing .bn-dashboard-print-target * { visibility: visible !important; }
+            body.bn-dashboard-printing .bn-dashboard-print-target {
+                position: absolute !important;
+                left: 0 !important; top: 0 !important;
+                width: 100% !important; max-width: none !important;
+                margin: 0 !important; padding: 0 !important;
+                background: #fff !important;
+            }
+            .bn-dashboard-print-target .o_bn_dashboard_print_button,
+            .bn-dashboard-print-target .d-print-none,
+            .bn-dashboard-print-target .o_mgmt_filters,
+            .bn-dashboard-print-target .o_mgmt_page_header button,
+            .bn-dashboard-print-target .o_mgmt_card_header button,
+            .bn-dashboard-print-target button:not(.o_mgmt_metric_button),
+            .bn-dashboard-print-target input,
+            .bn-dashboard-print-target select { display: none !important; }
+            .bn-dashboard-print-target .o_mgmt_group_toggle { display: none !important; }
+            .bn-dashboard-print-target .o_mgmt_metrics_grid {
+                display: grid !important;
+                grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+                gap: 8px !important;
+            }
+            .bn-dashboard-print-target .card,
+            .bn-dashboard-print-target section,
+            .bn-dashboard-print-target tr { break-inside: avoid; box-shadow: none !important; }
+            .bn-dashboard-print-target canvas,
+            .bn-dashboard-print-target svg,
+            .bn-dashboard-print-target img { max-width: 100% !important; }
+        }
+    `;
+
+    document.head.appendChild(style);
+    element.classList.add("bn-dashboard-print-target");
+    document.body.classList.add("bn-dashboard-printing");
+    document.title = title;
+
+    let cleaned = false;
+    const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        element.classList.remove("bn-dashboard-print-target");
+        document.body.classList.remove("bn-dashboard-printing");
+        document.title = previousTitle;
+        style.remove();
+        window.removeEventListener("afterprint", cleanup);
+    };
+
+    window.addEventListener("afterprint", cleanup, { once: true });
+    // Let the browser apply the print stylesheet before opening the dialog.
+    window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+            try {
+                window.print();
+            } catch (error) {
+                cleanup();
+                console.error("Dashboard print failed:", error);
+            }
+        });
+    });
 }
