@@ -6,8 +6,9 @@ class PatientRegisterWizard(models.TransientModel):
     _description = 'Register Patient'
 
     name = fields.Char('Name', required=True)
-    mobile = fields.Char('Contact No.', required=True, help="10 digits, e.g. 3001234567")
-    cnic_no = fields.Char('CNIC No.', required=True, help="XXXXX-XXXXXXX-X")
+    # one of the two is enough (see the view and _mh_register_patient)
+    mobile = fields.Char('Contact No.', help="10 digits, e.g. 3001234567. Not needed when the CNIC is given.")
+    cnic_no = fields.Char('CNIC No.', help="XXXXX-XXXXXXX-X. Not needed when the contact number is given.")
     date_of_birth = fields.Date('Date of Birth', required=True)
 
     def action_register(self):
@@ -34,7 +35,7 @@ class PatientRegisterWizard(models.TransientModel):
                 'params': {
                     'type': 'warning',
                     'sticky': False,
-                    'message': _("%(name)s (%(reg)s) is already a registered donee with this CNIC: tagged as patient.",
+                    'message': _("%(name)s (%(reg)s) already has a profile with this contact number or CNIC: tagged as patient.",
                                  name=patient.name, reg=patient.primary_registration_id or ''),
                     'next': action,
                 },

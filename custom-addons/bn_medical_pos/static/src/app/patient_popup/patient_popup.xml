@@ -47,6 +47,9 @@
 
                 <!-- Register a new patient -->
                 <form t-else="" id="mh_patient_form" t-on-submit.prevent="register">
+                    <div class="text-muted small mb-3">
+                        <i class="fa fa-info-circle me-1"/>The contact no. or the CNIC is enough.
+                    </div>
                     <div class="row mb-2 align-items-center">
                         <label class="col-4 fw-semibold" for="patient_name">Name</label>
                         <div class="col-8">

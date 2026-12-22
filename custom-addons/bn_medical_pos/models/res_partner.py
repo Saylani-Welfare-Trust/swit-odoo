@@ -45,20 +45,38 @@ class ResPartner(models.Model):
         return expression.AND([self._mh_patient_domain(), expression.OR(term_domains)])
 
     @api.model
-    def _mh_register_patient(self, vals):
-        """Register a patient (Donee / Individual / Medical) with name, mobile, CNIC and date of birth.
+    def _mh_find_contacts(self, field, value):
+        """The contact with this mobile or CNIC, whatever its tags. Contacts made before the
+        one-contact rule may share it: the patient comes first, then the donee, then the donor."""
+        domain = [(field, '=', value)]
+        if field == 'mobile':
+            # what the one-contact rule compares (see _check_duplicate_person)
+            domain += [('parent_id', '=', False), ('country_code_id', '=', self.env.ref('base.pk').id)]
+        donee_tag, _individual_tag, medical_tag = self._mh_patient_tags()
+        donor_tag = self.env.ref('bn_profile_management.donor_partner_category')
 
-        A contact with the same CNIC (or the same mobile and no CNIC) is the same person:
-        that contact gets the patient tags and is returned instead of a duplicate.
+        def rank(partner):
+            tags = partner.category_id
+            if donee_tag in tags:
+                return 0 if medical_tag in tags else 1
+            return 2 if donor_tag in tags else 3
+
+        return self.sudo().with_context(active_test=True).search(domain).sorted(rank)
+
+    @api.model
+    def _mh_register_patient(self, vals):
+        """Register a patient with name, date of birth, and a mobile number or a CNIC (one is enough).
+
+        The contact who already has this CNIC, else this mobile, is the same person: it becomes the
+        patient and is returned instead of a duplicate. A donee gets the Medical tag, a donor Donee
+        and Medical, any other contact the tags of a new patient (Donee, Individual, Medical).
         Runs as superuser: the counters usually have no rights on donee profiles (see edit_donor_rule).
 
         :return: (patient, existing)
         """
         name = (vals.get('name') or '').strip()
-        mobile = re.sub(r'\D', '', vals.get('mobile') or '')
-        if len(mobile) == 11 and mobile.startswith('0'):
-            mobile = mobile[1:]
-        cnic_digits = re.sub(r'\D', '', vals.get('cnic_no') or '')
+        mobile = (vals.get('mobile') or '').strip()
+        cnic_no = (vals.get('cnic_no') or '').strip()
         try:
             date_of_birth = fields.Date.to_date(vals.get('date_of_birth') or False)
         except ValueError:
@@ -66,35 +84,60 @@ class ResPartner(models.Model):
 
         if not name:
             raise ValidationError(_("Please enter the patient's name."))
-        if not re.fullmatch(r'\d{10}', mobile):
-            raise ValidationError(_("Contact number must contain exactly 10 digits."))
-        if len(cnic_digits) != 13:
-            raise ValidationError(_("CNIC must contain 13 digits (XXXXX-XXXXXXX-X)."))
+        if not mobile and not cnic_no:
+            raise ValidationError(_("Please enter the contact number or the CNIC."))
+        if mobile:
+            mobile = re.sub(r'\D', '', mobile)
+            if len(mobile) == 11 and mobile.startswith('0'):
+                mobile = mobile[1:]
+            if len(mobile) != 10:
+                raise ValidationError(_("Contact number must contain exactly 10 digits."))
+        if cnic_no:
+            digits = re.sub(r'\D', '', cnic_no)
+            if len(digits) != 13:
+                raise ValidationError(_("CNIC must contain 13 digits (XXXXX-XXXXXXX-X)."))
+            cnic_no = self._mh_format_cnic(digits)
         if not date_of_birth:
             raise ValidationError(_("Please enter a valid date of birth."))
         if date_of_birth > fields.Date.context_today(self):
             raise ValidationError(_("Date of birth cannot be in the future."))
 
-        cnic_no = self._mh_format_cnic(cnic_digits)
         Partner = self.sudo()
         donee_tag, individual_tag, medical_tag = self._mh_patient_tags()
 
-        # one contact per person: whoever already has this CNIC (donor, donee of
-        # another programme ...) becomes the patient instead of a duplicate
-        existing = Partner._find_person(cnic=cnic_no)
-        if not existing:
-            # a contact with this mobile and no CNIC yet (e.g. a donor created at the
-            # POS) is the same person; one with another CNIC is someone else and the
-            # one-contact rule refuses the new patient with its own message
-            by_mobile = Partner._find_person(mobile=mobile)
-            if by_mobile and not by_mobile.cnic_no:
-                existing = by_mobile
+        found = Partner._mh_find_contacts('cnic_no', cnic_no) if cnic_no else Partner.browse()
+        if mobile and not found[:1].mobile:
+            by_mobile = Partner._mh_find_contacts('mobile', mobile)
+            if not found and not (cnic_no and by_mobile[:1].cnic_no):
+                found = by_mobile
+            elif by_mobile and by_mobile[:1] != found[:1]:
+                # someone else's number (a relative's ...): never tag that person instead
+                raise ValidationError(_(
+                    'Contact number %(mobile)s belongs to "%(name)s", not to the person with CNIC %(cnic)s.\n'
+                    'Correct it, or leave the contact number empty to register with the CNIC only.',
+                    mobile=mobile, name=by_mobile[:1].name, cnic=cnic_no))
+
+        existing = found[:1]
         if existing:
-            existing._add_person_tags(donee_tag | individual_tag | medical_tag)
+            tags = existing.category_id
+            if donee_tag in tags:
+                new_tags = medical_tag
+            elif self.env.ref('bn_profile_management.donor_partner_category') in tags:
+                new_tags = donee_tag | medical_tag
+            else:
+                new_tags = donee_tag | individual_tag | medical_tag
+            if len(found) > 1 and new_tags - tags:
+                # the one-contact rule refuses new tags on them
+                raise ValidationError(_(
+                    'Several contacts have this contact number or CNIC: %s.\n'
+                    'Merge them first (Contacts, select them, Action > Merge), then register the patient again.',
+                    ', '.join('"%s"' % partner.name for partner in found)))
+            existing._add_person_tags(new_tags)
             missing = {key: value for key, value in (
-                ('mobile', mobile), ('cnic_no', cnic_no), ('date_of_birth', date_of_birth)) if not existing[key]}
+                ('mobile', mobile), ('cnic_no', cnic_no), ('date_of_birth', date_of_birth))
+                if value and not existing[key]}
             if missing:
-                existing.sudo()._profile_write(missing)
+                existing._profile_write(missing)
             # not registered yet, or registered but without the ID of its new Donee tag
             if existing.state != 'register' or existing._pattern_tags_without_id():
                 existing.action_register()
@@ -102,8 +145,8 @@ class ResPartner(models.Model):
 
         patient = Partner.create({
             'name': name,
-            'mobile': mobile,
-            'cnic_no': cnic_no,
+            'mobile': mobile or False,
+            'cnic_no': cnic_no or False,
             'date_of_birth': date_of_birth,
             'category_id': [Command.set((donee_tag | individual_tag | medical_tag).ids)],
         })

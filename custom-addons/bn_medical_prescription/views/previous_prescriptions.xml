@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- The popup of the Prescriptions button (medical.prescription.previous_prescriptions). No prices: a doctor doesn't see them -->
+    <template id="previous_prescriptions" name="Previous Prescriptions of the Patient">
+        <div class="border rounded mb-3">
+            <div class="px-3 py-2 border-bottom bg-100">
+                <i class="fa fa-history me-1"/>
+                <strong>Previous Prescriptions (<t t-out="total"/>)</strong>
+                <span t-if="total &gt; len(prescriptions)" class="text-muted ms-2">the latest <t t-out="len(prescriptions)"/> are shown</span>
+            </div>
+            <div t-if="prescriptions" class="table-responsive" style="max-height: 280px; overflow-y: auto;">
+                <table class="table table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th class="ps-3">Date</th>
+                            <th>Prescription No.</th>
+                            <th>Doctor</th>
+                            <th>Category</th>
+                            <th>Products</th>
+                            <th>Remarks</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr t-foreach="prescriptions" t-as="prescription">
+                            <td class="ps-3 text-nowrap"><span t-field="prescription.approved_date" t-options="{'widget': 'date'}"/></td>
+                            <td class="text-nowrap" t-out="prescription.name"/>
+                            <td t-out="prescription.doctor_id.name or prescription.doctor_name or ''"/>
+                            <td t-out="prescription.category_name or ''"/>
+                            <td>
+                                <div t-foreach="prescription.line_ids" t-as="line">
+                                    <t t-out="line.product_id.display_name"/> &#215; <t t-out="'%g' % line.qty"/> <t t-out="line.stock_uom_id.name"/>
+                                    <span t-if="line.note" class="text-muted">(<t t-out="line.note"/>)</span>
+                                </div>
+                            </td>
+                            <td style="white-space: pre-line;" t-out="prescription.note or ''"/>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div t-if="hidden_count" class="px-3 py-2 text-muted">
+                <t t-out="hidden_count"/> more, referred to another doctor: not shown to you.
+            </div>
+        </div>
+    </template>
+
+</odoo>
