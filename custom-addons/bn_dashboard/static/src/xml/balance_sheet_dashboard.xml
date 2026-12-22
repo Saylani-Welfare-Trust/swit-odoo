@@ -3,6 +3,7 @@
 
     <t t-name="bn_dashboard.BalanceSheetDashboard">
         <div class="o_bn_balance_sheet container-fluid p-3">
+            <div class="d-flex justify-content-end mb-2 d-print-none"><button type="button" class="btn btn-outline-secondary btn-sm o_bn_dashboard_print_button" t-on-click="printDashboard"><i class="fa fa-print me-1"/>Print Balance Sheet</button></div>
 
             <!-- ===== Filter bar ===== -->
             <div class="row mb-3 align-items-end g-2">

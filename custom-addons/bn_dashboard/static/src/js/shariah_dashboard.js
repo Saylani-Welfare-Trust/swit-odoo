@@ -1,4 +1,5 @@
 /** @odoo-module **/
+import { printDashboardElement } from "./print_utils";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { Component, onWillStart, useRef, useState, useEffect } from "@odoo/owl";
@@ -126,7 +127,7 @@ export class ShariahDashboard extends Component {
     }
 
     refresh() { return this.loadData(); }
-    print() { window.print(); }
+    print() { printDashboardElement(this.el, "Dashboard Report"); }
 
     get visibleSegments() {
         // Segment Balances should show only segments with a non-zero closing balance.
@@ -220,7 +221,7 @@ export class ShariahDashboard extends Component {
             });
         }
     }
-    printDashboard() { window.print(); }
+    printDashboard() { printDashboardElement(this.el, "Dashboard Report"); }
 
 }
 

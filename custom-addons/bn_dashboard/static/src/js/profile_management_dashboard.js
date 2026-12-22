@@ -1,4 +1,5 @@
 /** @odoo-module **/
+import { printDashboardElement } from "./print_utils";
 import { registry } from "@web/core/registry";
 import { loadBundle } from "@web/core/assets";
 import { browser } from "@web/core/browser/browser"; 
@@ -254,7 +255,7 @@ export class ProfileManagementDashboard extends Component {
             target: 'current',
         });
     }
-    printDashboard() { window.print(); }
+    printDashboard() { printDashboardElement(this.el, "Dashboard Report"); }
 
 }
 

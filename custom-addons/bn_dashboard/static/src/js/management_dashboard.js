@@ -1,4 +1,5 @@
 /** @odoo-module **/
+import { printDashboardElement } from "./print_utils";
 import { Component, onWillStart, useState } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
@@ -10,7 +11,7 @@ class ManagementDashboard extends Component {
         this.orm = useService("orm");
         this.action = useService("action");
         this.state = useState({
-            cards: [], loading: true, groupedOpen: false, otherOpen: false, cardOpen: {},
+            cards: [], loading: true, groupedOpen: false, otherOpen: false, cardOpen: {}, cardLoaded: {}, cardLoading: {},
             provinceId: "", cityId: "", zoneId: "", locationId: "",
             segmentType: "", categoryId: "",
             segmentL1: "", segmentL2: "", segmentL3: "", segmentL4: "",
@@ -33,28 +34,56 @@ class ManagementDashboard extends Component {
     get groupedCards() { return this.state.cards.filter(card => card.grouped); }
     get otherCards() { return this.state.cards.filter(card => !card.grouped); }
 
+    _filterParams() {
+        return {
+            province_id: this.state.provinceId || false,
+            city_id: this.state.cityId || false,
+            zone_id: this.state.zoneId || false,
+            location_id: this.state.locationId || false,
+            category_id: this.state.categoryId || false,
+            segment_type: this.state.segmentType || false,
+            segment_l1: this.state.segmentL1 || false,
+            segment_l2: this.state.segmentL2 || false,
+            segment_l3: this.state.segmentL3 || false,
+            segment_l4: this.state.segmentL4 || false,
+        };
+    }
+
     async loadCards() {
         this.state.loading = true;
         try {
+            // Metadata only: do not calculate all dashboard KPIs on first load.
             this.state.cards = await this.orm.call("bn.management.dashboard", "get_cards", [], {
-                
-                province_id: this.state.provinceId || false,
-                city_id: this.state.cityId || false,
-                zone_id: this.state.zoneId || false,
-                location_id: this.state.locationId || false,
-                category_id: this.state.categoryId || false,
-                
-                segment_type: this.state.segmentType || false,
-                segment_l1: this.state.segmentL1 || false,
-                segment_l2: this.state.segmentL2 || false,
-                segment_l3: this.state.segmentL3 || false,
-                segment_l4: this.state.segmentL4 || false,
+                ...this._filterParams(), card_keys: [],
             });
+            this.state.cardLoaded = {};
+            this.state.cardLoading = {};
+            this.state.cardOpen = {};
         } catch (error) {
             console.error("Management Dashboard: failed to load cards", error);
             this.state.cards = [];
         } finally {
             this.state.loading = false;
+        }
+    }
+
+    async loadCardMetrics(key, force = false) {
+        if (this.state.cardLoading[key] || (this.state.cardLoaded[key] && !force)) return;
+        this.state.cardLoading[key] = true;
+        try {
+            const result = await this.orm.call("bn.management.dashboard", "get_cards", [], {
+                ...this._filterParams(), card_keys: [key],
+            });
+            const loaded = result.find(card => card.key === key);
+            if (loaded) {
+                const index = this.state.cards.findIndex(card => card.key === key);
+                if (index >= 0) this.state.cards[index] = loaded;
+                this.state.cardLoaded[key] = true;
+            }
+        } catch (error) {
+            console.error(`Management Dashboard: failed to load ${key}`, error);
+        } finally {
+            this.state.cardLoading[key] = false;
         }
     }
 
@@ -107,11 +136,27 @@ class ManagementDashboard extends Component {
         return parentId ? values.filter(item => String(item.parent_id) === String(parentId)) : values;
     }
 
-    toggleCard(key) { this.state.cardOpen[key] = !this.state.cardOpen[key]; }
+    toggleGrouped() { this.state.groupedOpen = !this.state.groupedOpen; }
+    toggleOther() { this.state.otherOpen = !this.state.otherOpen; }
 
-    printDashboard() { window.print(); }
+    async toggleCard(key) {
+        const opening = !this.state.cardOpen[key];
+        this.state.cardOpen[key] = opening;
+        if (opening) await this.loadCardMetrics(key);
+    }
 
-    async refreshCard() { await this.loadCards(); }
+    async refreshCard(key) { await this.loadCardMetrics(key, true); }
+
+    printDashboard() { printDashboardElement(this.el, "Management Dashboard Report"); }
+
+    async printCard(key) {
+        await this.loadCardMetrics(key);
+        this.state.cardOpen[key] = true;
+        // Let OWL render the freshly loaded metrics before cloning the card.
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const card = this.el && this.el.querySelector(`[data-card-key="${key}"]`);
+        if (card) printDashboardElement(card, `${key} Dashboard Report`);
+    }
 
     openDashboard(card) {
         if (card.key === "purchase") {

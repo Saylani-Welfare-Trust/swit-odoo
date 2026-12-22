@@ -2,6 +2,7 @@
 <templates xml:space="preserve">
     <t t-name="DonationInflowDashboard">
         <div class="pos-dash-v2">
+            <div class="d-flex justify-content-end mb-2 d-print-none"><button type="button" class="btn btn-outline-secondary btn-sm o_bn_dashboard_print_button" t-on-click="printDashboard"><i class="fa fa-print me-1"/>Print Donation Inflows</button></div>
 
             <div class="oh-page-header d-flex justify-content-between align-items-center mb-4">
                 <div>

@@ -1,4 +1,5 @@
 /** @odoo-module **/
+import { printDashboardElement } from "./print_utils";
 import { Component, onWillStart, useState } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
@@ -280,7 +281,7 @@ class BalanceSheetDashboard extends Component {
             tag: "gen_l",
         });
     }
-    printDashboard() { window.print(); }
+    printDashboard() { printDashboardElement(this.el, "Dashboard Report"); }
 
 }
 

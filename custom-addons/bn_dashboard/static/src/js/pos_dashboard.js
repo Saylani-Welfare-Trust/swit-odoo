@@ -1,4 +1,5 @@
 /** @odoo-module **/
+import { printDashboardElement } from "./print_utils";
 import { registry } from "@web/core/registry";
 import { loadBundle } from "@web/core/assets";
 import { _t } from "@web/core/l10n/translation";
@@ -683,7 +684,7 @@ export class PosDashboard extends Component {
             target: 'current',
         });
     }
-    printDashboard() { window.print(); }
+    printDashboard() { printDashboardElement(this.el, "Dashboard Report"); }
 
 }
 

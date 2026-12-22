@@ -1,4 +1,5 @@
 /** @odoo-module **/
+import { printDashboardElement } from "./print_utils";
 import { Component, onWillStart, useState } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
@@ -244,7 +245,7 @@ class PurchaseDashboard extends Component {
         if (status === "pending") return "bg-danger";
         return "bg-light text-dark border";
     }
-    printDashboard() { window.print(); }
+    printDashboard() { printDashboardElement(this.el, "Dashboard Report"); }
 
 }
 

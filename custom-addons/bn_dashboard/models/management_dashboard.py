@@ -67,13 +67,19 @@ class BnManagementDashboard(models.AbstractModel):
     def get_cards(self, date_from=None, date_to=None, segment_type=None,
                   segment_l1=None, segment_l2=None, segment_l3=None, segment_l4=None,
                   province_id=None, city_id=None, zone_id=None, location_id=None,
-                  category_id=None, amount_min=None, amount_max=None):
+                  category_id=None, amount_min=None, amount_max=None, card_keys=None):
         user, cards = self.env.user, []
         segment_id = segment_l4 or segment_l3 or segment_l2 or segment_l1 or False
         for card in self._CARDS:
             if not user.has_group(card['group']):
                 continue
             key, metrics = card['key'], []
+            # The launcher first requests metadata only. KPI queries run only
+            # when a user expands a specific card.
+            if card_keys is not None and key not in card_keys:
+                cards.append({'key': key, 'title': card['title'], 'icon': card['icon'], 'color': card['color'],
+                              'tag': card['tag'], 'grouped': key in self._GROUP_KEYS, 'metrics': []})
+                continue
             if key == 'treasury':
                 for label, model_name, domain in card['lines']:
                     date_domain = list(domain)

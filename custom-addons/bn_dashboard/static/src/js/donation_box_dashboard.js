@@ -1,4 +1,5 @@
 /** @odoo-module **/
+import { printDashboardElement } from "./print_utils";
 import { registry } from "@web/core/registry";
 import { loadBundle } from "@web/core/assets";
 import { browser } from "@web/core/browser/browser"; // <-- IMPORTED BROWSER
@@ -343,4 +344,6 @@ export class DonationBoxDashboard extends Component {
     }
 }
 DonationBoxDashboard.template = 'DonationBoxDashboard';
+DonationBoxDashboard.prototype.printDashboard = function () { printDashboardElement(this.el, "Donation Box Dashboard Report"); };
+
 registry.category("actions").add("donation_box_dashboard", DonationBoxDashboard);
