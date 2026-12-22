@@ -11,20 +11,50 @@ class ManagementDashboard extends Component {
         this.orm = useService("orm");
         this.action = useService("action");
         this.state = useState({
-            cards: [], loading: true, groupedOpen: false, otherOpen: false, cardOpen: {}, cardLoaded: {}, cardLoading: {},
-            provinceId: "", cityId: "", zoneId: "", locationId: "",
-            segmentType: "", categoryId: "",
-            segmentL1: "", segmentL2: "", segmentL3: "", segmentL4: "",
-            dateFrom: "", dateTo: "", datePreset: "",
-            options: { provinces: [], cities: [], zones: [], locations: [], categories: [], segments_l1: [], segments_l2: [], segments_l3: [], segments_l4: [] },
+            cards: [],
+            loading: true,
+            groupedOpen: false,
+            otherOpen: false,
+            cardOpen: {},
+            cardLoaded: {},
+            cardLoading: {},
+            provinceId: "",
+            cityId: "",
+            zoneId: "",
+            locationId: "",
+            segmentType: "",
+            categoryId: "",
+            segmentL1: "",
+            segmentL2: "",
+            segmentL3: "",
+            segmentL4: "",
+            dateFrom: "",
+            dateTo: "",
+            datePreset: "",
+            options: {
+                provinces: [],
+                cities: [],
+                zones: [],
+                locations: [],
+                categories: [],
+                segments_l1: [],
+                segments_l2: [],
+                segments_l3: [],
+                segments_l4: [],
+            },
         });
+
         onWillStart(async () => {
             try {
                 const [hierarchy, categories] = await Promise.all([
                     this.orm.call("pos.order", "get_location_hierarchy", []),
                     this.orm.call("pos.order", "get_pos_categories", []),
                 ]);
-                this.state.options = { ...hierarchy, locations: hierarchy.locations || [], categories };
+                this.state.options = {
+                    ...hierarchy,
+                    locations: hierarchy.locations || [],
+                    categories,
+                };
             } catch (error) {
                 console.warn("Management Dashboard: segment filters unavailable", error);
             }
@@ -32,8 +62,12 @@ class ManagementDashboard extends Component {
         });
     }
 
-    get groupedCards() { return this.state.cards.filter(card => card.grouped); }
-    get otherCards() { return this.state.cards.filter(card => !card.grouped); }
+    get groupedCards() {
+        return this.state.cards.filter((card) => card.grouped);
+    }
+    get otherCards() {
+        return this.state.cards.filter((card) => !card.grouped);
+    }
 
     _filterParams() {
         return {
@@ -55,13 +89,11 @@ class ManagementDashboard extends Component {
     async loadCards() {
         this.state.loading = true;
 
-        // 1. Remember which cards were open before the refresh
         const previouslyOpen = Object.keys(this.state.cardOpen || {}).filter(
             (key) => this.state.cardOpen[key]
         );
 
         try {
-            // 2. Reload card metadata with the new filters
             this.state.cards = await this.orm.call(
                 "bn.management.dashboard",
                 "get_cards",
@@ -69,7 +101,6 @@ class ManagementDashboard extends Component {
                 { ...this._filterParams(), card_keys: [] }
             );
 
-            // 3. Rebuild cardOpen keeping only keys that still exist
             const availableKeys = new Set(this.state.cards.map((c) => c.key));
             const newCardOpen = {};
             for (const key of previouslyOpen) {
@@ -78,8 +109,6 @@ class ManagementDashboard extends Component {
                 }
             }
             this.state.cardOpen = newCardOpen;
-
-            // Reset loaded/loading flags so metrics are fetched fresh
             this.state.cardLoaded = {};
             this.state.cardLoading = {};
         } catch (error) {
@@ -90,24 +119,37 @@ class ManagementDashboard extends Component {
             this.state.loading = false;
         }
 
-        // 4. Auto-reload metrics for every card that was open
         await Promise.all(
             Object.keys(this.state.cardOpen)
                 .filter((key) => this.state.cardOpen[key])
                 .map((key) => this.loadCardMetrics(key, true))
         );
+
+        const anyGroupedOpen = this.state.cards.some(
+            (c) => c.grouped && this.state.cardOpen[c.key]
+        );
+        const anyOtherOpen = this.state.cards.some(
+            (c) => !c.grouped && this.state.cardOpen[c.key]
+        );
+        if (anyGroupedOpen) this.state.groupedOpen = true;
+        if (anyOtherOpen) this.state.otherOpen = true;
     }
 
     async loadCardMetrics(key, force = false) {
-        if (this.state.cardLoading[key] || (this.state.cardLoaded[key] && !force)) return;
+        if (this.state.cardLoading[key] || (this.state.cardLoaded[key] && !force)) {
+            return;
+        }
         this.state.cardLoading[key] = true;
         try {
-            const result = await this.orm.call("bn.management.dashboard", "get_cards", [], {
-                ...this._filterParams(), card_keys: [key],
-            });
-            const loaded = result.find(card => card.key === key);
+            const result = await this.orm.call(
+                "bn.management.dashboard",
+                "get_cards",
+                [],
+                { ...this._filterParams(), card_keys: [key] }
+            );
+            const loaded = result.find((card) => card.key === key);
             if (loaded) {
-                const index = this.state.cards.findIndex(card => card.key === key);
+                const index = this.state.cards.findIndex((card) => card.key === key);
                 if (index >= 0) this.state.cards[index] = loaded;
                 this.state.cardLoaded[key] = true;
             }
@@ -119,24 +161,44 @@ class ManagementDashboard extends Component {
     }
 
     get filteredCities() {
-        return this.state.options.cities.filter(x => !this.state.provinceId || String(x.province_id) === String(this.state.provinceId));
+        return this.state.options.cities.filter(
+            (x) =>
+                !this.state.provinceId ||
+                String(x.province_id) === String(this.state.provinceId)
+        );
     }
     get filteredZones() {
-        return this.state.options.zones.filter(x => !this.state.cityId || String(x.city_id) === String(this.state.cityId));
+        return this.state.options.zones.filter(
+            (x) =>
+                !this.state.cityId || String(x.city_id) === String(this.state.cityId)
+        );
     }
     get filteredLocations() {
-        return this.state.options.locations.filter(x => (!this.state.provinceId || String(x.province_id) === String(this.state.provinceId)) &&
-            (!this.state.cityId || String(x.city_id) === String(this.state.cityId)) &&
-            (!this.state.zoneId || String(x.zone_id) === String(this.state.zoneId)));
+        return this.state.options.locations.filter(
+            (x) =>
+                (!this.state.provinceId ||
+                    String(x.province_id) === String(this.state.provinceId)) &&
+                (!this.state.cityId ||
+                    String(x.city_id) === String(this.state.cityId)) &&
+                (!this.state.zoneId || String(x.zone_id) === String(this.state.zoneId))
+        );
     }
-    get filteredSegmentsL2() { return this.getSegmentOptions('segments_l2', this.state.segmentL1); }
-    get filteredSegmentsL3() { return this.getSegmentOptions('segments_l3', this.state.segmentL2); }
-    get filteredSegmentsL4() { return this.getSegmentOptions('segments_l4', this.state.segmentL3); }
+    get filteredSegmentsL2() {
+        return this.getSegmentOptions("segments_l2", this.state.segmentL1);
+    }
+    get filteredSegmentsL3() {
+        return this.getSegmentOptions("segments_l3", this.state.segmentL2);
+    }
+    get filteredSegmentsL4() {
+        return this.getSegmentOptions("segments_l4", this.state.segmentL3);
+    }
 
-        setDatePreset(preset) {
+    setDatePreset(preset) {
         const today = new Date();
         const fmt = (d) =>
-            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+                d.getDate()
+            ).padStart(2, "0")}`;
 
         let from = new Date(today.getFullYear(), today.getMonth(), today.getDate());
         let to = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -161,31 +223,55 @@ class ManagementDashboard extends Component {
 
     clearFilters() {
         Object.assign(this.state, {
-            provinceId: "", cityId: "", zoneId: "", locationId: "",
-            segmentType: "", segmentL1: "", segmentL2: "", segmentL3: "", segmentL4: "", categoryId: "",
-            dateFrom: "", dateTo: "", datePreset: "",
+            provinceId: "",
+            cityId: "",
+            zoneId: "",
+            locationId: "",
+            segmentType: "",
+            segmentL1: "",
+            segmentL2: "",
+            segmentL3: "",
+            segmentL4: "",
+            categoryId: "",
+            dateFrom: "",
+            dateTo: "",
+            datePreset: "",
         });
         this.loadCards();
     }
 
     onFilterChange(field, value) {
         this.state[field] = value;
-        if (field === "provinceId") { this.state.cityId = this.state.zoneId = this.state.locationId = ""; }
-        if (field === "cityId") { this.state.zoneId = this.state.locationId = ""; }
+        if (field === "provinceId") {
+            this.state.cityId = this.state.zoneId = this.state.locationId = "";
+        }
+        if (field === "cityId") {
+            this.state.zoneId = this.state.locationId = "";
+        }
         if (field === "zoneId") this.state.locationId = "";
-        if (field === "segmentL1") this.state.segmentL2 = this.state.segmentL3 = this.state.segmentL4 = "";
-        if (field === "segmentL2") this.state.segmentL3 = this.state.segmentL4 = "";
+        if (field === "segmentL1") {
+            this.state.segmentL2 = this.state.segmentL3 = this.state.segmentL4 = "";
+        }
+        if (field === "segmentL2") {
+            this.state.segmentL3 = this.state.segmentL4 = "";
+        }
         if (field === "segmentL3") this.state.segmentL4 = "";
         this.loadCards();
     }
 
     getSegmentOptions(level, parentId) {
         const values = this.state.options[level] || [];
-        return parentId ? values.filter(item => String(item.parent_id) === String(parentId)) : values;
+        return parentId
+            ? values.filter((item) => String(item.parent_id) === String(parentId))
+            : values;
     }
 
-    toggleGrouped() { this.state.groupedOpen = !this.state.groupedOpen; }
-    toggleOther() { this.state.otherOpen = !this.state.otherOpen; }
+    toggleGrouped() {
+        this.state.groupedOpen = !this.state.groupedOpen;
+    }
+    toggleOther() {
+        this.state.otherOpen = !this.state.otherOpen;
+    }
 
     async toggleCard(key) {
         const opening = !this.state.cardOpen[key];
@@ -193,17 +279,56 @@ class ManagementDashboard extends Component {
         if (opening) await this.loadCardMetrics(key);
     }
 
-    async refreshCard(key) { await this.loadCardMetrics(key, true); }
+    async refreshCard(key) {
+        await this.loadCardMetrics(key, true);
+    }
 
-    printDashboard() { printDashboardElement(this.el, "Management Dashboard Report"); }
+    /**
+     * Print All: expand all groups/cards, load every card's metrics,
+     * then print and restore the previous collapsed state afterwards.
+     */
+    async printDashboard() {
+        const prevGrouped = this.state.groupedOpen;
+        const prevOther = this.state.otherOpen;
+        const prevCardOpen = { ...this.state.cardOpen };
+
+        // Expand groups and open all cards
+        this.state.groupedOpen = true;
+        this.state.otherOpen = true;
+        const allOpen = {};
+        for (const card of this.state.cards) {
+            allOpen[card.key] = true;
+        }
+        this.state.cardOpen = allOpen;
+
+        // Load every card's metrics in parallel
+        await Promise.all(
+            this.state.cards.map((card) => this.loadCardMetrics(card.key, false))
+        );
+
+        // Wait for OWL to render the expanded cards/metrics
+        await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve))
+        );
+
+        printDashboardElement(this.el, "Management Dashboard Report", () => {
+            // Restore user's previous open/closed state after print dialog closes
+            this.state.groupedOpen = prevGrouped;
+            this.state.otherOpen = prevOther;
+            this.state.cardOpen = prevCardOpen;
+        });
+    }
 
     async printCard(key) {
-        await this.loadCardMetrics(key);
+        await this.loadCardMetrics(key, false);
         this.state.cardOpen[key] = true;
-        // Let OWL render the freshly loaded metrics before cloning the card.
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const card = this.el && this.el.querySelector(`[data-card-key="${key}"]`);
-        if (card) printDashboardElement(card, `${key} Dashboard Report`);
+        await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve))
+        );
+        const cardEl = this.el && this.el.querySelector(`[data-card-key="${key}"]`);
+        if (cardEl) {
+            printDashboardElement(cardEl, `${key} Dashboard Report`);
+        }
     }
 
     openDashboard(card) {
@@ -212,18 +337,24 @@ class ManagementDashboard extends Component {
                 type: "ir.actions.act_window",
                 name: "Purchase Orders",
                 res_model: "purchase.order",
-                views: [[false, "list"], [false, "form"]],
+                view_mode: "list,form",
+                views: [
+                    [false, "list"],
+                    [false, "form"],
+                ],
                 domain: [["state", "in", ["purchase", "done"]]],
                 target: "current",
             });
             return;
         }
-        this.action.doAction({ type: "ir.actions.client", tag: card.tag, name: card.title });
+        this.action.doAction({
+            type: "ir.actions.client",
+            tag: card.tag,
+            name: card.title,
+        });
     }
 
     onMetricClick(metric, card) {
-        // OWL requires every t-on-* expression to resolve to a function.
-        // Metrics without an action are informational and intentionally do nothing.
         if (!metric || !metric.action) {
             return;
         }
@@ -233,9 +364,16 @@ class ManagementDashboard extends Component {
     openMetric(metric, card) {
         if (metric.action) {
             this.action.doAction({
-                type: "ir.actions.act_window", name: metric.action.name,
-                res_model: metric.action.model, views: [[false, "list"], [false, "form"]],
-                domain: metric.action.domain || [], target: "current",
+                type: "ir.actions.act_window",
+                name: metric.action.name,
+                res_model: metric.action.model,
+                view_mode: "list,form",
+                views: [
+                    [false, "list"],
+                    [false, "form"],
+                ],
+                domain: metric.action.domain || [],
+                target: "current",
             });
             return;
         }
