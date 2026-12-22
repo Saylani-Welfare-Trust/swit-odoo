@@ -11,34 +11,74 @@
                     <i t-att-class="state.loading ? 'fa fa-spinner fa-spin me-1' : 'fa fa-refresh me-1'"/>Refresh
                 </button>
             </div>
-            <div t-if="state.loading" class="text-center text-muted py-5">
-                <i class="fa fa-spinner fa-spin me-2"/>Loading dashboard figures...
-            </div>
-            <div t-elif="!state.cards.length" class="alert alert-info">No dashboards are available for your user.</div>
-            <div t-else="" class="row g-3">
-                <t t-foreach="state.cards" t-as="card" t-key="card.key">
-                    <div class="col-12 col-md-6 col-xxl-4">
-                        <section class="card o_mgmt_card h-100" t-on-click="() => this.openDashboard(card)" role="button">
-                            <header class="o_mgmt_card_header">
-                                <h4><i t-attf-class="fa {{card.icon}} me-2 text-{{card.color}}"/><t t-esc="card.title"/></h4>
-                                <i class="fa fa-chevron-right text-muted"/>
-                            </header>
-                            <div class="o_mgmt_metrics_grid">
-                                <t t-foreach="card.metrics" t-as="metric" t-key="metric.label">
-                                    <div class="o_mgmt_metric">
-                                        <div class="o_mgmt_metric_label"><t t-esc="metric.label"/></div>
-                                        <div class="o_mgmt_metric_value" t-esc="metric.value !== undefined ? metric.value : metric.count"/>
-                                        <div t-if="metric.amount !== undefined" class="o_mgmt_metric_amount">
-                                            <span class="text-muted">Total Amount</span>
-                                            <strong t-esc="metric.amount"/>
-                                        </div>
-                                    </div>
-                                </t>
-                            </div>
-                        </section>
+            <section class="o_mgmt_filters card mb-3">
+                <div class="card-body">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">From Date</label><input type="date" class="form-control" t-att-value="state.dateFrom" t-on-change="ev => this.onFilterChange('dateFrom', ev.target.value)"/></div>
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">To Date</label><input type="date" class="form-control" t-att-value="state.dateTo" t-on-change="ev => this.onFilterChange('dateTo', ev.target.value)"/></div>
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Province</label><select class="form-select" t-att-value="state.provinceId" t-on-change="ev => this.onFilterChange('provinceId', ev.target.value)"><option value="">All Provinces</option><t t-foreach="state.options.provinces" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">City</label><select class="form-select" t-att-value="state.cityId" t-on-change="ev => this.onFilterChange('cityId', ev.target.value)"><option value="">All Cities</option><t t-foreach="filteredCities" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Zone</label><select class="form-select" t-att-value="state.zoneId" t-on-change="ev => this.onFilterChange('zoneId', ev.target.value)"><option value="">All Zones</option><t t-foreach="filteredZones" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Shop</label><select class="form-select" t-att-value="state.shopId" t-on-change="ev => this.onFilterChange('shopId', ev.target.value)"><option value="">All Shops</option><t t-foreach="filteredShops" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Segment Type</label><select class="form-select" t-att-value="state.segmentType" t-on-change="ev => this.onFilterChange('segmentType', ev.target.value)"><option value="">All Types</option><option value="N">Nafila (N)</option><option value="W">Wajiba (W)</option></select></div>
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Segment L1</label><select class="form-select" t-att-value="state.segmentL1" t-on-change="ev => this.onFilterChange('segmentL1', ev.target.value)"><option value="">All</option><t t-foreach="state.options.segments_l1" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Segment L2</label><select class="form-select" t-att-value="state.segmentL2" t-on-change="ev => this.onFilterChange('segmentL2', ev.target.value)" t-att-disabled="!state.segmentL1"><option value="">All</option><t t-foreach="filteredSegmentsL2" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Segment L3</label><select class="form-select" t-att-value="state.segmentL3" t-on-change="ev => this.onFilterChange('segmentL3', ev.target.value)" t-att-disabled="!state.segmentL2"><option value="">All</option><t t-foreach="filteredSegmentsL3" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Segment L4</label><select class="form-select" t-att-value="state.segmentL4" t-on-change="ev => this.onFilterChange('segmentL4', ev.target.value)" t-att-disabled="!state.segmentL3"><option value="">All</option><t t-foreach="filteredSegmentsL4" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Product Category</label><select class="form-select" t-att-value="state.categoryId" t-on-change="ev => this.onFilterChange('categoryId', ev.target.value)"><option value="">All Categories</option><t t-foreach="state.options.categories" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
+                        <div class="col-6 col-sm-3 col-lg-1"><label class="form-label">Min Amt</label><input type="number" min="0" step="0.01" class="form-control" t-att-value="state.amountMin" t-on-change="ev => this.onFilterChange('amountMin', ev.target.value)" placeholder="0"/></div>
+                        <div class="col-6 col-sm-3 col-lg-1"><label class="form-label">Max Amt</label><input type="number" min="0" step="0.01" class="form-control" t-att-value="state.amountMax" t-on-change="ev => this.onFilterChange('amountMax', ev.target.value)" placeholder="0"/></div>
                     </div>
-                </t>
-            </div>
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
+                        <div class="d-flex gap-2"><button class="btn btn-primary btn-sm" t-on-click="loadCards" t-att-disabled="state.loading"><i t-att-class="state.loading ? 'fa fa-spinner fa-spin me-1' : 'fa fa-refresh me-1'"/>Refresh Data</button><button class="btn btn-outline-secondary btn-sm" t-on-click="clearFilters"><i class="fa fa-times me-1"/>Clear Filters</button></div>
+                        <div class="d-flex gap-2"><button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.setDatePreset('today')">Today</button><button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.setDatePreset('month')">This Month</button><button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.setDatePreset('last_month')">Last Month</button><button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.setDatePreset('year')">This Year</button></div>
+                    </div>
+                </div>
+            </section>
+            <div t-if="state.loading" class="text-center text-muted py-5"><i class="fa fa-spinner fa-spin me-2"/>Loading dashboard figures...</div>
+            <div t-elif="!state.cards.length" class="alert alert-info">No dashboards are available for your user.</div>
+            <t t-else="">
+                <section class="o_mgmt_group card mb-4">
+                    <button class="o_mgmt_group_toggle" t-on-click="() => this.state.groupedOpen = !this.state.groupedOpen" t-att-aria-expanded="state.groupedOpen">
+                        <span><i class="fa fa-folder-open me-2"/>Operational Dashboards <small class="text-muted ms-2">5 dashboards</small></span>
+                        <i t-att-class="state.groupedOpen ? 'fa fa-chevron-up' : 'fa fa-chevron-down'"/>
+                    </button>
+                    <div t-if="state.groupedOpen" class="row g-3 p-3">
+                        <t t-foreach="groupedCards" t-as="card" t-key="card.key"><t t-call="bn_dashboard.ManagementDashboardCard"/></t>
+                    </div>
+                </section>
+                <section class="o_mgmt_group o_mgmt_other card mb-4">
+                    <button class="o_mgmt_group_toggle" t-on-click="() => this.state.otherOpen = !this.state.otherOpen" t-att-aria-expanded="state.otherOpen">
+                        <span><i class="fa fa-folder me-2"/>Other Management Dashboards <small class="text-muted ms-2"><t t-esc="otherCards.length"/> dashboards</small></span>
+                        <i t-att-class="state.otherOpen ? 'fa fa-chevron-up' : 'fa fa-chevron-down'"/>
+                    </button>
+                    <div t-if="state.otherOpen" class="row g-3 p-3">
+                        <t t-foreach="otherCards" t-as="card" t-key="card.key"><t t-call="bn_dashboard.ManagementDashboardCard"/></t>
+                    </div>
+                </section>
+            </t>
+        </div>
+    </t>
+    <t t-name="bn_dashboard.ManagementDashboardCard">
+        <div class="col-12 col-md-6 col-xxl-4">
+            <section class="card o_mgmt_card h-100">
+                <header class="o_mgmt_card_header" t-on-click="() => this.openDashboard(card)" role="button">
+                    <h4><i t-attf-class="fa {{card.icon}} me-2 text-{{card.color}}"/><t t-esc="card.title"/></h4>
+                    <i class="fa fa-chevron-right text-muted"/>
+                </header>
+                <div class="o_mgmt_metrics_grid">
+                    <t t-foreach="card.metrics" t-as="metric" t-key="metric.label">
+                        <button t-if="metric.button" class="o_mgmt_metric o_mgmt_metric_button text-start" t-on-click="() => this.openMetric(metric, card)">
+                            <span class="o_mgmt_metric_label"><t t-esc="metric.label"/></span><strong class="o_mgmt_metric_value"><t t-esc="metric.value"/></strong><span class="small text-primary mt-1"><t t-esc="metric.button_label or 'View Details'"/> <i class="fa fa-external-link ms-1"/></span>
+                        </button>
+                        <div t-else="" class="o_mgmt_metric" t-on-click="() => this.onMetricClick(metric, card)">
+                            <div class="o_mgmt_metric_label"><t t-esc="metric.label"/></div>
+                            <div class="o_mgmt_metric_value" t-esc="metric.value !== undefined ? metric.value : metric.count"/>
+                            <div t-if="metric.amount !== undefined" class="o_mgmt_metric_amount"><span class="text-muted">Details</span><strong t-esc="metric.amount"/></div>
+                        </div>
+                    </t>
+                </div>
+            </section>
         </div>
     </t>
 </templates>

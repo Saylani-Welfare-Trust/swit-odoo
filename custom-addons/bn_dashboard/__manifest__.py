@@ -1,6 +1,6 @@
 {
     'name': 'Dashboard',
-    'version': '17.0.1.1.9',
+    'version': '17.0.1.2.0',
     'category': 'Accounting/BytesNode',
     'author': 'Abdul Hai',
     'website': 'https://bytesnode.com/',
@@ -32,6 +32,7 @@
         'views/server_status_views.xml',
         'views/res_users_views.xml',
         'views/balance_sheet_dashboard_views.xml',
+        'views/purchase_dashboard_menu.xml',
     ],
     'assets': {
         'web.assets_backend': [
@@ -62,6 +63,9 @@
             'bn_dashboard/static/src/xml/shariah_dashboard.xml',
             'bn_dashboard/static/src/js/balance_sheet_dashboard.js',
             'bn_dashboard/static/src/xml/balance_sheet_dashboard.xml',
+            'bn_dashboard/static/src/js/purchase_dashboard.js',
+            'bn_dashboard/static/src/xml/purchase_dashboard.xml',
+            
         ],
     },
     'installable': True,

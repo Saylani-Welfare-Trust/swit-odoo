@@ -95,7 +95,14 @@
                             </t>
                         </select>
 
-                        <!-- Segments -->
+                        <!-- Segment Type and dependent segment hierarchy (same behavior as POS Order Dashboard) -->
+                        <label class="fw-bold m-0 small ms-2">Segment Type:</label>
+                        <select class="form-select form-select-sm" style="width: auto;" name="segment_type"
+                                t-model="state.segment_type" t-on-change="applyFilter">
+                            <option value="">All Types</option>
+                            <option value="N">Nafila (N)</option>
+                            <option value="W">Wajiba (W)</option>
+                        </select>
                         <label class="fw-bold m-0 small ms-2">Segment L1:</label>
                         <select class="form-select form-select-sm" style="width: auto;" name="segment_l1"
                                 t-model="state.segment_l1" t-on-change="onchange_segment_l1">
@@ -169,6 +176,38 @@
                             </div>
                         </div>
                     </t>
+                </div>
+
+                <!-- Livestock purchase move history -->
+                <div class="card shadow-sm border-0 mb-4">
+                    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                        <strong><i class="fa fa-truck me-2 text-primary"/>Livestock Purchase Move History</strong>
+                        <button type="button" class="btn btn-sm btn-outline-primary" t-on-click="openPurchaseMoveHistory">
+                            <i class="fa fa-list me-1"/>View Purchase History
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <div class="border rounded p-3 h-100">
+                                    <div class="text-muted small">Purchase Moves</div>
+                                    <div class="fs-4 fw-bold" t-esc="state.data.purchase_summary.count"/>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="border rounded p-3 h-100">
+                                    <div class="text-muted small">Purchase Quantity</div>
+                                    <div class="fs-4 fw-bold" t-esc="formatQuantity(state.data.purchase_summary.quantity)"/>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="border rounded p-3 h-100">
+                                    <div class="text-muted small">Purchase Amount</div>
+                                    <div class="fs-4 fw-bold">Rs <t t-esc="formatCurrency(state.data.purchase_summary.amount)"/></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- trend + department -->

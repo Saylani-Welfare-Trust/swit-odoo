@@ -112,7 +112,7 @@ class DonationInKindDashboard(models.Model):
 
         total_records = unique_donors = 0
         total_qty = total_value = 0.0
-        state_counts, top_donors, top_products, top_categories, recent = {}, [], [], [], []
+        state_counts, state_amounts, top_donors, top_products, top_categories, recent = {}, {}, [], [], [], []
         today = datetime.today()
         months = []
         for i in range(11, -1, -1):
@@ -128,8 +128,10 @@ class DonationInKindDashboard(models.Model):
                   FROM scope""", params)
             total_records, total_qty, total_value, unique_donors = cr.fetchone()
 
-            cr.execute(sql + "SELECT state, COUNT(*) FROM scope GROUP BY state ORDER BY MAX(id) DESC", params)
-            state_counts = dict(cr.fetchall())
+            cr.execute(sql + "SELECT state, COUNT(*), COALESCE(SUM(val), 0) FROM scope GROUP BY state ORDER BY MAX(id) DESC", params)
+            state_rows = cr.fetchall()
+            state_counts = {row[0]: row[1] for row in state_rows}
+            state_amounts = {row[0]: float(row[2] or 0.0) for row in state_rows}
 
             cr.execute(sql + """
                 SELECT donor_id, SUM(qty), SUM(val), COUNT(*) FROM scope
@@ -196,6 +198,7 @@ class DonationInKindDashboard(models.Model):
                 'unique_donors': unique_donors,
                 'state_counts': state_counts,
                 'state_labels': state_labels,
+                'state_amounts': state_amounts,
                 'currency_symbol': currency.symbol,
             },
             'chart_monthly': {

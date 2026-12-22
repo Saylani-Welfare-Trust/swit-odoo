@@ -155,4 +155,9 @@
         <field name="category_id" ref="module_category_bn_dashboard"/>
     </record>
 
+    <record id="group_purchase_dashboard_user" model="res.groups">
+        <field name="name">Purchase Dashboard</field>
+        <field name="category_id" ref="module_category_bn_dashboard"/>
+    </record>
+
 </odoo>

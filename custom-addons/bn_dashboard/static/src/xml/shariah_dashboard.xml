@@ -117,7 +117,7 @@
                         <div class="card shadow-sm border-0 h-100">
                             <div class="card-header bg-white fw-bold">Segment Balances</div>
                             <div class="card-body p-0">
-                                <div t-if="!state.data.segments.length" class="text-center text-muted p-4">No segment data available.</div>
+                                <div t-if="!visibleSegments.length" class="text-center text-muted p-4">No segments with a non-zero closing balance.</div>
                                 <table t-else="" class="table table-hover align-middle mb-0">
                                     <thead class="table-light">
                                         <tr>
@@ -128,7 +128,7 @@
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <tr t-foreach="state.data.segments" t-as="seg" t-key="seg.id">
+                                        <tr t-foreach="visibleSegments" t-as="seg" t-key="seg.id">
                                             <td class="fw-bold"><t t-esc="seg.name"/></td>
                                             <td class="text-end text-success">Rs <t t-esc="formatCurrency(seg.inflow)"/></td>
                                             <td class="text-end text-danger">Rs <t t-esc="formatCurrency(seg.outflow)"/></td>
