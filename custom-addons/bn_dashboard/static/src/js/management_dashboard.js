@@ -15,6 +15,7 @@ class ManagementDashboard extends Component {
             provinceId: "", cityId: "", zoneId: "", locationId: "",
             segmentType: "", categoryId: "",
             segmentL1: "", segmentL2: "", segmentL3: "", segmentL4: "",
+            dateFrom: "", dateTo: "", datePreset: "",
             options: { provinces: [], cities: [], zones: [], locations: [], categories: [], segments_l1: [], segments_l2: [], segments_l3: [], segments_l4: [] },
         });
         onWillStart(async () => {
@@ -46,6 +47,8 @@ class ManagementDashboard extends Component {
             segment_l2: this.state.segmentL2 || false,
             segment_l3: this.state.segmentL3 || false,
             segment_l4: this.state.segmentL4 || false,
+            date_from: this.state.dateFrom || false,
+            date_to: this.state.dateTo || false,
         };
     }
 
@@ -102,21 +105,38 @@ class ManagementDashboard extends Component {
     get filteredSegmentsL3() { return this.getSegmentOptions('segments_l3', this.state.segmentL2); }
     get filteredSegmentsL4() { return this.getSegmentOptions('segments_l4', this.state.segmentL3); }
 
-    setDatePreset(preset) {
+        setDatePreset(preset) {
         const today = new Date();
-        const fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const fmt = (d) =>
+            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
         let from = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-        if (preset === 'month') from = new Date(today.getFullYear(), today.getMonth(), 1);
-        if (preset === 'last_month') from = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-        if (preset === 'year') from = new Date(today.getFullYear(), 0, 1);
         let to = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-        if (preset === 'last_month') to = new Date(today.getFullYear(), today.getMonth(), 0);
-        this.state.dateFrom = fmt(from); this.state.dateTo = fmt(to); this.loadCards();
+
+        if (preset === "month") {
+            from = new Date(today.getFullYear(), today.getMonth(), 1);
+        } else if (preset === "last_month") {
+            from = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+            to = new Date(today.getFullYear(), today.getMonth(), 0);
+        } else if (preset === "year") {
+            from = new Date(today.getFullYear(), 0, 1);
+        } else if (preset === "last_year") {
+            from = new Date(today.getFullYear() - 1, 0, 1);
+            to = new Date(today.getFullYear() - 1, 11, 31);
+        }
+
+        this.state.dateFrom = fmt(from);
+        this.state.dateTo = fmt(to);
+        this.state.datePreset = preset;
+        this.loadCards();
     }
 
     clearFilters() {
-        Object.assign(this.state, { provinceId: '', cityId: '', zoneId: '', locationId: '',
-            segmentType: '', segmentL1: '', segmentL2: '', segmentL3: '', segmentL4: '', categoryId: '' });
+        Object.assign(this.state, {
+            provinceId: "", cityId: "", zoneId: "", locationId: "",
+            segmentType: "", segmentL1: "", segmentL2: "", segmentL3: "", segmentL4: "", categoryId: "",
+            dateFrom: "", dateTo: "", datePreset: "",
+        });
         this.loadCards();
     }
 

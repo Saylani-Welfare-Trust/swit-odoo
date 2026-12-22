@@ -31,8 +31,39 @@
                         
                     </div>
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
-                        <div class="d-flex gap-2"><button class="btn btn-primary btn-sm" t-on-click="loadCards" t-att-disabled="state.loading"><i t-att-class="state.loading ? 'fa fa-spinner fa-spin me-1' : 'fa fa-refresh me-1'"/>Refresh Data</button><button class="btn btn-outline-secondary btn-sm" t-on-click="clearFilters"><i class="fa fa-times me-1"/>Clear Filters</button></div>
-                        
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <button class="btn btn-primary btn-sm" t-on-click="loadCards" t-att-disabled="state.loading">
+                                <i t-att-class="state.loading ? 'fa fa-spinner fa-spin me-1' : 'fa fa-refresh me-1'"/>Refresh Data
+                            </button>
+                            <button class="btn btn-outline-secondary btn-sm" t-on-click="clearFilters">
+                                <i class="fa fa-times me-1"/>Clear Filters
+                            </button>
+
+                            <!-- Date Presets -->
+                            <div class="d-flex align-items-center gap-1 ms-2">
+                                <span class="small text-muted me-1">Period:</span>
+                                <div class="btn-group btn-group-sm" role="group" aria-label="Date presets">
+                                    <button type="button"
+                                            t-attf-class="btn #{state.datePreset === 'today' ? 'btn-primary' : 'btn-outline-secondary'}"
+                                            t-on-click="() => this.setDatePreset('today')">Today</button>
+                                    <button type="button"
+                                            t-attf-class="btn #{state.datePreset === 'month' ? 'btn-primary' : 'btn-outline-secondary'}"
+                                            t-on-click="() => this.setDatePreset('month')">This Month</button>
+                                    <button type="button"
+                                            t-attf-class="btn #{state.datePreset === 'last_month' ? 'btn-primary' : 'btn-outline-secondary'}"
+                                            t-on-click="() => this.setDatePreset('last_month')">Last Month</button>
+                                    <button type="button"
+                                            t-attf-class="btn #{state.datePreset === 'year' ? 'btn-primary' : 'btn-outline-secondary'}"
+                                            t-on-click="() => this.setDatePreset('year')">This Year</button>
+                                    <button type="button"
+                                            t-attf-class="btn #{state.datePreset === 'last_year' ? 'btn-primary' : 'btn-outline-secondary'}"
+                                            t-on-click="() => this.setDatePreset('last_year')">Last Year</button>
+                                </div>
+                                <span t-if="state.dateFrom and state.dateTo" class="small text-muted ms-2">
+                                    (<t t-esc="state.dateFrom"/> → <t t-esc="state.dateTo"/>)
+                                </span>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </section>
