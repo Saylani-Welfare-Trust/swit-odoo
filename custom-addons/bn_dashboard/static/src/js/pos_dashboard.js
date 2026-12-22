@@ -683,6 +683,8 @@ export class PosDashboard extends Component {
             target: 'current',
         });
     }
+    printDashboard() { window.print(); }
+
 }
 
 PosDashboard.template = 'PosDashboard';

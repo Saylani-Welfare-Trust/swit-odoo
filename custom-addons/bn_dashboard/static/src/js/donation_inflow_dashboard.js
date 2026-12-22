@@ -264,6 +264,8 @@ export class DonationInflowDashboard extends Component {
             });
         }
     }
+    printDashboard() { window.print(); }
+
 }
 
 DonationInflowDashboard.template = 'DonationInflowDashboard';

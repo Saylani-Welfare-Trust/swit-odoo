@@ -436,6 +436,8 @@ export class LivestockDashboard extends Component {
             });
         }
     }
+    printDashboard() { window.print(); }
+
 }
 
 LivestockDashboard.template = "bn_livestock_slaugther.LivestockDashboardTemplate";

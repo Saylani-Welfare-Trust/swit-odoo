@@ -55,6 +55,7 @@ class PosOrder(models.Model):
 
         cities = self.env['account.analytic.account'].sudo().search([('parent_id', 'in', provinces.ids)])
         zones = self.env['account.analytic.account'].sudo().search([('parent_id', 'in', cities.ids)])
+        locations = self.env['account.analytic.account'].sudo().search([('parent_id', 'in', zones.ids)])
         
         seg_l2 = self.env['account.analytic.account'].sudo().search([('parent_id', 'in', seg_l1.ids)])
         seg_l3 = self.env['account.analytic.account'].sudo().search([('parent_id', 'in', seg_l2.ids)])
@@ -64,6 +65,7 @@ class PosOrder(models.Model):
             'provinces': [{'id': p.id, 'name': p.name} for p in provinces],
             'cities': [{'id': c.id, 'name': c.name, 'province_id': c.parent_id.id} for c in cities],
             'zones': [{'id': z.id, 'name': z.name, 'city_id': z.parent_id.id} for z in zones],
+            'locations': [{'id': loc.id, 'name': loc.name, 'zone_id': loc.parent_id.id} for loc in locations],
             'segments_l1': [{'id': s.id, 'name': s.name} for s in seg_l1],
             'segments_l2': [{'id': s.id, 'name': s.name, 'parent_id': s.parent_id.id} for s in seg_l2],
             'segments_l3': [{'id': s.id, 'name': s.name, 'parent_id': s.parent_id.id} for s in seg_l3],
@@ -136,11 +138,11 @@ class PosOrder(models.Model):
             else:
                 analytic_filters = []
                 if 'analytic_account_id' in self._fields:
-                    analytic_filters.append(('analytic_account_id', 'in', accounts.ids))
+                    analytic_filters.append(('analytic_account_id', 'child_of', accounts.ids))
                 if 'session_id' in self._fields:
-                    analytic_filters.append(('session_id.analytic_account_id', 'in', accounts.ids))
+                    analytic_filters.append(('session_id.analytic_account_id', 'child_of', accounts.ids))
                 if 'config_id' in self._fields:
-                    analytic_filters.append(('config_id.analytic_account_id', 'in', accounts.ids))
+                    analytic_filters.append(('config_id.analytic_account_id', 'child_of', accounts.ids))
                 if 'user_id' in self._fields:
                     analytic_filters.append(('user_id.employee_id.analytic_account_id', 'in', accounts.ids))
 

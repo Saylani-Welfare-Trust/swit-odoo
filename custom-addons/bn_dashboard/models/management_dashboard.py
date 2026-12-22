@@ -66,7 +66,7 @@ class BnManagementDashboard(models.AbstractModel):
     @api.model
     def get_cards(self, date_from=None, date_to=None, segment_type=None,
                   segment_l1=None, segment_l2=None, segment_l3=None, segment_l4=None,
-                  province_id=None, city_id=None, zone_id=None, config_id=None,
+                  province_id=None, city_id=None, zone_id=None, location_id=None,
                   category_id=None, amount_min=None, amount_max=None):
         user, cards = self.env.user, []
         segment_id = segment_l4 or segment_l3 or segment_l2 or segment_l1 or False
@@ -239,9 +239,12 @@ class BnManagementDashboard(models.AbstractModel):
                     ]
             elif key == 'pos_order':
                 pos_domain = self.env['pos.order']._get_order_domain(
-                    config_id=config_id, date_from=date_from, date_to=date_to,
+                    config_id=False, date_from=date_from, date_to=date_to,
                     province_id=province_id, city_id=city_id, zone_id=zone_id,
                     segment_id=segment_id, segment_type=segment_type)
+                if location_id:
+                    location_id = int(location_id)
+                    pos_domain = ['&', '|', '|', ('analytic_account_id', 'child_of', location_id), ('session_id.analytic_account_id', 'child_of', location_id), ('config_id.analytic_account_id', 'child_of', location_id)] + pos_domain
                 pos_domain = self.env['pos.order']._apply_dashboard_filters(
                     pos_domain, category_id=category_id, amount_min=amount_min, amount_max=amount_max)
                 order_summary = self._model_summary('pos.order', pos_domain, 'amount_total')

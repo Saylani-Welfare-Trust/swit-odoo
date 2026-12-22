@@ -2,6 +2,7 @@
 <templates xml:space="preserve">
     <t t-name="bn_dashboard.ManagementDashboard">
         <div class="o_management_dashboard container-fluid">
+            <style> @media print { .o_mgmt_filters, .o_mgmt_page_header button, .o_mgmt_card_header button { display:none !important; } .o_mgmt_group { break-inside:avoid; } } </style>
             <div class="o_mgmt_page_header d-flex justify-content-between align-items-center mb-3">
                 <div>
                     <h2 class="mb-1"><i class="fa fa-th-large me-2 text-primary"/>Management Dashboard</h2>
@@ -14,24 +15,21 @@
             <section class="o_mgmt_filters card mb-3">
                 <div class="card-body">
                     <div class="row g-2 align-items-end">
-                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">From Date</label><input type="date" class="form-control" t-att-value="state.dateFrom" t-on-change="ev => this.onFilterChange('dateFrom', ev.target.value)"/></div>
-                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">To Date</label><input type="date" class="form-control" t-att-value="state.dateTo" t-on-change="ev => this.onFilterChange('dateTo', ev.target.value)"/></div>
                         <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Province</label><select class="form-select" t-att-value="state.provinceId" t-on-change="ev => this.onFilterChange('provinceId', ev.target.value)"><option value="">All Provinces</option><t t-foreach="state.options.provinces" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
                         <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">City</label><select class="form-select" t-att-value="state.cityId" t-on-change="ev => this.onFilterChange('cityId', ev.target.value)"><option value="">All Cities</option><t t-foreach="filteredCities" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
                         <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Zone</label><select class="form-select" t-att-value="state.zoneId" t-on-change="ev => this.onFilterChange('zoneId', ev.target.value)"><option value="">All Zones</option><t t-foreach="filteredZones" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
-                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Shop</label><select class="form-select" t-att-value="state.shopId" t-on-change="ev => this.onFilterChange('shopId', ev.target.value)"><option value="">All Shops</option><t t-foreach="filteredShops" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
+                        <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Location</label><select class="form-select" t-att-value="state.locationId" t-on-change="ev => this.onFilterChange('locationId', ev.target.value)"><option value="">All Locations</option><t t-foreach="filteredLocations" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
                         <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Segment Type</label><select class="form-select" t-att-value="state.segmentType" t-on-change="ev => this.onFilterChange('segmentType', ev.target.value)"><option value="">All Types</option><option value="N">Nafila (N)</option><option value="W">Wajiba (W)</option></select></div>
                         <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Segment L1</label><select class="form-select" t-att-value="state.segmentL1" t-on-change="ev => this.onFilterChange('segmentL1', ev.target.value)"><option value="">All</option><t t-foreach="state.options.segments_l1" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
                         <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Segment L2</label><select class="form-select" t-att-value="state.segmentL2" t-on-change="ev => this.onFilterChange('segmentL2', ev.target.value)" t-att-disabled="!state.segmentL1"><option value="">All</option><t t-foreach="filteredSegmentsL2" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
                         <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Segment L3</label><select class="form-select" t-att-value="state.segmentL3" t-on-change="ev => this.onFilterChange('segmentL3', ev.target.value)" t-att-disabled="!state.segmentL2"><option value="">All</option><t t-foreach="filteredSegmentsL3" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
                         <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Segment L4</label><select class="form-select" t-att-value="state.segmentL4" t-on-change="ev => this.onFilterChange('segmentL4', ev.target.value)" t-att-disabled="!state.segmentL3"><option value="">All</option><t t-foreach="filteredSegmentsL4" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
                         <div class="col-12 col-sm-6 col-lg-2"><label class="form-label">Product Category</label><select class="form-select" t-att-value="state.categoryId" t-on-change="ev => this.onFilterChange('categoryId', ev.target.value)"><option value="">All Categories</option><t t-foreach="state.options.categories" t-as="item" t-key="item.id"><option t-att-value="item.id" t-esc="item.name"/></t></select></div>
-                        <div class="col-6 col-sm-3 col-lg-1"><label class="form-label">Min Amt</label><input type="number" min="0" step="0.01" class="form-control" t-att-value="state.amountMin" t-on-change="ev => this.onFilterChange('amountMin', ev.target.value)" placeholder="0"/></div>
-                        <div class="col-6 col-sm-3 col-lg-1"><label class="form-label">Max Amt</label><input type="number" min="0" step="0.01" class="form-control" t-att-value="state.amountMax" t-on-change="ev => this.onFilterChange('amountMax', ev.target.value)" placeholder="0"/></div>
+                        
                     </div>
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
                         <div class="d-flex gap-2"><button class="btn btn-primary btn-sm" t-on-click="loadCards" t-att-disabled="state.loading"><i t-att-class="state.loading ? 'fa fa-spinner fa-spin me-1' : 'fa fa-refresh me-1'"/>Refresh Data</button><button class="btn btn-outline-secondary btn-sm" t-on-click="clearFilters"><i class="fa fa-times me-1"/>Clear Filters</button></div>
-                        <div class="d-flex gap-2"><button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.setDatePreset('today')">Today</button><button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.setDatePreset('month')">This Month</button><button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.setDatePreset('last_month')">Last Month</button><button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.setDatePreset('year')">This Year</button></div>
+                        
                     </div>
                 </div>
             </section>
@@ -62,11 +60,11 @@
     <t t-name="bn_dashboard.ManagementDashboardCard">
         <div class="col-12 col-md-6 col-xxl-4">
             <section class="card o_mgmt_card h-100">
-                <header class="o_mgmt_card_header" t-on-click="() => this.openDashboard(card)" role="button">
-                    <h4><i t-attf-class="fa {{card.icon}} me-2 text-{{card.color}}"/><t t-esc="card.title"/></h4>
-                    <i class="fa fa-chevron-right text-muted"/>
+                <header class="o_mgmt_card_header d-flex justify-content-between" role="button">
+                    <h4 t-on-click="() => this.toggleCard(card.key)"><i t-attf-class="fa {{card.icon}} me-2 text-{{card.color}}"/><t t-esc="card.title"/></h4>
+                    <div class="d-flex gap-2"><button class="btn btn-sm btn-outline-secondary" t-on-click="() => this.refreshCard()"><i class="fa fa-refresh"/> Refresh</button><button class="btn btn-sm btn-outline-secondary" t-on-click="printDashboard"><i class="fa fa-print"/> Print</button><button class="btn btn-sm btn-outline-primary" t-on-click="() => this.openDashboard(card)">Open</button></div>
                 </header>
-                <div class="o_mgmt_metrics_grid">
+                <div t-if="state.cardOpen[card.key]" class="o_mgmt_metrics_grid">
                     <t t-foreach="card.metrics" t-as="metric" t-key="metric.label">
                         <button t-if="metric.button" class="o_mgmt_metric o_mgmt_metric_button text-start" t-on-click="() => this.openMetric(metric, card)">
                             <span class="o_mgmt_metric_label"><t t-esc="metric.label"/></span><strong class="o_mgmt_metric_value"><t t-esc="metric.value"/></strong><span class="small text-primary mt-1"><t t-esc="metric.button_label or 'View Details'"/> <i class="fa fa-external-link ms-1"/></span>

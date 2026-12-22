@@ -244,6 +244,8 @@ class PurchaseDashboard extends Component {
         if (status === "pending") return "bg-danger";
         return "bg-light text-dark border";
     }
+    printDashboard() { window.print(); }
+
 }
 
 PurchaseDashboard.template = "bn_dashboard.PurchaseDashboard";

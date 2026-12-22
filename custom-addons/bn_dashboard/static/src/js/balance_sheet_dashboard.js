@@ -280,6 +280,8 @@ class BalanceSheetDashboard extends Component {
             tag: "gen_l",
         });
     }
+    printDashboard() { window.print(); }
+
 }
 
 BalanceSheetDashboard.template = "bn_dashboard.BalanceSheetDashboard";

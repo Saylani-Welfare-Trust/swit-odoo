@@ -254,6 +254,8 @@ export class ProfileManagementDashboard extends Component {
             target: 'current',
         });
     }
+    printDashboard() { window.print(); }
+
 }
 
 ProfileManagementDashboard.template = 'ProfileManagementDashboard';

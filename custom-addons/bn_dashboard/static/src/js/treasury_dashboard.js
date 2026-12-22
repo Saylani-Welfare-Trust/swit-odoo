@@ -421,6 +421,8 @@ export class TreasuryDashboard extends Component {
         const formatted = (value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         return position === 'after' ? `${formatted} ${symbol}` : `${symbol} ${formatted}`;
     }
+    printDashboard() { window.print(); }
+
 }
 
 registry.category("actions").add("treasury_dashboard", TreasuryDashboard);

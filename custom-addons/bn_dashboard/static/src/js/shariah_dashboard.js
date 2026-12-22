@@ -220,6 +220,8 @@ export class ShariahDashboard extends Component {
             });
         }
     }
+    printDashboard() { window.print(); }
+
 }
 
 ShariahDashboard.template = "bn_dashboard.ShariahDashboardTemplate";

@@ -363,6 +363,8 @@ export class DonationDashboard extends Component {
             target: 'current',
         });
     }
+    printDashboard() { window.print(); }
+
 }
 
 DonationDashboard.template = 'DonationDashboard';

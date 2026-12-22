@@ -375,6 +375,8 @@ export class ProfitLossDashboard extends Component {
             });
         }
     }
+    printDashboard() { window.print(); }
+
 }
 
 ProfitLossDashboard.template = "profit_loss_dashboard.ProfitLossTemplate";

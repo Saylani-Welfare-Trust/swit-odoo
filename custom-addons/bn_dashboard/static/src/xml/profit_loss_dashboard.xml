@@ -13,6 +13,7 @@
         </style>
 
         <div class="o_profit_loss_dashboard w-100 h-100 p-4" style="background-color: #f8f9fa; overflow-y: auto;">
+            <button type="button" class="btn btn-outline-secondary btn-sm o_bn_dashboard_print_button mb-2" t-on-click="printDashboard"><i class="fa fa-print me-1"/>Print</button>
 
             <!-- Header -->
             <div class="d-flex justify-content-between align-items-center mb-3 d-print-none">
