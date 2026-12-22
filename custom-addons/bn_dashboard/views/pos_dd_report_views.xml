@@ -70,6 +70,7 @@
                 <field name="payment_methods" optional="show"/>
                 <field name="payment_type" optional="hide"/>
                 <field name="transaction_ref" optional="hide"/>
+                <field name="customer_note" optional="show"/>
                 <field name="user_id" optional="show"/>
                 <field name="amount" sum="Total"/>
                 <field name="amount_paid" optional="hide" sum="Paid"/>
@@ -140,7 +141,7 @@
                         </group>
                     </group>
                     <group>
-                        <field name="remarks"/>
+                        <field name="customer_note"/>
                     </group>
                 </sheet>
             </form>
@@ -157,6 +158,7 @@
                 <field name="partner_id"/>
                 <field name="partner_phone"/>
                 <field name="transaction_ref"/>
+                <field name="customer_note"/>
                 <field name="config_id"/>
                 <field name="bank_id"/>
 

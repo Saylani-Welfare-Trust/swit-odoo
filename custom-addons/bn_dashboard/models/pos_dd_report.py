@@ -41,7 +41,9 @@ class PosDdReport(models.Model):
     bank_id = fields.Many2one('account.journal', 'Bank', readonly=True)
     payment_type = fields.Char('Payment Type', readonly=True)
     transaction_ref = fields.Char('Transaction Ref', readonly=True)
-    remarks = fields.Text('Remarks', readonly=True)
+
+    # the customer note typed on the line at the POS (a direct deposit keeps it as the line's remarks)
+    customer_note = fields.Char('Customer Note', readonly=True)
 
     # ---- Analytics & Product ----
     analytic_account_id = fields.Many2one('account.analytic.account', 'Branch', readonly=True)
@@ -135,7 +137,7 @@ class PosDdReport(models.Model):
                 NULL::integer AS bank_id,
                 NULL::varchar AS payment_type,
                 NULL::varchar AS transaction_ref,
-                NULL::text AS remarks,
+                NULLIF(btrim(pol.customer_note), '')::varchar AS customer_note,
                 COALESCE(pc.analytic_account_id, ps.analytic_account_id, emp.analytic_account_id) AS analytic_account_id,
                 lt.zone_id AS zone_id,
                 lt.city_id AS city_id,
@@ -185,7 +187,7 @@ class PosDdReport(models.Model):
                 dd.bank_id AS bank_id,
                 dd.payment_type AS payment_type,
                 dd.transaction_ref AS transaction_ref,
-                ddl.remarks AS remarks,
+                NULLIF(btrim(ddl.remarks), '')::varchar AS customer_note,
                 dd.analytic_account_id AS analytic_account_id,
                 lt.zone_id AS zone_id,
                 lt.city_id AS city_id,

@@ -1,5 +1,6 @@
 from odoo import models, fields, api, _
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tools.sql import column_exists, create_column, table_exists
 
 import logging
 from odoo.addons.bn_profile_management.models.partner_tag_domain import tag_domain
@@ -50,6 +51,35 @@ class DirectDeposit(models.Model):
         ('directdeposit', 'Direct Deposit'),
     ], string="Payment Type", default='directdeposit')
     remarks = fields.Text('Remarks')
+    customer_note = fields.Char('Customer Note', compute='_compute_customer_note', store=True)
+
+    @api.depends('direct_deposit_line_ids.remarks')
+    def _compute_customer_note(self):
+        # the POS sends the customer note of each order line as the line's remarks;
+        # the deposit shows them together, as the POS order does
+        for rec in self:
+            notes = (line.remarks.strip() for line in rec.direct_deposit_line_ids if line.remarks)
+            rec.customer_note = ', '.join(note for note in notes if note) or False
+
+    def _auto_init(self):
+        # fill the new column from the line notes in SQL, so the upgrade
+        # doesn't recompute it for every existing deposit through the ORM
+        # (a new database has no table yet: nothing to fill)
+        if table_exists(self.env.cr, 'direct_deposit') \
+                and not column_exists(self.env.cr, 'direct_deposit', 'customer_note'):
+            create_column(self.env.cr, 'direct_deposit', 'customer_note', 'varchar')
+            self.env.cr.execute("""
+                UPDATE direct_deposit d
+                   SET customer_note = l.note
+                  FROM (
+                        SELECT direct_deposit_id, string_agg(btrim(remarks), ', ' ORDER BY id) AS note
+                          FROM direct_deposit_line
+                         WHERE btrim(remarks) != ''
+                      GROUP BY direct_deposit_id
+                       ) l
+                 WHERE d.id = l.direct_deposit_id
+            """)
+        return super()._auto_init()
 
     transfer_to_dhs=fields.Boolean('Transfer to DHS', default=False)
 
