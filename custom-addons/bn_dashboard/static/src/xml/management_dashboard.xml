@@ -200,10 +200,6 @@
                                                t-att-class="state.cardOpen[card.key] ? 'fa fa-chevron-up' : 'fa fa-chevron-down'"/>
                                         </h4>
                                         <div class="d-flex gap-1 o_mgmt_no_print">
-                                            <button class="btn btn-sm btn-outline-secondary" title="Print this card"
-                                                    t-on-click.stop="() => this.printCard(card.key)">
-                                                <i class="fa fa-print"/>
-                                            </button>
                                             <button class="btn btn-sm btn-outline-secondary" title="Refresh"
                                                     t-on-click.stop="() => this.refreshCard(card.key)">
                                                 <i class="fa fa-refresh"/>
