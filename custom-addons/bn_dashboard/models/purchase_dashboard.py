@@ -7,6 +7,9 @@ from odoo.tools.date_utils import get_month, get_fiscal_year, get_quarter, subtr
 
 VIEW_TYPE = 'list' if odoo.release.version_info[0] >= 17 else 'tree'
 
+VIEW_FIELD_TYPE = 'tree'
+
+
 
 class PurchaseDashboard(models.TransientModel):
     _name = 'bn.purchase.dashboard'
@@ -358,7 +361,9 @@ class PurchaseDashboard(models.TransientModel):
             'name': name,
             'res_model': 'purchase.order',
             'view_mode': f'{VIEW_TYPE},form',
-            'views': [[False, VIEW_TYPE], [False, 'form']],
+            # ⚠ use 'tree' here even on Odoo 17 — 'list' can break
+            #   _preprocessAction on some 17.0 builds
+            'views': [[False, VIEW_FIELD_TYPE], [False, 'form']],
             'domain': domain,
             'context': context or {},
             'target': 'current',
@@ -462,7 +467,7 @@ class PurchaseDashboard(models.TransientModel):
             'name': 'Purchase Order Lines',
             'res_model': 'purchase.order.line',
             'view_mode': f'{VIEW_TYPE},form',
-            'views': [[False, VIEW_TYPE], [False, 'form']],
+            'views': [[False, VIEW_FIELD_TYPE], [False, 'form']],
             'domain': domain,
             'target': 'current',
         }

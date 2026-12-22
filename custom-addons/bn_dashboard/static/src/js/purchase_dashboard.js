@@ -50,6 +50,39 @@ class PurchaseDashboard extends Component {
         };
     }
 
+    /** Ensure an act_window action has both view_mode and views set correctly. */
+    _normalizeAction(act) {
+        if (!act || act.type !== "ir.actions.act_window") {
+            return act;
+        }
+        const fixed = { ...act };
+        // Ensure views is a non-empty array of [id, viewType] tuples
+        if (!Array.isArray(fixed.views) || !fixed.views.length) {
+            const modes = String(fixed.view_mode || "list,form")
+                .split(",")
+                .map((v) => v.trim())
+                .filter(Boolean);
+            fixed.views = modes.map((vt) => [false, vt]);
+        }
+        // Ensure every entry is a valid [id, type] pair
+        fixed.views = fixed.views.map((v) => {
+            if (typeof v === "string") return [false, v];
+            if (Array.isArray(v) && v.length >= 2) return [v[0] || false, v[1]];
+            return [false, "list"];
+        });
+        // Ensure view_mode matches views
+        if (!fixed.view_mode && fixed.views.length) {
+            fixed.view_mode = fixed.views.map(([, t]) => t).join(",");
+        }
+        return fixed;
+    }
+
+    /** Helper that normalizes and dispatches the action. */
+    async _doWindowAction(ormCall) {
+        const act = await ormCall();
+        return this.action.doAction(this._normalizeAction(act));
+    }
+
     async load_data() {
         this.state.loading = true;
         try {
@@ -70,68 +103,6 @@ class PurchaseDashboard extends Component {
         } finally {
             this.state.loading = false;
         }
-    }
-
-    async openPendingReceipts() {
-        const act = await this.orm.call(
-            "bn.purchase.dashboard",
-            "open_pending_receipts_action",
-            [this._current_filters()]
-        );
-        return this.action.doAction(act);
-    }
-
-    async openRfq() {
-        const act = await this.orm.call(
-            "bn.purchase.dashboard",
-            "open_rfq_action",
-            [this._current_filters()]
-        );
-        return this.action.doAction(act);
-    }
-
-    async openOrderLines() {
-        const act = await this.orm.call(
-            "bn.purchase.dashboard",
-            "open_order_lines_action",
-            [this._current_filters(), false]
-        );
-        return this.action.doAction(act);
-    }
-
-    async openStatusOrders(state) {
-        const filters = {
-            ...this._current_filters(),
-            states: state === "all" ? ["all"] : [state],
-        };
-        const act = await this.orm.call(
-            "bn.purchase.dashboard",
-            "open_orders_action",
-            [filters]
-        );
-        return this.action.doAction(act);
-    }
-
-    async openVendorOrders(vendorId) {
-        const filters = {
-            ...this._current_filters(),
-            partner_id: vendorId,
-        };
-        const act = await this.orm.call(
-            "bn.purchase.dashboard",
-            "open_orders_action",
-            [filters]
-        );
-        return this.action.doAction(act);
-    }
-
-    async openProductLines(productId) {
-        const act = await this.orm.call(
-            "bn.purchase.dashboard",
-            "open_order_lines_action",
-            [this._current_filters(), productId]
-        );
-        return this.action.doAction(act);
     }
 
     async onDateChange(ev) {
@@ -174,30 +145,85 @@ class PurchaseDashboard extends Component {
     }
 
     async openAllOrders() {
-        const act = await this.orm.call(
-            "bn.purchase.dashboard",
-            "open_orders_action",
-            [this._current_filters()]
+        return this._doWindowAction(() =>
+            this.orm.call(
+                "bn.purchase.dashboard",
+                "open_orders_action",
+                [this._current_filters()]
+            )
         );
-        return this.action.doAction(act);
+    }
+
+    async openPendingReceipts() {
+        return this._doWindowAction(() =>
+            this.orm.call(
+                "bn.purchase.dashboard",
+                "open_pending_receipts_action",
+                [this._current_filters()]
+            )
+        );
+    }
+
+    async openRfq() {
+        return this._doWindowAction(() =>
+            this.orm.call(
+                "bn.purchase.dashboard",
+                "open_rfq_action",
+                [this._current_filters()]
+            )
+        );
+    }
+
+    async openOrderLines() {
+        return this._doWindowAction(() =>
+            this.orm.call(
+                "bn.purchase.dashboard",
+                "open_order_lines_action",
+                [this._current_filters(), false]
+            )
+        );
+    }
+
+    async openStatusOrders(state) {
+        const filters = {
+            ...this._current_filters(),
+            states: state === "all" ? ["all"] : [state],
+        };
+        return this._doWindowAction(() =>
+            this.orm.call("bn.purchase.dashboard", "open_orders_action", [filters])
+        );
+    }
+
+    async openVendorOrders(vendorId) {
+        const filters = {
+            ...this._current_filters(),
+            partner_id: vendorId,
+        };
+        return this._doWindowAction(() =>
+            this.orm.call("bn.purchase.dashboard", "open_orders_action", [filters])
+        );
+    }
+
+    async openProductLines(productId) {
+        return this._doWindowAction(() =>
+            this.orm.call(
+                "bn.purchase.dashboard",
+                "open_order_lines_action",
+                [this._current_filters(), productId]
+            )
+        );
     }
 
     async openNewRfq() {
-        const act = await this.orm.call(
-            "bn.purchase.dashboard",
-            "open_new_rfq_action",
-            []
+        return this._doWindowAction(() =>
+            this.orm.call("bn.purchase.dashboard", "open_new_rfq_action", [])
         );
-        return this.action.doAction(act);
     }
 
     async openOrder(orderId) {
-        const act = await this.orm.call(
-            "bn.purchase.dashboard",
-            "open_order_form",
-            [orderId]
+        return this._doWindowAction(() =>
+            this.orm.call("bn.purchase.dashboard", "open_order_form", [orderId])
         );
-        return this.action.doAction(act);
     }
 
     stateBadgeClass(state) {
