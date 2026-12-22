@@ -1,8 +1,8 @@
 {
     'name': 'Planning',
-    'version': '17.0.4.5.0',
-    'summary': 'Goods plans per location and program, filled from what the program used there before, '
-               'consolidated per program and period, '
+    'version': '17.0.5.0.0',
+    'summary': 'Location Plan app: goods plans per location and program, filled from what the program used '
+               'there before; Planning app: consolidated by the Manager per program, '
                'approved by the Manager and the HOD, transferred to the locations; '
                'Cash Forecast of the cash the programs have promised',
     'author': 'Syed Owais Noor',

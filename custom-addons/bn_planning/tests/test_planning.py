@@ -109,25 +109,30 @@ class PlanningCase(NodeFixture):
                 {'plan_id': plan.id, 'product_id': (product or self.rice).id, 'requested_qty': qty})
         return line
 
-    def _approve(self, cons, source=None):
-        """The Manager chooses the Source Location (the central store when
-        none is suggested) and approves."""
-        if source or not cons.source_location_id:
-            cons.with_user(self.head).source_location_id = source or self.store
+    def _consolidated(self, plans):
+        """The Manager consolidates the location plans' own consolidated plans
+        (one each) into one."""
+        cons = plans.consolidated_id
+        if len(cons) > 1:
+            cons.with_user(self.head).action_consolidate()
+            cons = plans.consolidated_id
+        return cons
+
+    def _approve(self, cons):
         cons.with_user(self.head).action_approve()
 
-    def _approved(self, quantities, hod_qty=None, product=None, start=None, source=None):
-        """Location plans (warehouse → requested) confirmed, approved by the
-        Manager, then by the HOD (hod_qty: the HOD's figure). Returns
-        (consolidated, plans)."""
+    def _approved(self, quantities, hod_qty=None, product=None, start=None):
+        """Location plans (warehouse → requested) confirmed, consolidated,
+        approved by the Manager, then by the HOD (hod_qty: the HOD's figure).
+        Returns (consolidated, plans)."""
         plans = self.env['monthly.planning']
         for warehouse, qty in quantities:
             plan = self._plan(warehouse=warehouse, start=start)
             self._request(plan, qty, product)
             plan.with_user(self.planner).action_submit()
             plans |= plan
-        cons = plans.consolidated_id
-        self._approve(cons, source)
+        cons = self._consolidated(plans)
+        self._approve(cons)
         if hod_qty is not None:
             self._line(cons, product).with_user(self.hod).approved_qty = hod_qty
         cons.with_user(self.hod).action_hod_approve()
@@ -458,67 +463,46 @@ class TestPlans(PlanningCase):
         plan.with_user(self.planner).action_submit()
         self.assertEqual((plan.state, self._line(plan.consolidated_id, self.oil).requested_qty), ('submitted', 123))
 
-    def test_source_location_chosen_per_plan(self):
-        """No Central Store: Confirm needs none; only the Manager chooses the
-        Source Location of each consolidated plan, before approving; the next
-        plan of the program suggests it."""
+    def test_no_source_location(self):
+        """No store is chosen: Confirm, the Manager's approval and the
+        shortfall need none; the goods leave from the warehouse holding them."""
+        self.assertNotIn('source_location_id', self.env['monthly.planning']._fields)
         self.assertNotIn('source_location_id', self.env['planning.setup']._fields)
-        self.assertNotIn('planning_source_location_id', self.env['res.company']._fields)
         plan = self._plan()
         self._request(plan, 5)
         plan.with_user(self.planner).action_submit()
         cons = plan.consolidated_id
-        self.assertFalse(cons.source_location_id, 'nothing to suggest for the first plan of the program')
-        with self.assertRaisesRegex(UserError, 'Source Location'):
-            cons.with_user(self.head).action_approve()
-        with self.assertRaisesRegex(UserError, 'Source Location'):
-            cons.with_user(self.head).action_shortfall()
-        johar = self.wh_johar.lot_stock_id
-        with self.assertRaisesRegex(AccessError, 'Source Location'):
-            cons.with_user(self.planner).source_location_id = johar
-        self.assertFalse(cons.source_location_id, 'a location user cannot choose the store')
-        cons.with_user(self.head).source_location_id = johar
-        self.assertEqual((cons.warehouse_id, cons.location_dest_id), (self.wh_johar, johar),
-                         'the warehouse follows the source')
-        cons.with_user(self.head).source_location_id = self.store
-        self.assertEqual(cons.warehouse_id, self.central)
+        self.assertIn(plan.location_dest_id.display_name, cons.name, 'named after its location')
+        self.assertTrue(cons.with_user(self.head).action_shortfall())
         cons.with_user(self.head).action_approve()
         cons.with_user(self.hod).action_hod_approve()
-        with self.assertRaises(UserError):
-            cons.with_user(self.head).source_location_id = johar
-        # the next plan of the same program suggests the store
-        nxt = self._plan(start=plan.to_date + timedelta(days=1))
-        self._request(nxt, 3)
-        nxt.with_user(self.planner).action_submit()
-        self.assertEqual((nxt.consolidated_id.source_location_id, nxt.consolidated_id.warehouse_id),
-                         (self.store, self.central))
-        # another program has its own
-        other = self.env['planning.program'].create({'name': 'PL Other'})
-        third = self._plan(program_id=other.id)
-        self._request(third, 2)
-        third.with_user(self.planner).action_submit()
-        self.assertFalse(third.consolidated_id.source_location_id)
+        self.assertEqual(plan.state, 'approved')
 
 
 @tagged('post_install', '-at_install')
 class TestConsolidation(PlanningCase):
 
     def test_the_example_1500_to_750(self):
-        """3 locations ask 500 Pcs each; 1500 consolidated; the HOD makes it
-        750: each location gets 250; then nobody changes it."""
+        """3 locations ask 500 Pcs each: one consolidated plan each; the
+        Manager consolidates them (1500); the HOD makes it 750: each location
+        gets 250; then nobody changes it."""
         plans = self.env['monthly.planning']
         for warehouse in (self.wh_gulshan, self.wh_johar, self.wh_lahore):
             plan = self._plan(warehouse=warehouse)
             self._request(plan, 500)
-            plans |= plan
-        plans[0].with_user(self.planner).action_submit()
-        cons = plans[0].consolidated_id
-        self.assertEqual((cons.plan_kind, cons.state, cons.source_location_id), ('consolidated', 'submitted',
-                         self.env['stock.location']), 'the Manager chooses the store')
-        self.assertEqual(cons.waiting_plan_ids & plans, plans[1:], 'the locations not confirmed yet')
-        for plan in plans[1:]:
             plan.with_user(self.planner).action_submit()
-        self.assertEqual(plans.consolidated_id, cons, 'one consolidated plan per period and start date')
+            plans |= plan
+        self.assertEqual(len(plans.consolidated_id), 3, 'one consolidated plan per location plan')
+        self.assertEqual(set(plans.consolidated_id.mapped('state')), {'submitted'})
+        oldest = plans[0].consolidated_id
+        with self.assertRaises(AccessError):
+            plans.consolidated_id.with_user(self.planner).action_consolidate()
+        action = plans.consolidated_id.with_user(self.head).action_consolidate()
+        cons = plans.consolidated_id
+        self.assertEqual((cons, action['res_id']), (oldest, oldest.id), 'merged into the oldest')
+        self.assertEqual(self.env['monthly.planning'].search_count(
+            [('plan_kind', '=', 'consolidated'), ('location_plan_ids', 'in', plans.ids)]), 1, 'the others are removed')
+        self.assertIn('3 locations', cons.name)
         self.assertEqual(self._line(cons).requested_qty, 1500)
         with self.assertRaises(AccessError):
             cons.with_user(self.planner).action_approve()
@@ -535,12 +519,44 @@ class TestConsolidation(PlanningCase):
         with self.assertRaises(UserError):
             self._line(plans[0]).with_user(self.planner).requested_qty = 300
 
+    def test_consolidate_same_program_and_waiting_only(self):
+        a, b = self._plan(), self._plan(warehouse=self.wh_lahore)
+        kitchen = self.env['planning.program'].create({'name': 'PL Kitchen'})
+        c = self._plan(warehouse=self.wh_johar, program_id=kitchen.id)
+        for plan in (a, b, c):
+            self._request(plan, 4)
+            plan.with_user(self.planner).action_submit()
+        with self.assertRaisesRegex(UserError, 'same program'):
+            (a | b | c).consolidated_id.with_user(self.head).action_consolidate()
+        with self.assertRaisesRegex(UserError, 'at least two'):
+            a.consolidated_id.with_user(self.head).action_consolidate()
+        with self.assertRaisesRegex(UserError, 'consolidated plan'):
+            # a location plan is not a consolidated plan
+            (a | b).with_user(self.head).action_consolidate()
+        b.consolidated_id.with_user(self.head).action_approve()
+        with self.assertRaisesRegex(UserError, 'waiting for the Manager'):
+            (a | b).consolidated_id.with_user(self.head).action_consolidate()
+        self.assertEqual(len((a | b | c).consolidated_id), 3, 'nothing merged')
+
+    def test_consolidate_different_dates_spans_them(self):
+        a = self._plan(period='weekly', start=self.d(1))
+        b = self._plan(warehouse=self.wh_lahore, start=self.d(3))
+        for plan in (a, b):
+            self._request(plan, 2)
+            plan.with_user(self.planner).action_submit()
+        (a | b).consolidated_id.with_user(self.head).action_consolidate()
+        cons = a.consolidated_id
+        self.assertEqual(b.consolidated_id, cons)
+        self.assertEqual((cons.period, cons.from_date, cons.to_date), ('custom', self.d(1), b.to_date))
+        self.assertEqual(self._line(cons).requested_qty, 4)
+
     def test_avg_used_and_suggested_add_up(self):
         self._use(self.rice, 30, 5)
         self._use(self.rice, 15, 5, warehouse=self.wh_lahore)
         a, b = self._plan(period='weekly'), self._plan(warehouse=self.wh_lahore, period='weekly')
         (a | b).with_user(self.planner).action_submit()
-        line = self._line(a.consolidated_id)
+        cons = self._consolidated(a | b)
+        line = self._line(cons)
         self.assertEqual((line.used_qty, line.suggested_qty, line.requested_qty), (45, 45, 45))
 
     def test_other_periods_get_their_own_consolidated_plan(self):
@@ -555,32 +571,29 @@ class TestConsolidation(PlanningCase):
         cons, plans = self._approved([(self.wh_gulshan, 100), (self.wh_johar, 200), (self.wh_lahore, 33)], 100)
         self.assertEqual([self._line(p).approved_qty for p in plans], [30, 60, 10])
 
-    def test_late_plan_and_after_the_hod(self):
-        first = self._plan()
-        self._request(first, 10)
-        first.with_user(self.planner).action_submit()
-        cons = first.consolidated_id
-        self._approve(cons)
+    def test_late_plan_after_the_hod(self):
+        """A plan confirmed after the HOD approved the others comes on its own."""
+        cons, plans = self._approved([(self.wh_gulshan, 10)])
         late = self._plan(warehouse=self.wh_lahore)
         self._request(late, 5)
         late.with_user(self.planner).action_submit()
-        self.assertEqual((cons.state, self._line(cons).requested_qty), ('submitted', 15))
-        self._approve(cons)
-        cons.with_user(self.hod).action_hod_approve()
-        third = self._plan(warehouse=self.wh_johar)
-        self._request(third, 5)
-        with self.assertRaisesRegex(UserError, 'HOD'):
-            third.with_user(self.planner).action_submit()
+        self.assertNotEqual(late.consolidated_id, cons)
+        self.assertEqual((late.consolidated_id.state, self._line(cons).requested_qty), ('submitted', 10))
+        with self.assertRaisesRegex(UserError, 'waiting for the Manager'):
+            (cons | late.consolidated_id).with_user(self.head).action_consolidate()
 
     def test_withdraw_send_back_and_back_to_hod(self):
         a, b = self._plan(), self._plan(warehouse=self.wh_lahore)
         self._request(a, 10)
         self._request(b, 20)
         (a | b).with_user(self.planner).action_submit()
-        cons = a.consolidated_id
+        cons = self._consolidated(a | b)
         b.with_user(self.planner).action_withdraw()
         self.assertEqual((b.state, self._line(cons).requested_qty), ('draft', 10))
+        self.assertNotIn('2 locations', cons.name)
         b.with_user(self.planner).action_submit()
+        self.assertNotEqual(b.consolidated_id, cons, 'back on its own')
+        cons = self._consolidated(a | b)
         self._approve(cons)
         wizard = self.env['planning.reset.wizard'].with_user(self.head).create(
             {'plan_ids': [(6, 0, cons.ids)], 'location_plan_ids': [(6, 0, a.ids)], 'reason': 'Too much'})
@@ -701,35 +714,65 @@ class TestTransfer(PlanningCase):
         wizard.action_confirm()
         self.assertTrue(self._line(cons).purchase_requisition_ids)
 
-    def test_shortfall_never_takes_back_from_the_receiving_warehouse(self):
-        """Gulshan asks 100 and holds 70 itself: the shortfall must not send
-        Gulshan's stock to the store only to send it back. Lahore's spare
-        still counts."""
+    def test_shortfall_never_counts_the_receiving_warehouse(self):
+        """Gulshan asks 100 and holds 70 itself: its own stock is not a supply.
+        Lahore's 30 is: 70 are ordered; no supply transfer is made (the plan's
+        transfers take the goods where they are)."""
         self._stock(self.rice, self.wh_gulshan.lot_stock_id, 70)
         self._stock(self.rice, self.wh_lahore.lot_stock_id, 30)
-        cons, plans = self._approved([(self.wh_gulshan, 100)], source=self.store)
+        cons, plans = self._approved([(self.wh_gulshan, 100)])
         action = cons.with_user(self.buyer).action_shortfall()
         wizard = Form(self.env['monthly.planning.pr.wizard'].with_user(self.buyer).with_context(
             action['context'])).save()
         rice = wizard.line_ids
-        self.assertEqual((rice.need_qty, rice.available_elsewhere_qty, rice.transfer_qty, rice.order_qty),
-                         (100, 30, 30, 70), 'only Lahore gives')
+        self.assertEqual((rice.on_hand_qty, rice.need_qty, rice.order_qty), (30, 70, 70), 'only Lahore counts')
         wizard.action_confirm()
-        supply = self._line(cons).supply_picking_ids
-        self.assertEqual(supply.location_id, self.wh_lahore.lot_stock_id)
+        self.assertFalse(self._line(cons).supply_picking_ids)
+        self.assertEqual(self._line(cons).purchase_requisition_ids.line_ids.product_qty, 70)
 
-    def test_shortfall_takes_spare_stock_of_other_warehouses(self):
-        """Johar holds 80 rice, 30 of it still to be sent by an approved plan
-        supplied from there: 50 are spare."""
-        johar_store = self.wh_johar.lot_stock_id
-        self._stock(self.rice, johar_store, 80)
-        self._approved([(self.wh_lahore, 30)], start=self.d(60), source=johar_store)
-        cons, plans = self._approved([(self.wh_gulshan, 100)], source=self.store)
+    def test_shortfall_leaves_what_other_approved_plans_still_send(self):
+        """Johar holds 80 rice; an approved plan still has 30 to send: 50 are
+        free for this plan."""
+        self._stock(self.rice, self.wh_johar.lot_stock_id, 80)
+        self._approved([(self.wh_lahore, 30)], start=self.d(60))
+        cons, plans = self._approved([(self.wh_gulshan, 100)])
         wizard = self.env['monthly.planning.pr.wizard'].with_user(self.buyer).with_context(
             cons.with_user(self.buyer).action_shortfall()['context']).create({})
         rice = wizard.line_ids
-        self.assertEqual((rice.need_qty, rice.available_elsewhere_qty, rice.transfer_qty, rice.order_qty),
-                         (100, 50, 50, 50))
+        self.assertEqual((rice.on_hand_qty, rice.need_qty, rice.order_qty), (50, 50, 50))
+
+    def test_transfer_from_the_warehouse_holding_the_goods(self):
+        """No store is chosen: the transfer starts in the warehouse holding
+        everything (its Monthly Planning type), the storekeeper may change the
+        source on it and the goods leave from there."""
+        self._stock(self.rice, self.wh_johar.lot_stock_id, 5)
+        self._stock(self.rice, self.store, 100)
+        shelf = self.env['stock.location'].create({'name': 'PL Shelf', 'location_id': self.store.id})
+        self._stock(self.rice, shelf, 40)
+        cons, plans = self._approved([(self.wh_gulshan, 30)])
+        line = self._line(plans)
+        line.with_user(self.planner).transfer_qty = 30
+        plans.with_user(self.planner).action_transfer()
+        picking = line.move_ids.picking_id
+        self.assertEqual(picking.picking_type_id, self.central._program_type('planning'), 'Johar holds only 5')
+        self.assertEqual((picking.location_id, picking.location_dest_id), (self.store, self.wh_gulshan.lot_stock_id))
+        picking.location_id = shelf
+        self.assertEqual(picking.move_line_ids.location_id, shelf)
+        picking.move_ids.picked = True
+        picking.button_validate()
+        self.assertEqual(self.rice.with_context(location=shelf.id).qty_available, 10)
+        self.assertEqual((line.transferred_qty, line.received_qty), (30, 30))
+
+    def test_transfer_never_from_the_plans_own_location(self):
+        """Gulshan holds the rice itself: it is not sent from Gulshan to Gulshan."""
+        self._stock(self.rice, self.wh_gulshan.lot_stock_id, 100)
+        self._stock(self.rice, self.store, 10)
+        cons, plans = self._approved([(self.wh_gulshan, 30)])
+        self._line(plans).with_user(self.planner).transfer_qty = 30
+        plans.with_user(self.planner).action_transfer()
+        picking = self._line(plans).move_ids.picking_id
+        self.assertNotEqual(picking.location_id, self.wh_gulshan.lot_stock_id)
+        self.assertEqual(picking.location_id, self.store, 'the one holding the most')
 
 
 @tagged('post_install', '-at_install')
@@ -1370,5 +1413,86 @@ class TestPlanningSetupMigration(PlanningCase):
         cr.execute("""SELECT column_name FROM information_schema.columns
                       WHERE table_name = 'res_company' AND column_name LIKE %s""", ('planning\\_%',))
         self.assertFalse(cr.fetchall(), 'the company columns are dropped')
-        self.assertIn(plan.consolidated_id, module.report_missing_sources(self.env))
+        # 5.0: no Source Location any more, nothing to report
+        self.assertFalse(module.report_missing_sources(self.env))
         self.assertEqual(module.move_to_setup(self.env), 0, 'nothing to move the second time')
+
+
+@tagged('post_install', '-at_install')
+class TestCustomRange(PlanningCase):
+
+    def test_custom_end_date_trend_and_copy(self):
+        """A Custom period: the End Date is typed; Avg. Used is read from the
+        earlier periods of the same number of days; the next plan keeps it."""
+        self._use(self.rice, 10, 3)
+        self._use(self.rice, 20, 12)
+        plan = self._plan(period='custom', start=self.d(1), to_date=self.d(10))
+        self.assertEqual((plan.to_date, plan._days()), (self.d(10), 10))
+        start, end = plan._trend_windows()[0]
+        self.assertEqual(((end - start).days + 1, end), (10, self.d(0)), 'periods of 10 days up to today')
+        self.assertIn('10 days', plan.trend_note)
+        self.assertEqual(self._line(plan).used_qty, 15, '(10 + 20) / 2: the location started 12 days ago')
+        with self.assertRaisesRegex(ValidationError, 'before its Start Date'):
+            plan.with_user(self.planner).to_date = self.d(0)
+        plan.with_user(self.planner).to_date = self.d(5)
+        self.assertEqual(plan._days(), 5)
+        action = plan.with_user(self.planner).action_copy_next()
+        nxt = self.env['monthly.planning'].browse(action['res_id'])
+        self.assertEqual((nxt.period, nxt.from_date, nxt.to_date), ('custom', self.d(6), self.d(10)))
+        # the other periods still compute it
+        monthly = self._plan(warehouse=self.wh_lahore, start=self.d(1))
+        self.assertEqual(monthly.to_date, period_end('monthly', self.d(1)))
+        self.assertNotIn('custom', dict(self.env['planning.schedule']._fields['period'].selection),
+                         'a schedule repeats a fixed period')
+
+    def test_custom_overlap_refused(self):
+        self._plan(period='custom', start=self.d(1), to_date=self.d(20))
+        with self.assertRaisesRegex(ValidationError, 'already has'):
+            self._plan(period='weekly', start=self.d(10))
+
+
+@tagged('post_install', '-at_install')
+class TestLocationPlanApp(PlanningCase):
+
+    def _visible_roots(self, user):
+        menus = self.env['ir.ui.menu'].with_user(user)._visible_menu_ids()
+        ref = self.env.ref
+        return {name for name, xmlid in (('location', 'bn_planning.location_plan_root_menu'),
+                                         ('planning', 'bn_planning.planning_root_menu'),
+                                         ('location_plans', 'bn_planning.menu_monthly_planning'),
+                                         ('consolidated', 'bn_planning.menu_consolidated_planning'))
+                if ref(xmlid).id in menus}
+
+    def test_location_staff_see_only_their_app(self):
+        ref = self.env.ref
+        location_root = ref('bn_planning.group_location_plan_root')
+        self.assertEqual(ref('bn_planning.group_planning_user').category_id,
+                         ref('bn_planning.module_category_location_plan'))
+        self.assertEqual(ref('bn_planning.menu_monthly_planning').parent_id,
+                         ref('bn_planning.location_plan_root_menu'))
+        self.planner.groups_id = [(4, location_root.id)]
+        self.assertEqual(self._visible_roots(self.planner), {'location', 'location_plans'},
+                         'no Planning app, no Consolidated Plans')
+        self.head.groups_id = [(4, location_root.id)]
+        self.assertEqual(self._visible_roots(self.head), {'location', 'planning', 'location_plans', 'consolidated'})
+        self.assertEqual(self._visible_roots(self.hod) & {'planning', 'consolidated'}, {'planning', 'consolidated'})
+
+    def test_consolidated_list_has_the_button_and_labels(self):
+        action = self.env.ref('bn_planning.action_consolidated_planning')
+        tree = action.view_ids.filtered(lambda v: v.view_mode == 'tree').view_id
+        arch = self.env['monthly.planning'].with_user(self.head).get_view(tree.id, 'tree')['arch']
+        self.assertIn('action_consolidate', arch)
+        self.assertNotIn('source_location_id', arch)
+        Line = self.env['monthly.planning.product']
+        self.assertEqual((Line._fields['transfer_qty'].string, Line._fields['transferred_qty'].string),
+                         ('Demand Qty', 'Delivered'))
+        form = self.env['monthly.planning'].get_view(self.env.ref('bn_planning.view_monthly_planning_form').id)['arch']
+        for name in ('used_qty', 'on_hand_qty', 'suggested_qty', 'received_qty'):
+            self.assertRegex(form, r'name="%s" optional="hide"' % name, name)
+
+    def test_migration_gives_the_location_plan_menu(self):
+        location_root = self.env.ref('bn_planning.group_location_plan_root')
+        self.assertNotIn(self.planner, location_root.users)
+        _migration('17.0.5.0.0').migrate(self.env.cr, '17.0.4.5.0')
+        self.assertIn(self.planner, location_root.users)
+        self.assertNotIn(self.auditor, location_root.users, 'only the location plan users')

@@ -67,6 +67,9 @@ def move_to_setup(env):
 
 
 def report_missing_sources(env):
+    # 5.0 has no Source Location any more (the goods leave from the warehouse holding them)
+    if 'source_location_id' not in env['monthly.planning']._fields:
+        return env['monthly.planning']
     waiting = env['monthly.planning'].search([('plan_kind', '=', 'consolidated'), ('legacy', '=', False),
                                               ('state', 'in', ('submitted', 'manager')),
                                               ('source_location_id', '=', False)])

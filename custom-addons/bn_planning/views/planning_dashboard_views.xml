@@ -9,6 +9,6 @@
 
     <menuitem id="menu_planning_dashboard" name="Dashboard" action="action_planning_dashboard_screen"
               parent="planning_root_menu" sequence="0"
-              groups="bn_planning.group_planning_user,bn_planning.group_planning_audit,bn_planning.group_planning_finance"/>
+              groups="bn_planning.group_planning_manager,bn_planning.group_planning_hod,bn_planning.group_planning_audit,bn_planning.group_planning_finance,-bn_planning.group_planning_user"/>
 
 </odoo>

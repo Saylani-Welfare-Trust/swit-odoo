@@ -6,7 +6,7 @@ from dateutil.relativedelta import relativedelta
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
-from .monthly_planning import MANAGER, PERIODS, period_end
+from .monthly_planning import MANAGER, SCHEDULE_PERIODS as PERIODS, period_end
 
 _logger = logging.getLogger(__name__)
 

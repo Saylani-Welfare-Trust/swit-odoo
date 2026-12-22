@@ -82,16 +82,17 @@ class PlanningProduct(models.Model):
     approved_qty = fields.Float('Approved Qty', digits='Product Unit of Measure', copy=False,
                                 help='Consolidated plan: set by the HOD. Location plan: its share of the HOD '
                                      'figure, in proportion to what it requested.')
-    transfer_qty = fields.Float('Transfer Qty', digits='Product Unit of Measure', copy=False,
+    transfer_qty = fields.Float('Demand Qty', digits='Product Unit of Measure', copy=False,
                                 help='Type the quantity to send now, then press Transfer.')
     move_ids = fields.One2many('stock.move', 'planning_product_id', string='Transfer Moves', readonly=True,
                                groups='stock.group_stock_user')
-    transferred_qty = fields.Float('Transferred', digits='Product Unit of Measure',
-                                   compute='_compute_transferred', store=True, recursive=True)
+    transferred_qty = fields.Float('Delivered', digits='Product Unit of Measure',
+                                   compute='_compute_transferred', store=True, recursive=True,
+                                   help='Sent on the transfers of the plan (Received: those validated).')
     received_qty = fields.Float('Received', digits='Product Unit of Measure', compute='_compute_transferred',
                                 store=True, recursive=True, help='Transferred and validated at the location.')
     remaining_qty = fields.Float('Remaining', digits='Product Unit of Measure', compute='_compute_transferred',
-                                 store=True, recursive=True, help='Approved − Transferred.')
+                                 store=True, recursive=True, help='Approved − Delivered.')
 
     # ── consolidation ──────────────────────────────────────────────────────
     consolidated_line_id = fields.Many2one('monthly.planning.product', string='Consolidated Line', readonly=True,
@@ -109,7 +110,7 @@ class PlanningProduct(models.Model):
         ('product_unique', 'unique(plan_id, product_id)', 'A product is listed once in a plan.'),
         ('requested_positive', 'CHECK(requested_qty >= 0)', 'The requested quantity cannot be negative.'),
         ('approved_positive', 'CHECK(approved_qty >= 0)', 'The approved quantity cannot be negative.'),
-        ('transfer_positive', 'CHECK(transfer_qty >= 0)', 'The transfer quantity cannot be negative.'),
+        ('transfer_positive', 'CHECK(transfer_qty >= 0)', 'The demand quantity cannot be negative.'),
     ]
 
     # ── computes ───────────────────────────────────────────────────────────
@@ -144,12 +145,20 @@ class PlanningProduct(models.Model):
             self.from_trend = False
             self.used_qty = self.suggested_qty = 0.0
 
-    @api.depends('product_id', 'plan_id.location_dest_id', 'plan_id.source_location_id', 'plan_kind')
+    @api.depends('product_id', 'plan_id.location_dest_id', 'plan_id.location_plan_ids', 'plan_kind')
     def _compute_on_hand_qty(self):
         for line in self:
-            location = line.plan_id._stock_location()
-            line.on_hand_qty = (line.product_id.with_context(location=location.id).qty_available
-                                if line.product_id and location else 0.0)
+            if not line.product_id:
+                line.on_hand_qty = 0.0
+            elif line.plan_kind == 'consolidated':
+                # free in the warehouses the goods can leave from (not those they go to)
+                warehouses = line.plan_id._supply_warehouses()
+                line.on_hand_qty = line.product_id.sudo().with_context(
+                    warehouse=warehouses.ids).free_qty if warehouses else 0.0
+            else:
+                location = line.plan_id._stock_location()
+                line.on_hand_qty = line.product_id.with_context(location=location.id).qty_available \
+                    if location else 0.0
 
     @api.depends('move_ids.state', 'move_ids.product_uom_qty', 'move_ids.quantity', 'approved_qty',
                  'location_line_ids.transferred_qty', 'location_line_ids.received_qty', 'plan_kind')
@@ -261,7 +270,7 @@ class PlanningProduct(models.Model):
             if float_compare(line.transferred_qty + (quantity or 0.0), line.approved_qty,
                              precision_rounding=rounding) > 0:
                 raise ValidationError(_(
-                    '%(product)s: %(qty)s cannot be transferred. Approved %(approved)s, already transferred '
+                    '%(product)s: %(qty)s cannot be sent. Approved %(approved)s, already delivered '
                     '%(done)s: at most %(left)s more.', product=product.display_name, qty=quantity,
                     approved=line.approved_qty, done=line.transferred_qty, left=line.remaining_qty))
 
@@ -284,9 +293,10 @@ class PlanningProduct(models.Model):
 
     # ── transfer ───────────────────────────────────────────────────────────
     def _transfer(self):
-        """One internal transfer per location plan, from the consolidated
-        plan's source location to the plan's location, for the lines with a
-        Transfer Qty. Returns the pickings."""
+        """One transfer per location plan, for the lines with a Demand Qty, to
+        the plan's location: from the warehouse holding the goods (its
+        Monthly Planning type and default source); the storekeeper may change
+        the Source Location on the transfer. Returns the pickings."""
         Picking = self.env['stock.picking'].sudo()
         pickings = Picking
         for plan in self.plan_id:
@@ -299,17 +309,11 @@ class PlanningProduct(models.Model):
                                   plan.display_name))
             for line in lines:
                 line._check_transfer_qty(line.transfer_qty)
-            # the source store is another Branch's location: the user may not read it
-            source = plan.sudo().consolidated_id.source_location_id
             dest = plan.sudo().location_dest_id
-            if not source or not dest:
-                raise UserError(_('Set the source location on %s and the location on %s first.',
-                                  plan.consolidated_id.display_name, plan.display_name))
-            if source == dest:
-                raise UserError(_('The source and the location of %s are the same: nothing to move.',
-                                  plan.display_name))
-            warehouse = source.warehouse_id or plan.sudo().warehouse_id
-            picking_type = warehouse._program_type('planning')
+            if not dest:
+                raise UserError(_('Set the location of %s first.', plan.display_name))
+            picking_type, source = plan.sudo()._supply_route(
+                [(line.product_id.sudo(), line.transfer_qty) for line in lines])
             picking = Picking.create({
                 'picking_type_id': picking_type.id, 'location_id': source.id, 'location_dest_id': dest.id,
                 'origin': _('Plan: %s', plan.display_name), 'scheduled_date': fields.Datetime.now(),

@@ -17,7 +17,7 @@
                      invisible="mode != 'difference'">
                     <p class="mb-0">
                         <strong>Difference mode:</strong>
-                        Short = Demand − Already Ordered − Free Here.
+                        Short = Demand − Already Ordered − Free in Stores.
                         If a product shows 0 in "Already Ordered", no
                         previous requisition is linked to those plan
                         lines yet: use Full mode to raise the first one.
@@ -28,19 +28,10 @@
                      invisible="mode != 'full'">
                     <p class="mb-0">
                         <strong>Full mode:</strong>
-                        Short = Demand − Free Here (free stock of each line's
-                        warehouse, used first). Every selected line must be free of any
+                        Short = Demand − Free in Stores (free stock of the
+                        warehouses the goods can leave from, used first). Every selected line must be free of any
                         previous requisition. Only planned goods lines count:
                         tentative, done and cancelled lines never do.
-                    </p>
-                </div>
-
-                <div class="alert alert-light border" role="status">
-                    <p class="mb-0">
-                        What is short is first <strong>transferred</strong> from the
-                        other warehouses that have spare stock (free stock less their
-                        own planned demand), then <strong>purchased</strong>:
-                        Order Qty = Short − Transfer Qty. Lower Transfer Qty to buy more.
                     </p>
                 </div>
 
@@ -49,22 +40,17 @@
                         <!-- mode is required so modifiers inside the tree
                              can reference it; the column stays hidden. -->
                         <field name="mode" column_invisible="1"/>
-                        <!-- sent back on Confirm: which plan lines the requisition / transfer
-                             is recorded on, and where transferred goods go -->
+                        <!-- sent back on Confirm: which plan lines the requisition is recorded on -->
                         <field name="source_product_ids" column_invisible="1" widget="many2many_tags"/>
-                        <field name="location_id" column_invisible="1" force_save="1"/>
 
                         <field name="product_id" readonly="1" force_save="1"
                                options="{'no_create': True, 'no_open': True}"/>
-                        <field name="warehouse_id" readonly="1" force_save="1" options="{'no_open': True}"/>
                         <field name="uom_id" readonly="1" force_save="1" options="{'no_open': True}"/>
                         <field name="demand_qty" readonly="1" force_save="1"/>
                         <field name="already_ordered_qty" optional="hide" readonly="1" force_save="1"
                                column_invisible="parent.mode != 'difference'"/>
                         <field name="on_hand_qty" readonly="1" force_save="1"/>
                         <field name="need_qty" readonly="1" force_save="1"/>
-                        <field name="available_elsewhere_qty" readonly="1" force_save="1"/>
-                        <field name="transfer_qty"/>
                         <field name="order_qty"/>
                         <field name="date_required" optional="hide"/>
                         <field name="price_unit"/>
@@ -74,7 +60,7 @@
                 <footer>
                     <button name="action_confirm"
                             type="object"
-                            string="Transfer and Order"
+                            string="Order"
                             class="btn-primary"/>
                     <button string="Cancel"
                             special="cancel"
