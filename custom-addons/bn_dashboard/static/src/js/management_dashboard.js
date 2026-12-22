@@ -1,5 +1,5 @@
 /** @odoo-module **/
-import { printDashboardElement } from "./print_utils";
+import { printManagementDashboard } from "./management_print_utils";
 import { Component, onWillStart, useState } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
@@ -10,6 +10,8 @@ class ManagementDashboard extends Component {
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
+        this._loadingPromises = {};
+
         this.state = useState({
             cards: [],
             loading: true,
@@ -111,6 +113,7 @@ class ManagementDashboard extends Component {
             this.state.cardOpen = newCardOpen;
             this.state.cardLoaded = {};
             this.state.cardLoading = {};
+            this._loadingPromises = {};
         } catch (error) {
             console.error("Management Dashboard: failed to load cards", error);
             this.state.cards = [];
@@ -136,28 +139,40 @@ class ManagementDashboard extends Component {
     }
 
     async loadCardMetrics(key, force = false) {
+        if (this._loadingPromises && this._loadingPromises[key]) {
+            return this._loadingPromises[key];
+        }
         if (this.state.cardLoading[key] || (this.state.cardLoaded[key] && !force)) {
-            return;
+            return Promise.resolve();
         }
+
         this.state.cardLoading[key] = true;
-        try {
-            const result = await this.orm.call(
-                "bn.management.dashboard",
-                "get_cards",
-                [],
-                { ...this._filterParams(), card_keys: [key] }
-            );
-            const loaded = result.find((card) => card.key === key);
-            if (loaded) {
-                const index = this.state.cards.findIndex((card) => card.key === key);
-                if (index >= 0) this.state.cards[index] = loaded;
-                this.state.cardLoaded[key] = true;
+
+        const promise = (async () => {
+            try {
+                const result = await this.orm.call(
+                    "bn.management.dashboard",
+                    "get_cards",
+                    [],
+                    { ...this._filterParams(), card_keys: [key] }
+                );
+                const loaded = result.find((card) => card.key === key);
+                if (loaded) {
+                    const index = this.state.cards.findIndex((card) => card.key === key);
+                    if (index >= 0) this.state.cards[index] = loaded;
+                    this.state.cardLoaded[key] = true;
+                }
+            } catch (error) {
+                console.error(`Management Dashboard: failed to load ${key}`, error);
+            } finally {
+                this.state.cardLoading[key] = false;
+                if (this._loadingPromises) delete this._loadingPromises[key];
             }
-        } catch (error) {
-            console.error(`Management Dashboard: failed to load ${key}`, error);
-        } finally {
-            this.state.cardLoading[key] = false;
-        }
+        })();
+
+        this._loadingPromises = this._loadingPromises || {};
+        this._loadingPromises[key] = promise;
+        return promise;
     }
 
     get filteredCities() {
@@ -284,15 +299,14 @@ class ManagementDashboard extends Component {
     }
 
     /**
-     * Print All: expand all groups/cards, load every card's metrics,
-     * then print and restore the previous collapsed state afterwards.
+     * Print All: expand both groups, open every card, load all metrics,
+     * wait for render, then print and restore the previous state.
      */
     async printDashboard() {
         const prevGrouped = this.state.groupedOpen;
         const prevOther = this.state.otherOpen;
         const prevCardOpen = { ...this.state.cardOpen };
 
-        // Expand groups and open all cards
         this.state.groupedOpen = true;
         this.state.otherOpen = true;
         const allOpen = {};
@@ -301,22 +315,25 @@ class ManagementDashboard extends Component {
         }
         this.state.cardOpen = allOpen;
 
-        // Load every card's metrics in parallel
+        // Await every card's metrics (in-flight requests are reused)
         await Promise.all(
             this.state.cards.map((card) => this.loadCardMetrics(card.key, false))
         );
 
-        // Wait for OWL to render the expanded cards/metrics
+        // Wait for OWL to render the expanded cards and metrics
         await new Promise((resolve) =>
             requestAnimationFrame(() => requestAnimationFrame(resolve))
         );
 
-        printDashboardElement(this.el, "Management Dashboard Report", () => {
-            // Restore user's previous open/closed state after print dialog closes
-            this.state.groupedOpen = prevGrouped;
-            this.state.otherOpen = prevOther;
-            this.state.cardOpen = prevCardOpen;
-        });
+        printManagementDashboard(
+            this.el,
+            "Management Dashboard Report",
+            () => {
+                this.state.groupedOpen = prevGrouped;
+                this.state.otherOpen = prevOther;
+                this.state.cardOpen = prevCardOpen;
+            }
+        );
     }
 
     async printCard(key) {
@@ -327,7 +344,7 @@ class ManagementDashboard extends Component {
         );
         const cardEl = this.el && this.el.querySelector(`[data-card-key="${key}"]`);
         if (cardEl) {
-            printDashboardElement(cardEl, `${key} Dashboard Report`);
+            printManagementDashboard(cardEl, `${key} Dashboard Report`);
         }
     }
 

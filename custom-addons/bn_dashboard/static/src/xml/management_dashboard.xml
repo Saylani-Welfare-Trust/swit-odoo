@@ -258,7 +258,7 @@
                                             <i t-attf-class="fa {{card.icon}} me-2 text-{{card.color}}"/>
                                             <t t-esc="card.title"/>
                                             <i class="ms-2 small text-muted"
-                                               t-att-class="state.cardOpen[card.key] ? 'fa fa-chevron-up' : 'fa fa-chevron-down'"/>
+                                            t-att-class="state.cardOpen[card.key] ? 'fa fa-chevron-up' : 'fa fa-chevron-down'"/>
                                         </h4>
                                         <div class="d-flex gap-1 o_mgmt_no_print">
                                             <button class="btn btn-sm btn-outline-secondary" title="Print this card"

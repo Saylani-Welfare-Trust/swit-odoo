@@ -36,6 +36,7 @@
     ],
     'assets': {
         'web.assets_backend': [
+            'bn_dashboard/static/src/js/management_print_utils.js'
             'bn_dashboard/static/src/js/print_utils.js',
             'bn_dashboard/static/src/js/management_dashboard.js',
             'bn_dashboard/static/src/xml/management_dashboard.xml',
@@ -66,6 +67,7 @@
             'bn_dashboard/static/src/xml/balance_sheet_dashboard.xml',
             'bn_dashboard/static/src/js/purchase_dashboard.js',
             'bn_dashboard/static/src/xml/purchase_dashboard.xml',
+            
             
         ],
     },
