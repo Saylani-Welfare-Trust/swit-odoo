@@ -72,6 +72,68 @@ class PurchaseDashboard extends Component {
         }
     }
 
+    async openPendingReceipts() {
+        const act = await this.orm.call(
+            "bn.purchase.dashboard",
+            "open_pending_receipts_action",
+            [this._current_filters()]
+        );
+        return this.action.doAction(act);
+    }
+
+    async openRfq() {
+        const act = await this.orm.call(
+            "bn.purchase.dashboard",
+            "open_rfq_action",
+            [this._current_filters()]
+        );
+        return this.action.doAction(act);
+    }
+
+    async openOrderLines() {
+        const act = await this.orm.call(
+            "bn.purchase.dashboard",
+            "open_order_lines_action",
+            [this._current_filters(), false]
+        );
+        return this.action.doAction(act);
+    }
+
+    async openStatusOrders(state) {
+        const filters = {
+            ...this._current_filters(),
+            states: state === "all" ? ["all"] : [state],
+        };
+        const act = await this.orm.call(
+            "bn.purchase.dashboard",
+            "open_orders_action",
+            [filters]
+        );
+        return this.action.doAction(act);
+    }
+
+    async openVendorOrders(vendorId) {
+        const filters = {
+            ...this._current_filters(),
+            partner_id: vendorId,
+        };
+        const act = await this.orm.call(
+            "bn.purchase.dashboard",
+            "open_orders_action",
+            [filters]
+        );
+        return this.action.doAction(act);
+    }
+
+    async openProductLines(productId) {
+        const act = await this.orm.call(
+            "bn.purchase.dashboard",
+            "open_order_lines_action",
+            [this._current_filters(), productId]
+        );
+        return this.action.doAction(act);
+    }
+
     async onDateChange(ev) {
         const field = ev.target.name === "start_date" ? "date_from" : "date_to";
         this.state[field] = ev.target.value;
