@@ -65,7 +65,7 @@
             <section class="card o_mgmt_card h-100">
                 <header class="o_mgmt_card_header d-flex justify-content-between" role="button">
                     <h4 t-on-click="() => this.toggleCard(card.key)"><i t-attf-class="fa {{card.icon}} me-2 text-{{card.color}}"/><t t-esc="card.title"/></h4>
-                    <div class="d-flex gap-2"><button class="btn btn-sm btn-outline-secondary" t-on-click.stop="() => this.refreshCard(card.key)"><i class="fa fa-refresh"/> Refresh</button><button class="btn btn-sm btn-outline-secondary" t-on-click.stop="() => this.printCard(card.key)"><i class="fa fa-print"/> Print</button><button class="btn btn-sm btn-outline-primary" t-on-click.stop="() => this.openDashboard(card)">Open</button></div>
+                    <div class="d-flex gap-2"><button class="btn btn-sm btn-outline-secondary" t-on-click.stop="() => this.refreshCard(card.key)"><i class="fa fa-refresh"/> Refresh</button><button class="btn btn-sm btn-outline-primary" t-on-click.stop="() => this.openDashboard(card)">Open</button></div>
                 </header>
                 <div t-if="state.cardOpen[card.key]" class="o_mgmt_metrics_grid">
                     <div t-if="state.cardLoading[card.key]" class="text-muted small p-2">Loading this dashboard…</div>
