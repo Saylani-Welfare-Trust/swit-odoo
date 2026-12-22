@@ -1,6 +1,6 @@
 from odoo import models, fields, api, _
 from odoo.exceptions import AccessError, ValidationError, UserError
-from odoo.tools.sql import column_exists, create_column
+from odoo.tools.sql import column_exists, create_column, table_exists
 
 from markupsafe import Markup
 import logging
@@ -155,7 +155,9 @@ class DonationInKind(models.Model):
     def _auto_init(self):
         # Fill the new column from the line Remarks in SQL, so the upgrade
         # doesn't recompute it for every existing record through the ORM
-        if not column_exists(self.env.cr, 'donation_in_kind', 'customer_note'):
+        # (a new database has no table yet: nothing to fill)
+        if table_exists(self.env.cr, 'donation_in_kind') \
+                and not column_exists(self.env.cr, 'donation_in_kind', 'customer_note'):
             create_column(self.env.cr, 'donation_in_kind', 'customer_note', 'varchar')
             self.env.cr.execute("""
                 UPDATE donation_in_kind d

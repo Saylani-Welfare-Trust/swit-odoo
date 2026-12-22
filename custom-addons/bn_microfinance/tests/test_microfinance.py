@@ -437,6 +437,97 @@ class TestMicrofinance(TransactionCase):
         self.assertEqual(sorted(receipt.move_ids.mapped(lambda m: (m.product_id.name, m.product_uom_qty))),
                          [('Battery T', 1.0), ('Solar Plate T', 2.0)], 'every product comes back')
 
+    def test_delivery_without_sale_order_standard_valuation(self):
+        """No sale order: the delivery is made straight from stock to Customers,
+        with Odoo's standard valuation (Dr Stock Output / Cr Stock); the recovery
+        comes back from Customers, linked to the delivery, and reverses it."""
+        line, plate, battery = self._solar_setup()
+        Account = self.env['account.account']
+        valuation = Account.create({'code': 'MF1001', 'name': 'MF Stock', 'account_type': 'asset_current'})
+        stock_in = Account.create({'code': 'MF2001', 'name': 'MF Stock Input', 'account_type': 'liability_current'})
+        stock_out = Account.create({'code': 'MF1002', 'name': 'MF Stock Output', 'account_type': 'asset_current'})
+        journal = self.env['account.journal'].create({'name': 'MF Stock Journal', 'code': 'MFSJ', 'type': 'general'})
+        category = self.env['product.category'].create({
+            'name': 'MF Automated', 'property_cost_method': 'standard', 'property_valuation': 'real_time',
+            'property_stock_valuation_account_id': valuation.id,
+            'property_stock_account_input_categ_id': stock_in.id,
+            'property_stock_account_output_categ_id': stock_out.id,
+            'property_stock_journal': journal.id})
+        (plate | battery).write({'categ_id': category.id})
+        plate.standard_price, battery.standard_price = 25000, 35000
+        customers = self.env.ref('stock.stock_location_customers')
+
+        loan = self._solar_loan(line, plate, battery)
+        loan.no_of_installment_id = line.loan_product_line_ids[1].installment_ids
+        loan.action_move_to_hod()
+        loan.with_user(self.hod).action_move_to_member()
+        loan.with_user(self.member).action_approve()
+        loan.action_sd_slip()
+        result = self.env['microfinance.installment'].with_user(self.cashier).create_microfinance_security_deposit(
+            {'microfinance_request_no': loan.name, 'amount': loan.security_deposit})
+        loan.write({'sd_slip_id': result['deposit_id'], 'delivery_date': fields.Date.today()})
+        loan.sudo().warehouse_location_id = self.warehouse.lot_stock_id
+        sale_orders = self.env['sale.order'].sudo().search_count([])
+        loan.action_proceed()
+        self.assertFalse(loan.sudo().sale_order_id)
+        self.assertEqual(self.env['sale.order'].sudo().search_count([]), sale_orders, 'no sale order made')
+        delivery = loan.sudo().picking_ids
+        self.assertEqual(delivery.picking_type_id.program_type, 'microfinance_delivery')
+        self.assertEqual((delivery.location_id, delivery.location_dest_id, delivery.partner_id),
+                         (self.warehouse.lot_stock_id, customers, self.donee))
+        self.assertEqual(delivery.state, 'assigned')
+        for move in delivery.move_ids:
+            move.write({'quantity': move.product_uom_qty, 'picked': True})
+        delivery.with_user(self.storekeeper).with_context(skip_sms=True).button_validate()
+        self.assertEqual(loan.state, 'done')
+
+        def balances(picking):
+            lines = picking.move_ids.account_move_ids.line_ids
+            return {account: sum(lines.filtered(lambda l: l.account_id == account).mapped('balance'))
+                    for account in lines.account_id}
+        self.assertEqual(balances(delivery), {stock_out: 85000.0, valuation: -85000.0},
+                         'standard: Dr Stock Output / Cr Stock, 2 x 25000 + 35000 at cost')
+
+        self._set_overdue(loan.microfinance_line_ids[-1], 61)
+        loan.action_send_to_recovery()
+        action = loan.with_user(self.recovery).action_temp_recovered()
+        self.env['return.microfinance.product'].with_user(self.recovery).with_context(action['context']).create({
+            'destination_location_id': self.warehouse.lot_stock_id.id,
+        }).action_recovery_done()
+        receipt = loan.sudo().picking_ids.filtered(lambda p: p.picking_type_code == 'incoming')
+        self.assertEqual(receipt.location_id, customers)
+        self.assertEqual(receipt.move_ids.origin_returned_move_id, delivery.move_ids)
+        for move in receipt.move_ids:
+            move.write({'quantity': move.product_uom_qty, 'picked': True})
+        receipt.sudo()._action_done()
+        self.assertEqual(balances(receipt), {valuation: 85000.0, stock_out: -85000.0},
+                         'standard return: the delivery reversed')
+
+    def test_migration_old_sale_orders_nothing_to_invoice(self):
+        import importlib.util
+        from odoo.modules.module import get_module_path
+        line, plate, battery = self._solar_setup()
+        loan = self._solar_loan(line, plate, battery)
+        plate.invoice_policy = 'order'
+        order = self.env['sale.order'].sudo().create({
+            'partner_id': self.donee.id,
+            'order_line': [(0, 0, {'product_id': plate.id, 'product_uom_qty': 2, 'price_unit': 30000})]})
+        order.write({'state': 'sale'})
+        other = order.copy()
+        other.write({'state': 'sale'})
+        loan.sudo().sale_order_id = order
+        self.env.flush_all()
+        self.assertEqual(order.invoice_status, 'to invoice')
+        path = get_module_path('bn_microfinance') + '/migrations/17.0.1.7.0/post-migrate.py'
+        spec = importlib.util.spec_from_file_location('mf_post_migrate_1_7', path)
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        script.migrate(self.env.cr, '17.0.1.6.16')
+        self.env.invalidate_all()
+        self.assertEqual((order.invoice_status, order.locked), ('no', True))
+        self.assertEqual(order.order_line.invoice_status, 'no')
+        self.assertEqual(other.invoice_status, 'to invoice', 'a sale order of no loan is untouched')
+
     def test_not_enough_stock_of_one_product(self):
         line, plate, battery = self._solar_setup()
         loan = self._solar_loan(line, plate, battery)
@@ -446,11 +537,13 @@ class TestMicrofinance(TransactionCase):
         loan.sudo().write({'state': 'approve', 'delivery_date': fields.Date.today()})
         self.env.company.stop_negative_stock = True
         with self.assertRaisesRegex(ValidationError, 'Battery T'):
-            loan.sudo()._create_microfinance_sale_order()
+            loan.sudo()._create_microfinance_delivery()
         # Stop Negative Stock off: delivered all the same (the stock may go below zero)
         self.env.company.stop_negative_stock = False
-        loan.sudo()._create_microfinance_sale_order()
-        self.assertTrue(loan.sudo().sale_order_id)
+        loan.sudo()._create_microfinance_delivery()
+        delivery = loan.sudo().picking_ids
+        self.assertEqual(delivery.picking_type_id.program_type, 'microfinance_delivery')
+        self.assertFalse(loan.sudo().sale_order_id, 'no sale order: nothing is sold')
 
     def test_form_locked_after_its_step(self):
         """One state rule on every program form: the application is filled in

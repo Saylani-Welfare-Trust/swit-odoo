@@ -1,5 +1,6 @@
 from odoo import fields, models, api, _
 from odoo.exceptions import UserError, ValidationError
+from odoo.tools.sql import column_exists
 
 
 class BankReconciliationReconciled(models.Model):
@@ -153,7 +154,10 @@ class BankReconciliationReconciled(models.Model):
             ON bank_reconciliation_reconciled (transaction_id) WHERE active
         """)
         # entries posted for statement lines with no entry in Odoo, made before
-        # they were tagged: tagged, so unreconciling reverses them
+        # they were tagged: tagged, so unreconciling reverses them (on a new
+        # database the column comes later, with account_move.py: nothing to tag)
+        if not column_exists(self.env.cr, 'account_move', 'bank_reconciliation_created_id'):
+            return
         self.env.cr.execute("""
             UPDATE account_move m
                SET bank_reconciliation_created_id = r.master_id

@@ -122,7 +122,8 @@ class Microfinance(models.Model):
         compute="_compute_microfinance_scheme_line_ids",
         store=True
     )
-    sale_order_id = fields.Many2one('sale.order', string="Sale Order")  
+    # loans delivered before 17.0.1.7.0 went through a sale order (kept as history)
+    sale_order_id = fields.Many2one('sale.order', string="Sale Order", readonly=True, copy=False)
     installment_type = fields.Selection(related='microfinance_scheme_id.installment_type', string='Installment Type', store=True)
     asset_type = fields.Selection(related='microfinance_scheme_line_id.asset_type', string='Asset Type', store=True)
     asset_availability = fields.Selection(selection=assest_availability_selection, compute='_compute_asset_availablity', string='Asset Availability')
@@ -768,15 +769,17 @@ class Microfinance(models.Model):
             raise ValidationError("Please select a Delivery Date.")
         self._mf_security_deposit_paid()
         
-        # Create Sale Order for movable assets (delivery auto-generates from confirmed SO)
+        # movable assets: their delivery, straight from stock (no sale order: nothing is sold)
         if self.asset_type == 'movable_asset':
-            self._create_microfinance_sale_order()
+            self._create_microfinance_delivery()
         
         self._mf_set_state('wfd')
 
-    def _create_microfinance_sale_order(self):
-        """Create and confirm a Sale Order of the products; the delivery picking
-        auto-generates from it. Each product is checked on hand in its quantity."""
+    def _create_microfinance_delivery(self):
+        """Create and confirm the delivery of the products with the warehouse's
+        Microfinance Delivery operation type, to its destination (Customers):
+        Odoo's standard delivery and valuation. Each product is checked on
+        hand in its quantity."""
         lines = self.product_line_ids
         if not lines:
             raise ValidationError(_('%s has no products to deliver.') % self.name)
@@ -797,54 +800,37 @@ class Microfinance(models.Model):
                     'location': self.warehouse_location_id.display_name,
                     'products': ', '.join('%s (%s needed)' % (l.product_id.display_name, l.quantity) for l in short)})
 
-        # Sale order and delivery created as superuser: the Microfinance group
-        # checked by the calling action is the gate.
-        # the warehouse the asset leaves from (else the company's default one)
+        # Delivery created as superuser: the Microfinance group checked by the
+        # calling action is the gate. It leaves from the warehouse location
+        # (after a recovery: where the asset was taken back to), with the
+        # Microfinance Delivery type of that warehouse.
         location = self.recovered_location_id if self.in_recovery else self.warehouse_location_id
-        warehouse = self.env['stock.warehouse']._warehouse_for(location or None)
-        sale_order = self.env['sale.order'].sudo().create({
+        picking_type = self.env['stock.warehouse'].sudo()._get_program_type('microfinance_delivery', location or None)
+        source = location or picking_type.default_location_src_id or picking_type.warehouse_id.lot_stock_id
+        destination = picking_type.default_location_dest_id or self.env.ref('stock.stock_location_customers')
+        scheduled = datetime.combine(self.delivery_date, time(0, 0, 0)) if self.delivery_date else fields.Datetime.now()
+        picking = self.env['stock.picking'].sudo().create({
             'partner_id': self.donee_id.id,
-            'warehouse_id': warehouse.id,
+            'picking_type_id': picking_type.id,
+            'location_id': source.id,
+            'location_dest_id': destination.id,
             'origin': self.name,
-            'date_order': fields.Datetime.now(),
-            'commitment_date': datetime.combine(self.delivery_date, time(0, 0, 0)),
-            'order_line': [(0, 0, {
+            'source_record_ref': '%s,%s' % (self._name, self.id),
+            'scheduled_date': scheduled,
+            'move_ids': [(0, 0, {
+                'name': line.product_id.display_name,
                 'product_id': line.product_id.id,
-                'name': line.product_id.name,
                 'product_uom_qty': line.quantity,
                 'product_uom': line.product_id.uom_id.id,
-                'price_unit': line.price_unit or 0.0,
-            }) for line in lines],
+                'location_id': source.id,
+                'location_dest_id': destination.id,
+                'date': scheduled,
+            }) for line in lines.sudo()],
         })
-
-        # Confirm SO — this auto-generates the delivery picking
-        # the delivery gets the warehouse's Microfinance Delivery operation type (stock.rule)
-        sale_order.with_context(program_picking_type='microfinance_delivery').action_confirm()
-
-        # ← Write origin back AFTER confirm as action_confirm() overwrites it
-        sale_order.write({'origin': self.name})
-
-        # Get the auto-generated picking and update its source location
-        picking = sale_order.picking_ids and sale_order.picking_ids[0]
-        if picking:
-            location_id = (
-                self.recovered_location_id.id if self.in_recovery
-                else self.warehouse_location_id.id
-            )
-            picking.write({
-                'location_id': location_id,
-                'origin': self.name,
-                'source_record_ref': '%s,%s' % (self._name, self.id),
-                'scheduled_date': datetime.combine(self.delivery_date, time(0, 0, 0)),
-            })
-            picking.move_ids.write({'location_id': location_id})
-            self.picking_ids = [(4, picking.id)]
-
-        # Store SO reference
-        self.sale_order_id = sale_order.id
-
-        return sale_order
-
+        picking.action_confirm()
+        picking.action_assign()
+        self.picking_ids = [(4, picking.id)]
+        return picking
 
     
     def _complete_application(self):

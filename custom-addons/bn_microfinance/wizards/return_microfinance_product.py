@@ -55,28 +55,37 @@ class ReturnMicrofinanceProduct(models.TransientModel):
             raise UserError(_('The recovery of %(loan)s is already on its way (%(receipt)s): validate or cancel it first.') % {
                 'loan': loan.display_name, 'receipt': ', '.join(open_recovery.mapped('name'))})
         # Stock created as superuser: the Recovery group checked above is the gate.
-        customers = self.env.ref('stock.stock_location_customers')
-        stock_move = self.env['stock.move'].sudo().create([{
-            'name': f'Recovered Product of Loan {self.source_document}',
-            'product_id': product.id,
-            'product_uom': product.uom_id.id,
-            'product_uom_qty': quantity,
-            'location_id': customers.id,
-            'location_dest_id': self.destination_location_id.id,
-        } for product, quantity in products])
+        # The goods come back from where the loan's delivery took them
+        # (Customers), each move linked to its delivery move: Odoo's standard
+        # return, valued at the delivery's cost.
+        picking_type = self.env['stock.warehouse']._get_program_type('microfinance_recovery', self.destination_location_id)
+        deliveries = loan.sudo().picking_ids.filtered(
+            lambda p: p.picking_type_id.program_type == 'microfinance_delivery' and p.state == 'done')
+        source = (deliveries[-1:].location_dest_id or picking_type.default_location_src_id
+                  or self.env.ref('stock.stock_location_customers'))
+
+        def delivered(product):
+            return deliveries.move_ids.filtered(
+                lambda m: m.product_id == product and m.state == 'done' and m.location_dest_id == source)[-1:]
 
         picking = self.env['stock.picking'].sudo().create({
             'partner_id': self.donee_id.id,
-            'picking_type_id': self.env['stock.warehouse']._get_program_type(
-                'microfinance_recovery', self.destination_location_id).id,
-            'move_ids_without_package': [(6, 0, stock_move.ids)],
+            'picking_type_id': picking_type.id,
             'origin': self.source_document,
             'source_record_ref': '%s,%s' % (self.microfinance_id._name, self.microfinance_id.id) if self.microfinance_id else False,
-            'location_id': self.env.ref('stock.stock_location_customers').id,
+            'location_id': source.id,
             'location_dest_id': self.destination_location_id.id,
-
+            'move_ids': [(0, 0, {
+                'name': f'Recovered Product of Loan {self.source_document}',
+                'product_id': product.id,
+                'product_uom': product.uom_id.id,
+                'product_uom_qty': quantity,
+                'location_id': source.id,
+                'location_dest_id': self.destination_location_id.id,
+                'origin_returned_move_id': delivered(product).id,
+            }) for product, quantity in products],
         })
-        
+
         picking.action_confirm()
         picking.action_assign()
         # picking.button_validate()
