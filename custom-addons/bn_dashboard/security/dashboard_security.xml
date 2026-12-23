@@ -7,6 +7,13 @@
         <field name="sequence">10</field>
     </record>
 
+    <!-- the Dashboard app opens for this group only (like the other apps' "Menu"
+         groups); no group implies it -->
+    <record id="group_dashboard_menu" model="res.groups">
+        <field name="name">Menu</field>
+        <field name="category_id" ref="module_category_bn_dashboard"/>
+    </record>
+
     <!-- ========================================== -->
     <!-- 1. BASE USER GROUPS                        -->
     <!-- ========================================== -->

@@ -330,5 +330,188 @@
         <field name="perm_create" eval="True"/>
         <field name="perm_unlink" eval="False"/>
     </record>
-    
+
+    <!-- Master data read-only for the standard app managers: only Inventory Product
+         (attributes, units) and Contact MDC (tags, bank accounts) change it -->
+    <!-- Product Category (Manufacturing was left out) -->
+    <record id="mrp.access_product_category_mrp_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <!-- Product Attribute -->
+    <record id="point_of_sale.access_product_attribute_pos_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <record id="stock.access_product_attribute_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <record id="sale.access_product_attribute_sale_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <!-- Product Attribute Value -->
+    <record id="stock.access_product_attribute_value_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <record id="sale.access_product_attribute_value_sale_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <record id="point_of_sale.access_product_attribute_value_pos_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <!-- Unit of Measure -->
+    <record id="point_of_sale.access_uom_uom_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <record id="mrp.access_uom_uom_mrp_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <record id="purchase.access_uom_uom_purchase_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <record id="sale.access_uom_uom_sale_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <record id="stock.access_uom_uom_stock_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <record id="hr_expense.access_uom_uom_hr_expense_user" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <!-- Unit of Measure Category -->
+    <record id="mrp.access_uom_category_mrp_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <record id="purchase.access_uom_category_purchase_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <record id="sale.access_uom_category_sale_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <record id="stock.access_uom_category_stock_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <!-- Contact Tag -->
+    <record id="base.access_res_partner_category_group_partner_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <!-- Bank Account -->
+    <record id="base.access_res_partner_bank_group_partner_manager" model="ir.model.access">
+        <field name="perm_read" eval="1"/>
+        <field name="perm_write" eval="0"/>
+        <field name="perm_create" eval="0"/>
+        <field name="perm_unlink" eval="0"/>
+    </record>
+    <!-- Product Attribute -->
+    <record id="custom_product_attribute_access" model="ir.model.access">
+        <field name="name">custom.product.attribute.access</field>
+        <field name="model_id" ref="product.model_product_attribute"/>
+        <field name="group_id" ref="bn_access_right.custom_inventory_product_group"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <!-- Product Attribute Value -->
+    <record id="custom_product_attribute_value_access" model="ir.model.access">
+        <field name="name">custom.product.attribute.value.access</field>
+        <field name="model_id" ref="product.model_product_attribute_value"/>
+        <field name="group_id" ref="bn_access_right.custom_inventory_product_group"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <!-- Unit of Measure -->
+    <record id="custom_uom_uom_access" model="ir.model.access">
+        <field name="name">custom.uom.uom.access</field>
+        <field name="model_id" ref="uom.model_uom_uom"/>
+        <field name="group_id" ref="bn_access_right.custom_inventory_product_group"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <!-- Unit of Measure Category -->
+    <record id="custom_uom_category_access" model="ir.model.access">
+        <field name="name">custom.uom.category.access</field>
+        <field name="model_id" ref="uom.model_uom_category"/>
+        <field name="group_id" ref="bn_access_right.custom_inventory_product_group"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <!-- Contact Tag -->
+    <record id="custom_contact_tag_access" model="ir.model.access">
+        <field name="name">custom.contact.tag.access</field>
+        <field name="model_id" ref="base.model_res_partner_category"/>
+        <field name="group_id" ref="bn_access_right.custom_contact_group"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <!-- Bank Account -->
+    <record id="custom_contact_bank_access" model="ir.model.access">
+        <field name="name">custom.contact.bank.access</field>
+        <field name="model_id" ref="base.model_res_partner_bank"/>
+        <field name="group_id" ref="bn_access_right.custom_contact_group"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
 </odoo>

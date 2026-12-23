@@ -19,6 +19,12 @@ MENUS = {
     'mrp.menu_mrp_root': ('custom_manufacturing_menu_group',
                           ['mrp.group_mrp_user', 'mrp.group_mrp_manager']),
     'sale.sale_menu_root': ('custom_sale_menu_group', []),
+    'point_of_sale.menu_point_root': ('custom_pos_menu_group',
+                                      ['point_of_sale.group_pos_manager', 'point_of_sale.group_pos_user']),
+    'purchase.menu_purchase_root': ('custom_purchase_menu_group',
+                                    ['purchase.group_purchase_manager', 'purchase.group_purchase_user']),
+    'hr_attendance.menu_hr_attendance_root': ('custom_attendance_menu_group',
+                                              ['hr_attendance.group_hr_attendance_officer']),
 }
 
 

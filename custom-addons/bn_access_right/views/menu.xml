@@ -89,4 +89,30 @@
             (4, ref('bn_access_right.custom_sale_menu_group')),
         ]"/>
     </record>
+
+    <!-- Point of Sale -->
+    <record id="point_of_sale.menu_point_root" model="ir.ui.menu">
+        <field name="groups_id" eval="[
+            (3, ref('point_of_sale.group_pos_manager')),
+            (3, ref('point_of_sale.group_pos_user')),
+            (4, ref('bn_access_right.custom_pos_menu_group')),
+        ]"/>
+    </record>
+
+    <!-- Purchase (Purchase Audit, added by bn_purchase_audit, stays) -->
+    <record id="purchase.menu_purchase_root" model="ir.ui.menu">
+        <field name="groups_id" eval="[
+            (3, ref('purchase.group_purchase_manager')),
+            (3, ref('purchase.group_purchase_user')),
+            (4, ref('bn_access_right.custom_purchase_menu_group')),
+        ]"/>
+    </record>
+
+    <!-- Attendances -->
+    <record id="hr_attendance.menu_hr_attendance_root" model="ir.ui.menu">
+        <field name="groups_id" eval="[
+            (3, ref('hr_attendance.group_hr_attendance_officer')),
+            (4, ref('bn_access_right.custom_attendance_menu_group')),
+        ]"/>
+    </record>
 </odoo>
