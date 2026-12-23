@@ -8,15 +8,16 @@ class ProgramLocationMixin(models.AbstractModel):
     (Welfare, Sadqa e Jariya, Direct Deposit, Donation Home Service, Medical
     Equipment).
 
-    The choices are the user's own Allowed Warehouses and Allowed Source
-    Locations (set on the user, not from their Branches / Sites); administrators
-    choose any. The document starts with the user's defaults, else a warehouse
-    holding its goods. Its transfer is made with the program's operation type of
+    The choices are the warehouses and stock locations the user may use (those
+    of their Branches / Sites; every one for national users and
+    administrators). The document's own Branch / Site is not changed by the
+    warehouse chosen. It starts with the POS warehouse, else one holding its
+    goods. Its transfer is made with the program's operation type of
     that warehouse, from that Source Location. Both stay changeable until the
     transfer exists; then the storekeeper may change the source on the transfer
     and the document follows it.
 
-    No Warehouse (a user without Allowed Warehouses): the transfer starts from the
+    No Warehouse (a user without any warehouse): the transfer starts from the
     program's operation type of the branch warehouse holding the goods.
 
     The inheriting model sets ``_bn_location_program`` (the program of its
@@ -29,11 +30,11 @@ class ProgramLocationMixin(models.AbstractModel):
     warehouse_id = fields.Many2one(
         'stock.warehouse', string='Warehouse', compute='_compute_bn_warehouse', store=True, readonly=False,
         domain="[('id', 'in', allowed_warehouse_ids)]", copy=False, index='btree_not_null',
-        help="The warehouse the goods leave from: one of the user's Allowed Warehouses.")
+        help="The warehouse the goods leave from: one of the warehouses of your Branches / Sites.")
     source_location_id = fields.Many2one(
         'stock.location', string='Source Location', compute='_compute_bn_source_location', store=True,
         readonly=False, domain="[('id', 'in', allowed_source_location_ids)]", copy=False, index='btree_not_null',
-        help="Where the goods leave from: one of the user's Allowed Source Locations of the Warehouse. "
+        help="Where the goods leave from: a stock location of the Warehouse. "
              "The transfer starts here, with the Warehouse's operation type of the program.")
     allowed_warehouse_ids = fields.Many2many(
         'stock.warehouse', compute='_compute_bn_allowed_locations', string='Warehouse Choices')
@@ -54,7 +55,7 @@ class ProgramLocationMixin(models.AbstractModel):
         return self.env['account.analytic.account']
 
     def _bn_location_user(self):
-        """Whose Allowed Warehouses / Source Locations give the defaults: the
+        """Whose warehouses and locations give the choices and defaults: the
         document's creator (its defaults may be computed as the system)."""
         self.ensure_one()
         creator = self.create_uid if isinstance(self.id, int) or self._origin.id else self.env['res.users']
@@ -89,6 +90,33 @@ class ProgramLocationMixin(models.AbstractModel):
         return Picking.search(expression.AND([domain, [
             ('picking_type_id.program_type', '=', self._bn_location_program)]]))
 
+    # --- what a user may choose (their Branches / Sites; nothing on res.users) ---
+    @api.model
+    def _bn_user_unrestricted(self, user):
+        user = user.sudo()
+        return (user._is_superuser() or user.all_nodes or user.has_group('base.group_system')
+                or user.has_group('bn_stock_location.stock_scope_unrestricted_group'))
+
+    @api.model
+    def _bn_user_warehouses(self, user, company=None):
+        """The warehouses ``user`` may take program goods from (of ``company``)."""
+        company = company or self.env.company
+        if self._bn_user_unrestricted(user):
+            warehouses = self.env['stock.warehouse'].sudo().search([('company_id', '=', company.id)])
+        else:
+            warehouses = user.sudo().scope_warehouse_ids.filtered(lambda w: w.company_id == company)
+        return warehouses.sudo(False)
+
+    @api.model
+    def _bn_user_locations(self, user, warehouse):
+        """The stock locations of ``warehouse`` (sub-locations included), when the
+        user may use it."""
+        Location = self.env['stock.location'].sudo()
+        if not warehouse or warehouse not in self._bn_user_warehouses(user, warehouse.sudo().company_id):
+            return Location.browse().sudo(False)
+        return Location.search([('usage', '=', 'internal'),
+                                ('id', 'child_of', warehouse.sudo().view_location_id.id)]).sudo(False)
+
     # --- defaults ----------------------------------------------------------------
     def _bn_holds(self, warehouse, locations, needs):
         stocked = [(product, qty) for product, qty in needs if product and product.type == 'product' and qty > 0]
@@ -98,17 +126,14 @@ class ProgramLocationMixin(models.AbstractModel):
                    for product, qty in stocked)
 
     def _bn_default_warehouse(self):
-        """The user's Default Warehouse, else the POS's, else one of their
-        warehouses holding the goods (of the document's branch first), else
-        the first of the branch's, else their first."""
+        """The POS's warehouse, else one of the user's warehouses holding the
+        goods (of the document's branch first), else the first of the branch's,
+        else their first."""
         self.ensure_one()
         user = self._bn_location_user()
-        allowed = user._program_warehouses()
+        allowed = self._bn_user_warehouses(user)
         if not allowed:
             return allowed
-        default = user.sudo().program_default_warehouse_id
-        if default and default in allowed:
-            return default.sudo(False)
         pos = self._bn_location_pos_warehouse()
         if pos and pos in allowed:
             return pos
@@ -116,22 +141,21 @@ class ProgramLocationMixin(models.AbstractModel):
         ours = (self.env['stock.warehouse']._branch_warehouses(branch) & allowed) if branch else allowed.browse()
         needs = self._bn_location_needs()
         for warehouse in ours | allowed:
-            if self._bn_holds(warehouse, user._program_locations(warehouse), needs):
+            if self._bn_holds(warehouse, self._bn_user_locations(user, warehouse), needs):
                 return warehouse
         return (ours or allowed)[:1]
 
     def _bn_default_source(self, warehouse):
-        """The user's Default Source Location in ``warehouse``, else the source
-        of the program's operation type there, else its stock location, else the
-        first allowed one."""
+        """The source of the program's operation type in ``warehouse``, else its
+        stock location, else the first allowed one."""
         self.ensure_one()
         if not warehouse:
             return self.env['stock.location']
         user = self._bn_location_user()
-        allowed = user._program_locations(warehouse)
+        allowed = self._bn_user_locations(user, warehouse)
         if not allowed:
             return allowed
-        candidates = [user.sudo().program_default_location_id]
+        candidates = []
         if self._bn_location_program:
             picking_type = warehouse.sudo()._program_type(self._bn_location_program).sudo()
             candidates.append(picking_type.default_location_src_id)
@@ -162,8 +186,8 @@ class ProgramLocationMixin(models.AbstractModel):
     def _compute_bn_allowed_locations(self):
         user = self.env.user
         for record in self:
-            record.allowed_warehouse_ids = user._program_warehouses() | record.warehouse_id
-            record.allowed_source_location_ids = (user._program_locations(record.warehouse_id)
+            record.allowed_warehouse_ids = self._bn_user_warehouses(user) | record.warehouse_id
+            record.allowed_source_location_ids = (self._bn_user_locations(user, record.warehouse_id)
                                                   if record.warehouse_id else False) or record.source_location_id
 
     def _compute_bn_location_locked(self):
@@ -184,12 +208,12 @@ class ProgramLocationMixin(models.AbstractModel):
                 raise UserError(_('The transfer of %s exists: change its Source Location on the transfer.')
                                 % record.display_name)
             warehouse = Warehouse.browse(vals['warehouse_id']) if vals.get('warehouse_id') else record.warehouse_id
-            if vals.get('warehouse_id') and warehouse not in user._program_warehouses(warehouse.sudo().company_id):
-                raise UserError(_('%s is not one of your Allowed Warehouses.') % warehouse.sudo().display_name)
+            if vals.get('warehouse_id') and warehouse not in self._bn_user_warehouses(user, warehouse.sudo().company_id):
+                raise UserError(_('%s is not a warehouse of your Branches / Sites.') % warehouse.sudo().display_name)
             if vals.get('source_location_id'):
                 source = Location.browse(vals['source_location_id'])
-                if source.id not in user._program_locations(warehouse).ids:
-                    raise UserError(_('%(location)s is not one of your Allowed Source Locations of %(warehouse)s.') % {
+                if source.id not in self._bn_user_locations(user, warehouse).ids:
+                    raise UserError(_('%(location)s is not a stock location of %(warehouse)s you may use.') % {
                         'location': source.sudo().display_name, 'warehouse': warehouse.sudo().display_name})
 
     @api.model_create_multi
@@ -203,14 +227,14 @@ class ProgramLocationMixin(models.AbstractModel):
     def _bn_check_choice_new(self, vals):
         user = self.env.user
         warehouse = self.env['stock.warehouse'].browse(vals.get('warehouse_id'))
-        if warehouse and warehouse not in user._program_warehouses(warehouse.sudo().company_id):
-            raise UserError(_('%s is not one of your Allowed Warehouses.') % warehouse.sudo().display_name)
+        if warehouse and warehouse not in self._bn_user_warehouses(user, warehouse.sudo().company_id):
+            raise UserError(_('%s is not a warehouse of your Branches / Sites.') % warehouse.sudo().display_name)
         if vals.get('source_location_id'):
             source = self.env['stock.location'].browse(vals['source_location_id'])
             if not warehouse:
                 warehouse = source.sudo().warehouse_id.sudo(False)
-            if source.id not in user._program_locations(warehouse).ids:
-                raise UserError(_('%s is not one of your Allowed Source Locations.') % source.sudo().display_name)
+            if source.id not in self._bn_user_locations(user, warehouse).ids:
+                raise UserError(_('%s is not a stock location you may use.') % source.sudo().display_name)
 
     def write(self, vals):
         if ('warehouse_id' in vals or 'source_location_id' in vals) and self:

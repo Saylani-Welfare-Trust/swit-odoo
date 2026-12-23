@@ -15,6 +15,6 @@ class TestUserFormScope(TransactionCase):
         self.assertEqual(len(group), 1)
         names = group[0].xpath('.//field/@name')
         for name in ('all_nodes', 'all_nodes_by_role', 'allowed_node_ids', 'allowed_product_category_ids',
-                     'node_scope_ids', 'scope_warehouse_ids', 'scope_location_ids',
-                     'node_picking_type_ids', 'city_access_ids'):
+                     'scope_node_display_ids', 'scope_warehouse_display_ids', 'scope_location_display_ids',
+                     'scope_picking_type_display_ids', 'city_access_ids'):
             self.assertIn(name, names)

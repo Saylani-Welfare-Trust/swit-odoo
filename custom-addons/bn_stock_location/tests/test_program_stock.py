@@ -1,14 +1,14 @@
 import importlib.util
 import os
 
-from odoo.exceptions import ValidationError
 from odoo.tests import TransactionCase, tagged
 
 
 @tagged('post_install', '-at_install')
 class TestProgramStock(TransactionCase):
-    """Each user's own Allowed Warehouses / Source Locations (Program Stock),
-    independent of their Branches / Sites: the choices of program documents."""
+    """The Warehouse / Source Location choices of program documents: the
+    warehouses of the user's Branches / Sites (every one for national users and
+    administrators); nothing is stored on res.users."""
 
     @classmethod
     def setUpClass(cls):
@@ -20,88 +20,78 @@ class TestProgramStock(TransactionCase):
         cls.far = env['account.analytic.account'].create({'name': 'PS Far', 'plan_id': plan.id})
         cls.wh = env['stock.warehouse'].create({'name': 'PS WH', 'code': 'PSW', 'node_id': cls.branch.id})
         cls.far_wh = env['stock.warehouse'].create({'name': 'PS Far WH', 'code': 'PSF', 'node_id': cls.far.id})
-        cls.shelf = env['stock.location'].create({'name': 'PS Shelf', 'location_id': cls.far_wh.lot_stock_id.id})
+        cls.shelf = env['stock.location'].create({'name': 'PS Shelf', 'location_id': cls.wh.lot_stock_id.id})
         cls.bin = env['stock.location'].create({'name': 'PS Bin', 'location_id': cls.shelf.id})
         cls.user = env['res.users'].with_context(no_reset_password=True).create({
             'name': 'ps_user', 'login': 'ps_user', 'allowed_node_ids': [(6, 0, cls.branch.ids)],
             'groups_id': [(6, 0, [env.ref('base.group_user').id, env.ref('stock.group_stock_user').id])]})
+        cls.Mixin = env['bn.program.location.mixin']
 
-    def test_empty_lists_give_nothing(self):
-        self.assertFalse(self.user._program_warehouses())
-        self.assertFalse(self.user._program_locations(self.wh), 'not from the Branch / Site')
+    def test_nothing_on_the_user(self):
+        names = ['program_warehouse_ids', 'program_location_ids',
+                 'program_default_warehouse_id', 'program_default_location_id']
+        for name in names:
+            self.assertNotIn(name, self.env['res.users']._fields)
+        self.assertFalse(self.env['ir.model.fields'].search([('model', '=', 'res.users'), ('name', 'in', names)]))
 
-    def test_lists_independent_of_branches(self):
-        self.user.program_warehouse_ids = self.far_wh
-        self.assertEqual(self.user._program_warehouses(), self.far_wh)
-        locations = self.user._program_locations(self.far_wh)
-        self.assertIn(self.far_wh.lot_stock_id, locations, 'no location listed: all of the warehouse')
-        self.assertIn(self.bin, locations)
-        self.assertFalse(self.user._program_locations(self.wh), 'their own branch warehouse is not listed')
-        self.user.program_location_ids = self.shelf
-        self.assertEqual(self.user._program_locations(self.far_wh), self.shelf | self.bin, 'sub-locations too')
-        self.assertEqual(self.user._program_all_locations(), self.shelf | self.bin)
+    def test_choices_from_the_branches(self):
+        warehouses = self.Mixin._bn_user_warehouses(self.user)
+        self.assertIn(self.wh, warehouses)
+        self.assertNotIn(self.far_wh, warehouses, 'another Branch / Site')
+        locations = self.Mixin._bn_user_locations(self.user, self.wh)
+        self.assertIn(self.wh.lot_stock_id, locations)
+        self.assertIn(self.bin, locations, 'sub-locations too')
+        self.assertFalse(self.Mixin._bn_user_locations(self.user, self.far_wh))
+        self.user.allowed_node_ids = self.branch | self.far
+        self.assertIn(self.far_wh, self.Mixin._bn_user_warehouses(self.user), 'follows the Branches / Sites')
 
-    def test_listed_warehouse_is_seen(self):
-        """The record rules let the user see what they were given."""
-        self.user.program_warehouse_ids = self.far_wh
-        self.user.program_location_ids = self.shelf
-        Warehouse = self.env['stock.warehouse'].with_user(self.user)
-        self.assertIn(self.far_wh, Warehouse.search([]))
-        self.assertIn(self.wh, Warehouse.search([]), 'their Branch / Site still')
-        Location = self.env['stock.location'].with_user(self.user)
-        self.assertIn(self.bin, Location.search([('usage', '=', 'internal')]))
-        self.user.program_warehouse_ids = False
-        self.user.program_location_ids = False
-        self.assertNotIn(self.far_wh, self.env['stock.warehouse'].with_user(self.user).search([]))
-
-    def test_administrator_chooses_any(self):
+    def test_national_user_and_administrator_choose_any(self):
+        self.user.all_nodes = True
+        self.assertIn(self.far_wh, self.Mixin._bn_user_warehouses(self.user))
         admin = self.env.ref('base.user_admin')
-        self.assertIn(self.far_wh, admin._program_warehouses())
-        self.assertIn(self.bin, admin._program_locations(self.far_wh))
+        self.assertIn(self.far_wh, self.Mixin._bn_user_warehouses(admin))
+        self.assertIn(self.bin, self.Mixin._bn_user_locations(admin, self.wh))
 
-    def test_constraints(self):
-        with self.assertRaises(ValidationError):
-            self.user.write({'program_warehouse_ids': [(6, 0, self.wh.ids)],
-                             'program_default_warehouse_id': self.far_wh.id})
-        with self.assertRaises(ValidationError):
-            self.user.write({'program_warehouse_ids': [(6, 0, self.wh.ids)],
-                             'program_location_ids': [(6, 0, self.shelf.ids)]})
-        with self.assertRaises(ValidationError):
-            self.user.write({'program_warehouse_ids': [(6, 0, self.far_wh.ids)],
-                             'program_location_ids': [(6, 0, self.shelf.ids)],
-                             'program_default_location_id': self.far_wh.lot_stock_id.id})
-        self.user.write({'program_warehouse_ids': [(6, 0, self.far_wh.ids)],
-                         'program_location_ids': [(6, 0, self.shelf.ids)],
-                         'program_default_warehouse_id': self.far_wh.id,
-                         'program_default_location_id': self.bin.id})
-
-    def test_migration_fills_the_lists_from_the_branches(self):
-        path = os.path.join(os.path.dirname(__file__), '..', 'migrations', '17.0.2.4.0', 'end-migrate.py')
-        spec = importlib.util.spec_from_file_location('bn_program_stock_end_migrate', path)
+    def test_migration_drops_the_lists(self):
+        cr = self.env.cr
+        cr.execute('CREATE TABLE IF NOT EXISTS res_users_program_warehouse_rel (res_users_id int, stock_warehouse_id int)')
+        cr.execute('ALTER TABLE res_users ADD COLUMN IF NOT EXISTS program_default_warehouse_id int')
+        path = os.path.join(os.path.dirname(__file__), '..', 'migrations', '17.0.2.4.1', 'post-migrate.py')
+        spec = importlib.util.spec_from_file_location('bn_program_stock_drop', path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        self.branch.default_warehouse_id = self.wh
-        module.migrate(self.env.cr, '17.0.2.3.14')
-        self.user.invalidate_recordset()
-        self.assertEqual(self.user.program_warehouse_ids, self.wh)
-        self.assertEqual(self.user.program_default_warehouse_id, self.wh)
-        self.assertFalse(self.user.program_location_ids, 'all locations of the warehouse')
-        # run again: a list set by hand is kept
-        self.user.write({'program_warehouse_ids': [(6, 0, self.far_wh.ids)], 'program_default_warehouse_id': False})
-        module.migrate(self.env.cr, '17.0.2.3.14')
-        self.user.invalidate_recordset()
-        self.assertEqual(self.user.program_warehouse_ids, self.far_wh)
+        module.migrate(cr, '17.0.2.4.0')
+        cr.execute("SELECT 1 FROM information_schema.tables WHERE table_name = 'res_users_program_warehouse_rel'")
+        self.assertFalse(cr.fetchall())
+        cr.execute("SELECT 1 FROM information_schema.columns WHERE table_name = 'res_users' "
+                   "AND column_name = 'program_default_warehouse_id'")
+        self.assertFalse(cr.fetchall())
 
-    def test_user_form_with_another_company(self):
-        """An All Branches / Sites user outside a company opens their user form:
-        that company's warehouses and locations are not in their scope fields."""
+    def test_user_form_with_another_company_switched_off(self):
+        """A user of two companies, with only one switched on, opens a user
+        form: the other company's warehouses and locations are not shown
+        (reading them was refused: "no read access to Inventory Locations")."""
         other = self.env['res.company'].create({'name': 'PS Other Co'})
-        other_wh = self.env['stock.warehouse'].with_company(other).search([('company_id', '=', other.id)], limit=1) \
-            or self.env['stock.warehouse'].with_company(other).create({'name': 'PS Other WH', 'code': 'PSO', 'company_id': other.id})
-        self.user.write({'all_nodes': True})
-        self.assertNotIn(other_wh, self.user.scope_warehouse_ids)
-        self.assertNotIn(other_wh, self.user.node_warehouse_ids)
-        self.assertNotIn(other_wh.lot_stock_id, self.user.scope_location_ids)
+        other_wh = self.env['stock.warehouse'].sudo().search([('company_id', '=', other.id)], limit=1) \
+            or self.env['stock.warehouse'].sudo().create({'name': 'PS Other WH', 'code': 'PSO', 'company_id': other.id})
+        main = self.env.company
+        self.user.write({'company_ids': [(6, 0, (main | other).ids)], 'company_id': main.id, 'all_nodes': True,
+                         'groups_id': [(4, self.env.ref('base.group_erp_manager').id)]})
+        self.assertIn(other_wh, self.user.scope_warehouse_ids, 'the record rules still list every company')
         spec = {name: {'fields': {'display_name': {}}} for name in (
-            'scope_location_ids', 'scope_warehouse_ids', 'node_picking_type_ids', 'program_warehouse_ids')}
-        self.env['res.users'].with_user(self.user).browse(self.user.id).web_read(spec)
+            'scope_node_display_ids', 'scope_warehouse_display_ids', 'scope_location_display_ids',
+            'scope_picking_type_display_ids')}
+        as_user = self.env['res.users'].with_user(self.user).with_context(allowed_company_ids=main.ids)
+        values = as_user.browse(self.user.id).web_read(spec)[0]
+        shown = {w['id'] for w in values['scope_warehouse_display_ids']}
+        self.assertIn(self.wh.id, shown)
+        self.assertNotIn(other_wh.id, shown)
+        self.assertNotIn(other_wh.lot_stock_id.id, {loc['id'] for loc in values['scope_location_display_ids']})
+        # both companies switched on: both shown
+        both = self.env['res.users'].with_user(self.user).with_context(allowed_company_ids=(main | other).ids)
+        values = both.browse(self.user.id).web_read(spec)[0]
+        self.assertIn(other_wh.id, {w['id'] for w in values['scope_warehouse_display_ids']})
+        # the form uses the display fields
+        arch = self.env['res.users'].get_view(self.env.ref('base.view_users_form').id, 'form')['arch']
+        self.assertIn('scope_location_display_ids', arch)
+        self.assertNotIn('name="scope_location_ids"', arch)

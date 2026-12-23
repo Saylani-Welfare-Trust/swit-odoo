@@ -27,29 +27,10 @@
                         <div class="text-muted" colspan="2" invisible="not all_nodes">
                             In scope: every province, city, zone, branch / site, warehouse, location and operation type.
                         </div>
-                        <field name="node_scope_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
-                        <field name="scope_warehouse_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
-                        <field name="scope_location_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
-                        <field name="node_picking_type_ids" string="Operation Types in Scope" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
-                    </group>
-                    <group name="program_stock" string="Program Stock">
-                        <div class="text-muted" colspan="2">
-                            Where this user's program documents (Welfare, Sadqa e Jariya, Direct Deposit, Donation
-                            Home Service, Medical Equipment, Microfinance) take goods from: chosen here, not from the
-                            Branches / Sites. No Source Location listed for a warehouse: all its stock locations.
-                            Administrators choose any.
-                        </div>
-                        <field name="program_warehouse_ids" string="Allowed Warehouses" widget="many2many_tags"
-                               options="{'no_create': True, 'no_edit': True}"/>
-                        <field name="program_location_ids" string="Allowed Source Locations" widget="many2many_tags"
-                               domain="[('usage', '=', 'internal'), ('warehouse_id', 'in', program_warehouse_ids)]"
-                               options="{'no_create': True, 'no_edit': True}"/>
-                        <field name="program_default_warehouse_id" string="Default Warehouse"
-                               domain="[('id', 'in', program_warehouse_ids)]"
-                               options="{'no_create': True, 'no_edit': True}"/>
-                        <field name="program_default_location_id" string="Default Source Location"
-                               domain="[('usage', '=', 'internal'), ('warehouse_id', '=', program_default_warehouse_id)]"
-                               options="{'no_create': True, 'no_edit': True}"/>
+                        <field name="scope_node_display_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
+                        <field name="scope_warehouse_display_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
+                        <field name="scope_location_display_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
+                        <field name="scope_picking_type_display_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
                     </group>
                 </page>
             </xpath>
