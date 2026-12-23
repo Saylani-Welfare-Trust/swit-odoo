@@ -473,10 +473,11 @@ class TestSadqaEJariya(TransactionCase):
         self.assertEqual(hod.disbursement_category_id, bank)
 
     def test_in_kind_delivery_source_chosen_on_the_transfer(self):
-        """An In Kind line chooses no location: its delivery is reserved by Odoo
-        at the branch warehouse holding the goods; the storekeeper may change
-        the source on the transfer; done disburses, cancelled goes back to Draft."""
-        self.assertNotIn('source_location_id', self.env['sadqa.jariya.line']._fields)
+        """An In Kind line has a Warehouse and Source Location (the user's lists;
+        it starts with the warehouse holding the goods): its delivery leaves from
+        there; the storekeeper may change the source on the transfer (the line
+        follows); done disburses, cancelled goes back to Draft."""
+        self.assertIn('source_location_id', self.env['sadqa.jariya.line']._fields)
         plan = self.env['account.analytic.plan'].search([('name', '=', 'Location')], limit=1) \
             or self.env['account.analytic.plan'].create({'name': 'Location'})
         branch = self.env['account.analytic.account'].create({'name': 'SJ Branch', 'plan_id': plan.id})
@@ -491,9 +492,14 @@ class TestSadqaEJariya(TransactionCase):
         line = self.env['sadqa.jariya.line'].create({
             'application_id': application.id, 'product_id': product.id, 'quantity': 3,
             'disbursement_category_id': in_kind.id, 'analytic_account_id': branch.id})
+        self.assertEqual(line.warehouse_id, warehouse)
+        line.source_location_id = shelf
         line.action_delivered()
         picking = self.env['stock.picking'].search([('sadqa_jariya_line_id', '=', line.id)])
         self.assertEqual(picking.picking_type_id.warehouse_id, warehouse)
+        self.assertEqual(picking.location_id, shelf, 'from the line\'s Source Location')
+        picking.location_id = warehouse.lot_stock_id
+        self.assertEqual(line.source_location_id, warehouse.lot_stock_id, 'the line follows its transfer')
         self.assertEqual(picking.state, 'assigned')
         self.assertEqual(line.state, 'delivered')
         picking.action_cancel()

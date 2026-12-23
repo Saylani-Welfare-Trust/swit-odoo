@@ -127,7 +127,7 @@ class POSOrder(models.Model):
 
     def _bn_stock_elsewhere_lines(self):
         """The equipment settled at the POS is delivered by the Medical
-        Equipment transfer made when its request is validated (action_validate),
+        Equipment transfer made when its security deposit is received (_me_create_transfer),
         with its serial numbers, and done by the storekeeper: the POS order moves no stock for it. The
         order carries the request number as its source document."""
         lines = super()._bn_stock_elsewhere_lines()

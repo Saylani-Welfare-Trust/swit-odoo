@@ -102,7 +102,7 @@ class Microfinance(models.Model):
     recovered_location_id = fields.Many2one('stock.location', string="Recovery Location")
     warehouse_location_id = fields.Many2one(
         'stock.location', string="Warehouse Location", domain="[('id', 'in', allowed_warehouse_location_ids)]",
-        help="Where the asset is delivered from: any stock location of your Branches / Sites' warehouses.")
+        help="Where the asset is delivered from: one of your Allowed Source Locations (user settings).")
     allowed_warehouse_location_ids = fields.Many2many(
         'stock.location', compute='_compute_allowed_warehouse_location_ids', string='Warehouse Location Choices')
 
@@ -110,8 +110,9 @@ class Microfinance(models.Model):
     @api.depends('warehouse_location_id')
     @api.depends_context('uid')
     def _compute_allowed_warehouse_location_ids(self):
-        # the stock locations of the user's Branches / Sites (sub-locations included)
-        locations = self.env['stock.warehouse']._stock_locations()
+        # the user's Allowed Source Locations of their Allowed Warehouses (user
+        # settings, independent of the Branches / Sites; sub-locations included)
+        locations = self.env.user._program_all_locations()
         for rec in self:
             rec.allowed_warehouse_location_ids = locations | rec.warehouse_location_id
     

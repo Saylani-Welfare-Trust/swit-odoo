@@ -75,6 +75,11 @@
                             <field name="analytic_account_id" string="Branch Location" readonly="1"/>
                             <field name="create_date" string="Created On" readonly="1"/>
                             <field name="transfer_to_dhs" readonly="1"/>
+                            <field name="allowed_warehouse_ids" invisible="1"/>
+                            <field name="allowed_source_location_ids" invisible="1"/>
+                            <field name="bn_location_locked" invisible="1"/>
+                            <field name="warehouse_id" invisible="not warehouse_id and state != 'draft'" readonly="picking_id or bn_location_locked or state != 'draft'" options="{'no_create': True, 'no_open': True}"/>
+                            <field name="source_location_id" invisible="not source_location_id and state != 'draft'" readonly="picking_id or bn_location_locked or state != 'draft'" options="{'no_create': True, 'no_open': True}"/>
                         </group>
                     </group>
 

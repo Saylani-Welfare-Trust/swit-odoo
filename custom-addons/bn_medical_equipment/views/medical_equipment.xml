@@ -39,7 +39,9 @@
                     <button string="Sync to Portal" name="action_send_for_inquiry" type="object" invisible="case_type != 'below_50_percent' or state != 'completed' or state == 'closed'" groups="bn_medical_equipment.medical_equipment_user_group"/>
                     <button string="Portal Acknowledgment" name="action_check_portal_status" type="object" invisible="state !='send_for_inquiry' or state == 'closed'" groups="bn_medical_equipment.medical_equipment_user_group"/>
                     
-                    <button string="Validate" name="action_validate" type="object" class="oe_highlight" invisible="picking_id or state not in ('sd_received', 'payment_received')" groups="bn_medical_equipment.medical_equipment_user_group"/>
+                    <!-- no Validate: the transfer is made when the security deposit is received;
+                         Create Transfer only when that failed or the transfer was cancelled -->
+                    <button string="Create Transfer" name="action_create_transfer" type="object" class="oe_highlight" invisible="picking_id or state not in ('sd_received', 'payment_received')" groups="bn_medical_equipment.medical_equipment_user_group"/>
                     <button string="Recovery" name="action_recovery" type="object" class="oe_highlight" invisible="state != 'validate' or state == 'closed'" groups="bn_medical_equipment.medical_equipment_user_group"/>
                     <button string="Return" name="action_return" type="object" invisible="state != 'validate' or state == 'closed'" groups="bn_medical_equipment.medical_equipment_user_group"/>
                     <!-- Refund request -->
@@ -58,8 +60,13 @@
                 <sheet>
                     <div class="alert alert-info" role="alert"
                          invisible="not picking_id or state not in ('sd_received', 'payment_received')">
-                        The transfer is with the warehouse: the storekeeper may change its Source Location and
-                        validates it; the request is then Validated.
+                        The transfer was made when the security deposit was received. The storekeeper may change
+                        its Source Location (the request follows) and validates it; the request is then Validated.
+                    </div>
+                    <div class="alert alert-warning" role="alert"
+                         invisible="picking_id or not me_transfer_error or state not in ('sd_received', 'payment_received')">
+                        <field name="me_transfer_error" nolabel="1"/>
+                        Fix the Source Location or the serials, then Create Transfer.
                     </div>
                     <field name="node_id" invisible="1"/>  <!-- read by the pickers' context -->
                     <div class="oe_button_box" name="button_box">

@@ -3,10 +3,12 @@ from odoo.tests import TransactionCase, tagged
 
 @tagged('post_install', '-at_install')
 class TestWelfareDeliveryLocation(TransactionCase):
-    """An In Kind line chooses no warehouse or location: its delivery is made with
-    the Welfare type of the branch warehouse holding the goods, reserved by Odoo
-    and left to the storekeeper, who may change its Source Location; the line
-    is Disbursed when the transfer is done, back to Draft when it is cancelled."""
+    """An In Kind line has a Warehouse and Source Location (the user's own lists;
+    it starts with the warehouse holding the goods). Its delivery is made with
+    the Welfare type of that warehouse from that location, reserved by Odoo and
+    left to the storekeeper, who may change its Source Location (the line
+    follows); the line is Disbursed when the transfer is done, back to Draft
+    when it is cancelled."""
 
     @classmethod
     def setUpClass(cls):
@@ -39,10 +41,27 @@ class TestWelfareDeliveryLocation(TransactionCase):
         line.action_delivered()
         return line, self.env['stock.picking'].search([('welfare_line_id', '=', line.id)])
 
-    def test_no_location_on_the_line(self):
-        for name in ('source_location_id', 'destination_location_id', 'allowed_source_location_ids'):
-            self.assertNotIn(name, self.env['welfare.line']._fields)
-            self.assertNotIn(name, self.env['welfare.recurring.line']._fields)
+    def test_warehouse_and_location_on_the_line(self):
+        for name in ('warehouse_id', 'source_location_id', 'allowed_warehouse_ids', 'allowed_source_location_ids'):
+            self.assertIn(name, self.env['welfare.line']._fields)
+            self.assertIn(name, self.env['welfare.recurring.line']._fields)
+        line = self._line()
+        self.assertEqual(line.warehouse_id, self.wh_store, 'the warehouse holding the ration')
+        self.assertEqual(line.source_location_id, self.wh_store._program_type('welfare').default_location_src_id)
+
+    def test_chosen_source_is_the_delivery_source(self):
+        self.env['stock.quant']._update_available_quantity(self.product, self.wh_main.lot_stock_id, 3)
+        line = self._line()
+        line.write({'warehouse_id': self.wh_main.id})
+        self.assertEqual(line.source_location_id, self.wh_main._program_type('welfare').default_location_src_id)
+        self.assertEqual(line.on_hand_qty, 3, 'on hand in the Source Location')
+        line.source_location_id = self.wh_main.lot_stock_id
+        line.action_delivered()
+        picking = self.env['stock.picking'].search([('welfare_line_id', '=', line.id)])
+        self.assertEqual(picking.picking_type_id, self.wh_main._program_type('welfare'))
+        self.assertEqual(picking.location_id, self.wh_main.lot_stock_id)
+        self.assertEqual(picking.move_line_ids.location_id, self.wh_main.lot_stock_id)
+        self.assertTrue(line.bn_location_locked)
 
     def test_delivery_from_the_warehouse_holding_the_goods(self):
         line, picking = self._delivered()
@@ -61,6 +80,7 @@ class TestWelfareDeliveryLocation(TransactionCase):
         line, picking = self._delivered()
         picking.location_id = other_shelf
         self.assertEqual(picking.move_line_ids.location_id, other_shelf, 'the reservation follows the source')
+        self.assertEqual(line.source_location_id, other_shelf, 'the line follows its transfer')
         self.assertEqual(sum(picking.move_line_ids.mapped('quantity')), 2)
         picking.button_validate()
         self.assertEqual(self.product.with_context(location=other_shelf.id).qty_available, 2)

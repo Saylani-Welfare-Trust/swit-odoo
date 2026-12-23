@@ -158,9 +158,8 @@ class DonationHomeService(models.Model):
                 record.state = 'gate_out'   # or 'paid' if you prefer
                 continue
 
-            # the DHS Gate Out operation type of the service's branch (POS where it
-            # was booked) warehouse holding the items (a branch may run several;
-            # else the user's): from its default source
+            # the DHS Gate Out operation type of the service's Warehouse, from its
+            # Source Location (none chosen: the branch warehouse holding the items)
             PickingType, StockLocation, _destination = record._bn_route(
                 [(line.product_id, line.quantity) for line in stockable_lines])
 
@@ -170,6 +169,8 @@ class DonationHomeService(models.Model):
             picking = StockPicking.create({
                 'partner_id': record.donor_id.id,
                 'picking_type_id': PickingType.id,
+                'location_id': StockLocation.id,
+                'location_dest_id': GateOutLocation.id,
                 'origin': record.name,
                 'source_record_ref': '%s,%s' % (record._name, record.id),
                 'dhs_id': record.id,

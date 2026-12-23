@@ -68,6 +68,9 @@ class MedicalEquipment(models.Model):
     donee_id = fields.Many2one('res.partner', string="Donee", domain=_equipment_donee_domain)
     currency_id = fields.Many2one('res.currency', 'Currency', default=lambda self: self.env.company.currency_id)
     picking_id = fields.Many2one('stock.picking', string="Picking")
+    me_transfer_error = fields.Char(
+        string='Transfer Problem', copy=False, readonly=True,
+        help="Why the transfer could not be made when the security deposit was received.")
     return_picking_id = fields.Many2one('stock.picking', string="Return Picking")
     recovery_picking_id = fields.Many2one('stock.picking', string="Recovery Picking")
     sd_slip_id = fields.Many2one('medical.security.deposit', string="SD Slip", copy=False)
@@ -443,6 +446,9 @@ class MedicalEquipment(models.Model):
                         )
 
         result = super(MedicalEquipment, self).write(vals)
+        if vals.get('state') == 'sd_received':
+            # the security deposit is received: the transfer is made at once
+            self._me_auto_transfer()
         if vals.get('donee_id'):
             self._add_donee_medical_tag()
         return result
@@ -611,6 +617,9 @@ class MedicalEquipment(models.Model):
             active_ids=[self.picking_id.id],
             active_model='stock.picking'
         ).create({})
+        # back into the request's Source Location (where it left from)
+        if self.source_location_id:
+            return_wizard.location_id = self.source_location_id
         
         # Create the return picking
         result = return_wizard.create_returns()
@@ -637,23 +646,19 @@ class MedicalEquipment(models.Model):
         
         raise ValidationError('Failed to create return picking.')
     
-    def action_validate(self):
-        """
-        Create a stock.picking record and assign operation type
-        """
-        # Ensure we're working with a single record
+    def _me_create_transfer(self):
+        """The request's delivery: the Medical Equipment operation type of its
+        Warehouse, from its Source Location, reserved with its serials and left
+        to the storekeeper (the request is Validated when it is done). Made as
+        superuser: the security deposit (or Create Transfer) is the gate."""
         self.ensure_one()
-        # paid at the POS (payment_received) or no payment due (sd_received)
-        self._check_me_state(('sd_received', 'payment_received'), _('Validate'))
-        if self.picking_id:
-            raise UserError(_('%s is already validated.') % self.name)
-
-        # the Medical Equipment type of the branch warehouse holding the serials,
-        # from its default source: the storekeeper may change it on the transfer
+        if self.picking_id and self.picking_id.state != 'cancel':
+            return self.picking_id
         operation_type = self._me_picking_type()
-        source = operation_type.default_location_src_id or operation_type.warehouse_id.lot_stock_id
+        source = self.source_location_id or operation_type.default_location_src_id \
+            or operation_type.warehouse_id.lot_stock_id
         destination = operation_type.default_location_dest_id or self.env.ref('stock.stock_location_customers')
-        # the serials (reserved for this application when it was completed) must be in that warehouse
+        # the serials (reserved for this application when it was completed) must be there
         for line in self.medical_equipment_line_ids.filtered('lot_ids'):
             missing = line.lot_ids.filtered(lambda lot: not self.env['stock.quant'].sudo().search_count([
                 ('lot_id', '=', lot.id), ('location_id', 'child_of', source.id), ('quantity', '>', 0)]))
@@ -661,10 +666,6 @@ class MedicalEquipment(models.Model):
                 raise UserError(_('%(lots)s of %(product)s are not in %(location)s, where the equipment is shipped from.') % {
                     'lots': ', '.join(missing.mapped('name')), 'product': line.product_id.display_name,
                     'location': source.display_name})
-
-        # the transfer, made as superuser (the Medical Equipment group checked
-        # above is the gate), reserved with the request's serials and left to the
-        # storekeeper: the request is Validated when the transfer is done
         stock_picking = self.env['stock.picking'].sudo().create({
             'picking_type_id': operation_type.id,
             'partner_id': self.donee_id.id,
@@ -686,8 +687,43 @@ class MedicalEquipment(models.Model):
         })
         stock_picking.action_confirm()
         stock_picking.action_assign()
-        self.picking_id = stock_picking
+        request = self.sudo()
+        request.picking_id = stock_picking
+        request.me_transfer_error = False
+        # the request shows where the equipment leaves from
+        request._bn_follow_picking(stock_picking)
+        return stock_picking
+
+    def _me_auto_transfer(self):
+        """Security Received: the transfer is made automatically. If it cannot be
+        (a serial not in the Source Location...), the deposit stays received and
+        the request shows why, with Create Transfer to try again."""
+        for request in self:
+            if request.state not in ('sd_received', 'payment_received') or (
+                    request.picking_id and request.picking_id.state != 'cancel'):
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    request._me_create_transfer()
+            except (UserError, ValidationError) as error:
+                message = error.args[0] if error.args else str(error)
+                request.sudo().me_transfer_error = message
+                request.sudo().message_post(body=_('The transfer could not be made: %s') % message)
+
+    def action_create_transfer(self):
+        """Create Transfer: the automatic transfer failed or was cancelled."""
+        if not self.env.su and not self.env.user.has_group('bn_medical_equipment.medical_equipment_user_group'):
+            raise AccessError(_('You are not allowed to do this action.'))
+        self._check_me_state(('sd_received', 'payment_received'), _('Create Transfer'))
+        for request in self:
+            if request.picking_id and request.picking_id.state != 'cancel':
+                raise UserError(_('The transfer of %s exists already.') % request.name)
+            request._me_create_transfer()
         return True
+
+    def action_validate(self):
+        """Former Validate button (still called by older clients): Create Transfer."""
+        return self.action_create_transfer()
 
     def _me_picking_done(self, picking):
         """The storekeeper validated the request's transfer."""
@@ -695,8 +731,11 @@ class MedicalEquipment(models.Model):
             request.state = 'validate'
 
     def _me_picking_cancelled(self, picking):
-        """The request's transfer was cancelled: Validate makes a new one."""
-        self.filtered(lambda r: r.picking_id == picking and r.state in ('sd_received', 'payment_received')).picking_id = False
+        """The request's transfer was cancelled: Create Transfer makes a new one."""
+        cancelled = self.filtered(lambda r: r.picking_id == picking and r.state in ('sd_received', 'payment_received'))
+        cancelled.picking_id = False
+        for request in cancelled:
+            request.me_transfer_error = _('The transfer %s was cancelled.') % picking.name
 
     def action_approval(self):
         """
@@ -944,6 +983,11 @@ class MedicalEquipment(models.Model):
         if deposit:
             deposit.state = 'bounced'
         if self.state == 'sd_received':
+            # the equipment is not handed over: its open transfer is cancelled
+            picking = self.sudo().picking_id
+            if picking and picking.state not in ('done', 'cancel'):
+                picking.action_cancel()
+            self.sudo().write({'picking_id': False, 'me_transfer_error': False})
             self.state = 'cfo_approval'
 
     def action_show_move(self):
@@ -977,6 +1021,9 @@ class MedicalEquipment(models.Model):
             active_ids=[self.picking_id.id],
             active_model='stock.picking'
         ).create({})
+        # back into the request's Source Location (where it left from)
+        if self.source_location_id:
+            return_wizard.location_id = self.source_location_id
         
         # Create the recovery picking
         result = return_wizard.create_returns()

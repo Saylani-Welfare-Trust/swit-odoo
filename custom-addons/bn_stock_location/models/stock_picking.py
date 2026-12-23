@@ -26,6 +26,14 @@ class StockPicking(models.Model):
     # ------------------------------------------------------------------
     # The storekeeper changes the Source Location of a transfer
     # ------------------------------------------------------------------
+    @api.model_create_multi
+    def create(self, vals_list):
+        pickings = super().create(vals_list)
+        # a program document without a Source Location shows where its transfer starts
+        for picking in pickings.filtered(lambda p: p.sudo().picking_type_id.program_type):
+            picking._bn_program_records()._bn_follow_picking(picking)
+        return pickings
+
     def write(self, vals):
         moved = self.env['stock.picking']
         if vals.get('location_id'):
@@ -35,7 +43,32 @@ class StockPicking(models.Model):
         res = super().write(vals)
         if moved:
             moved._bn_follow_source()
+            for picking in moved.filtered(lambda p: p.sudo().picking_type_id.program_type):
+                picking._bn_program_records()._bn_follow_picking(picking)
         return res
+
+    def _bn_program_records(self):
+        """The program documents (with a Warehouse / Source Location) this transfer
+        delivers: those it links to (Welfare / Sadqa line, Donation Home Service,
+        its source document), each counting this transfer as one of its deliveries."""
+        self.ensure_one()
+        def is_program(model):
+            return bool(getattr(model, '_bn_location_program', None)) and 'source_location_id' in model._fields
+
+        picking = self.sudo()
+        candidates = []
+        for name, field in picking._fields.items():
+            if field.type == 'many2one' and field.comodel_name in self.env and is_program(self.env[field.comodel_name]):
+                candidates.append(picking[name])
+        ref = picking.source_record_ref if 'source_record_ref' in picking._fields else False
+        if ref and is_program(ref):
+            candidates.append(ref)
+        records = _Records()
+        for record in candidates:
+            for one in record.exists():
+                if picking in one._bn_location_pickings() and one not in records:
+                    records.append(one)
+        return records
 
     def _bn_check_lots_at(self, source):
         """A serial / lot reserved on the transfer must be under the new source."""
@@ -78,3 +111,11 @@ class StockPicking(models.Model):
                     to_assign |= move
         if to_assign:
             to_assign._action_assign()
+
+
+class _Records(list):
+    """Program documents of several models: each follows the transfer."""
+
+    def _bn_follow_picking(self, picking):
+        for record in self:
+            record._bn_follow_picking(picking)

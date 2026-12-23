@@ -61,6 +61,11 @@
                         </group>
                         <group>
                             <field name="tag_number" readonly="state not in ['draft','gate_in']"/>
+                            <field name="allowed_warehouse_ids" invisible="1"/>
+                            <field name="allowed_source_location_ids" invisible="1"/>
+                            <field name="bn_location_locked" invisible="1"/>
+                            <field name="warehouse_id" readonly="state != 'draft' or picking_id or bn_location_locked" options="{'no_create': True, 'no_open': True}"/>
+                            <field name="source_location_id" string="Gate Out From" readonly="state != 'draft' or picking_id or bn_location_locked" options="{'no_create': True, 'no_open': True}"/>
                         </group>
                     </group>
 

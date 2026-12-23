@@ -44,10 +44,11 @@ class MedicalEquipmentNode(models.Model):
 
 
 class MedicalEquipmentWarehouse(models.Model):
-    """The equipment is shipped from the branch warehouse holding its serials,
-    with that warehouse's Medical Equipment operation type and its default
-    source. The request chooses no warehouse or location: the storekeeper may
-    change the Source Location on the transfer (the serials must be there)."""
+    """The equipment is shipped from the request's Warehouse and Source Location
+    (the user's own Allowed Warehouses / Source Locations, not the Branch / Site),
+    with that warehouse's Medical Equipment operation type. The serials are
+    chosen among those in the Source Location. No Warehouse (a user without
+    Allowed Warehouses): the branch warehouse holding the serials."""
     _name = 'medical.equipment'
     _inherit = ['medical.equipment', 'bn.program.location.mixin']
     _bn_location_program = 'medical_equipment'
@@ -101,11 +102,47 @@ class MedicalEquipmentWarehouse(models.Model):
     def _bn_location_needs(self):
         return [(line.product_id, line.quantity) for line in self.medical_equipment_line_ids]
 
+    def _bn_default_warehouse(self):
+        """Serials already on the request (a POS or imported request): the allowed
+        warehouse holding them all, if any."""
+        lots = self.medical_equipment_line_ids.lot_ids
+        user = self._bn_location_user()
+        if lots and not user.sudo().program_default_warehouse_id:
+            for warehouse in user._program_warehouses():
+                locations = user._program_locations(warehouse)
+                held = self.env['stock.quant'].sudo().search([
+                    ('lot_id', 'in', lots.ids), ('location_id', 'child_of', locations.ids),
+                    ('quantity', '>', 0)]).lot_id if locations else lots.browse()
+                if held == lots:
+                    return warehouse
+        return super()._bn_default_warehouse()
+
+    def _bn_default_source(self, warehouse):
+        """The usual default when it holds all the serials, else the allowed
+        location of ``warehouse`` holding them all."""
+        plain = super()._bn_default_source(warehouse)
+        lots = self.medical_equipment_line_ids.lot_ids
+        if not lots or not warehouse:
+            return plain
+
+        def holds(location, operator):
+            return self.env['stock.quant'].sudo().search([
+                ('lot_id', 'in', lots.ids), ('location_id', operator, location.id), ('quantity', '>', 0)]).lot_id == lots
+
+        if plain and holds(plain, 'child_of'):
+            return plain
+        for location in self._bn_location_user()._program_locations(warehouse):
+            if holds(location, '='):
+                return location
+        return plain
+
     def _me_source_locations(self):
-        """Where the serials can be taken from: the source of the Medical
-        Equipment operation type of every warehouse of the branch (the request
-        is shipped from the one holding them)."""
+        """Where the serials can be taken from: the request's Source Location;
+        none chosen, the source of the Medical Equipment operation type of every
+        warehouse of the branch (it is shipped from the one holding them)."""
         self.ensure_one()
+        if self.source_location_id:
+            return self.source_location_id
         return self.env['stock.location'].union(*[
             w._program_type('medical_equipment').default_location_src_id or w.lot_stock_id
             for w in self._me_warehouses()])
@@ -115,6 +152,8 @@ class MedicalEquipmentWarehouse(models.Model):
         one warehouse holding all its serials (else the branch's warehouse
         holding the goods)."""
         self.ensure_one()
+        if self.source_location_id:
+            return self._bn_route()[0]
         lots = self.medical_equipment_line_ids.lot_ids
         if lots:
             holding = self.env['stock.warehouse']
@@ -133,3 +172,12 @@ class MedicalEquipmentWarehouse(models.Model):
         return self.env['stock.warehouse']._program_type_for_goods(
             'medical_equipment', [(line.product_id, line.quantity) for line in self.medical_equipment_line_ids],
             branch=self._me_branch())
+
+    @api.onchange('warehouse_id', 'source_location_id')
+    def _onchange_me_source_location(self):
+        """Serials no longer in the Source Location are taken off the lines."""
+        for line in self.medical_equipment_line_ids:
+            if line.lot_ids:
+                kept = line.lot_ids & line.allowed_lot_ids
+                if kept != line.lot_ids:
+                    line.lot_ids = kept

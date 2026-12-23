@@ -17,6 +17,10 @@
                         <field name="product_id"/>
                         <field name="on_hand_qty"/>
                         <field name="collection_point"/>
+                        <field name="allowed_warehouse_ids" invisible="1"/>
+                        <field name="allowed_source_location_ids" invisible="1"/>
+                        <field name="warehouse_id"/>
+                        <field name="source_location_id"/>
                         <field name="analytic_account_id"/>
                         <field name="collection_date"/>
                         <field name="quantity"/>
@@ -50,6 +54,10 @@
                         <field name="disbursement_category_id"/>
                         <field name="product_id"/>
                         <field name="collection_point"/>
+                        <field name="allowed_warehouse_ids" invisible="1"/>
+                        <field name="allowed_source_location_ids" invisible="1"/>
+                        <field name="warehouse_id"/>
+                        <field name="source_location_id"/>
                         <field name="analytic_account_id"/>
                         <field name="collection_date"/>
                         <field name="quantity"/>

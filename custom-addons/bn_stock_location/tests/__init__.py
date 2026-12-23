@@ -7,3 +7,4 @@ from . import test_line_scope
 from . import test_stop_negative_stock
 from . import test_form_layout
 from . import test_picking_source_change
+from . import test_program_stock
