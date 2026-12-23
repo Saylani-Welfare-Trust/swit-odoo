@@ -128,7 +128,6 @@ class BnManagementDashboard(models.AbstractModel):
                 qty = amount = 0.0
                 if 'stock.move' in self.env and Move.check_access_rights('read', raise_exception=False):
                     try:
-                        fields_to_sum = ['quantity:sum'] if 'quantity' in Move._fields else ['product_uom_qty:sum']
                         rows = Move.search(move_domain)
                         qty = sum((m.quantity if 'quantity' in m._fields else m.product_uom_qty) for m in rows)
                         amount = sum((m.quantity if 'quantity' in m._fields else m.product_uom_qty) * (m.purchase_line_id.price_unit or 0.0) for m in rows if m.purchase_line_id)
@@ -158,7 +157,6 @@ class BnManagementDashboard(models.AbstractModel):
             elif key == 'donation_in_kind':
                 data = self._safe_call('donation.in.kind', 'get_din_dashboard_data', [date_from, date_to, segment_id, segment_type])
                 kpi = data.get('kpi') or {}
-                states = kpi.get('state_counts') or {}
                 labels = kpi.get('state_labels') or {}
                 validated_keys = [s for s, label in labels.items() if str(label).lower() in ('validated', 'done', 'approved')]
                 amounts = kpi.get('state_amounts') or {}
