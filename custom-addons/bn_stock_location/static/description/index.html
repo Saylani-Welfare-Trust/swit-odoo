@@ -1,0 +1,21 @@
+<section class="oe_container">
+<div class="oe_row oe_spaced">
+<h2>Stock Location Customization (<code>bn_stock_location</code>)</h2>
+<p>Limits inventory data to the warehouses and locations each user is allowed to work with, and adds a few location attributes.</p>
+<p><strong>Depends on:</strong> <code>stock</code>, <code>bn_pos_customization</code>, <code>bn_analytic_account_customization</code></p>
+<h3>What it adds</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Model</th><th>Fields</th></tr></thead><tbody><tr><td><code>res.users</code></td><td><strong>Allowed Warehouses</strong>, <strong>Allowed Location</strong>, <strong>Allowed Categories</strong></td></tr><tr><td><code>stock.location</code></td><td>Analytic account (branch), location option, <em>Is Slaughter Location</em>, <em>Is Distribution Location</em> (Qurbani)</td></tr><tr><td><code>stock.picking</code></td><td>Computed allowed locations of the responsible user, used in view domains</td></tr><tr><td><code>stock.quant</code></td><td><code>reason</code> for inventory adjustments</td></tr></tbody></table>
+<h3>Access flow</h3>
+<pre>flowchart LR
+    U([User in group&lt;br/&gt;Stock Location / Restricted Access]) --&gt; W[Allowed Warehouses]
+    U --&gt; L[Allowed Locations]
+    W --&gt; W1[Warehouses]
+    W --&gt; W2[Operation types]
+    W --&gt; W3[Routes]
+    W --&gt; W4[Valuation layers]
+    L --&gt; L1[Transfers, moves, move lines&lt;br/&gt;source OR destination allowed]
+    L --&gt; L2[Quants, lots, packages,&lt;br/&gt;scraps, reordering rules]
+    L --&gt; L3[Stock rules, putaway rules]</pre>
+<p>Users in <strong>Stock Location / Restricted Access</strong> see only records that match these rules. Other users are not restricted. The donation box module uses the user's allowed warehouses for its default warehouse.</p>
+</div>
+</section>

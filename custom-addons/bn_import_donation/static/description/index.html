@@ -1,0 +1,57 @@
+<section class="oe_container">
+<div class="oe_row oe_spaced">
+<h2>Import Donation (<code>bn_import_donation</code>)</h2>
+<p>Brings online donations into Odoo, from either a payment gateway Excel export or the website's donation API. It creates the donor profiles, then posts one grouped journal entry and, for stockable products such as Qurbani livestock, a stock transfer.</p>
+<p><strong>Depends on:</strong> <code>stock</code>, <code>product</code>, <code>base_accounting_kit</code>, <code>bn_profile_management</code> (Python: <code>openpyxl</code>, <code>xlrd</code>)</p>
+<h3>Main models</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Model</th><th>What it is</th></tr></thead><tbody><tr><td><code>gateway.config</code></td><td>A payment gateway or API source: debit account, Excel column headers, product mapping, currency accounts, bank charges account, default donor, <em>Student Fees</em></td></tr><tr><td><code>header.type</code></td><td>Logical column types used to map Excel headers</td></tr><tr><td><code>import.donation</code></td><td>One uploaded Excel file (an import batch)</td></tr><tr><td><code>valid.import.donation</code> / <code>invalid.import.donation</code></td><td>Rows that passed or failed validation. Invalid rows can be fixed and approved</td></tr><tr><td><code>donation</code></td><td>One imported donation (Draft / Posted), linked to a donor</td></tr><tr><td><code>api.donation</code> (+ items, Qurbani order lines)</td><td>One donation fetched from the website API</td></tr><tr><td><code>fetch.history</code> / <code>fetch.log</code></td><td>One record per fetched API page, with its journal entry, picking and log lines</td></tr><tr><td><code>api.donation.wizard</code></td><td>Fetches donations from the API for a date range</td></tr></tbody></table>
+<h3>Process flow: Excel import</h3>
+<pre>flowchart TD
+    A([Create Import batch&lt;br/&gt;gateway config + Excel file]) --&gt; B[Draft]
+    B --&gt;|Validate Excel| C[Every row checked:&lt;br/&gt;Valid or Invalid with the reason]
+    C --&gt; V[Validated]
+    V --&gt;|Upload| U[Donations created&lt;br/&gt;one contact per person:&lt;br/&gt;CNIC → mobile + phone code → email&lt;br/&gt;never by name; else new Draft profile]
+    U --&gt; UP[Uploaded]
+    I[Invalid row corrected] --&gt;|Approve, Manager| V
+    I --&gt;|Approve after upload| UP
+    UP --&gt;|Sync Donor optional| SD[Sync Donor&lt;br/&gt;donors re-linked]
+    UP --&gt;|Confirm, Manager| CF
+    SD --&gt;|Confirm, Manager| CF[Stock transfer for stockable products&lt;br/&gt;+ one DRAFT journal entry:&lt;br/&gt;Dr gateway account / Cr product income accounts&lt;br/&gt;donations Posted]
+    CF --&gt; DONE[Confirmed]</pre>
+<h4>Row checks (Validate, and Approve of a corrected row)</h4>
+<p>A row is <strong>invalid</strong>, with the reason shown on it, when:</p>
+<ul><li>the Transaction ID is missing, appears twice in the file, is already a valid line, or was <strong>already imported</strong> (by any batch);</li><li>the amount is not a number or not greater than zero;</li><li>the product (or course) is missing, not mapped in the gateway configuration, or its product has no income account;</li><li>the mobile cannot be made a 10 digit number (<code>03001234567</code>, <code>+92 300 1234567</code> → <code>3001234567</code>), or the CNIC is not 13 digits;</li><li>it has no name, mobile, CNIC or email.</li></ul>
+<p>Empty rows are ignored. Invalid rows keep the file's data. A Manager can correct them in the list and <strong>Approve</strong>: the row is checked again and becomes a valid line, or, once the batch is uploaded, a donation straight away. A header with Position <code>-1</code> is found by its name in the file's first row.</p>
+<p><strong>Reset to Draft</strong> works from Validated, Uploaded or Sync Donor (not from Confirmed). It deletes the valid and invalid lines <strong>and the donations</strong> of the batch (they are not posted yet), so the file can be validated again. Donations of a batch follow the batch: they cannot be confirmed, reset or deleted one by one.</p>
+<h3>Process flow: website API</h3>
+<pre>sequenceDiagram
+    participant Cron as Daily cron &quot;Fetch Donation Data&quot;&lt;br/&gt;or manual wizard
+    participant API as Website API
+    participant Odoo
+    Cron-&gt;&gt;API: POST /api/odoo/auth (client id / secret)
+    API--&gt;&gt;Cron: token
+    loop each page (perPage 50)
+        Cron-&gt;&gt;Odoo: create Fetch History for the page
+        Cron-&gt;&gt;API: POST /api/odoo/donationInfo (date range, page)
+        API--&gt;&gt;Cron: donations
+        Cron-&gt;&gt;Odoo: create api.donation records + items
+        Cron-&gt;&gt;Odoo: grouped journal entry + stock picking for the page
+        Cron-&gt;&gt;Odoo: write Fetch Logs (initiated / processing / done / errors)
+    end</pre>
+<ul><li>The daily cron fetches the <strong>last 3 days up to yesterday</strong>. Donations already imported are skipped, so a missed run is caught up the next day. The wizard fetches the dates you choose.</li><li>Payments whose status is not <code>success</code> are not stored, booked or delivered.</li><li>Each item is mapped through the gateway's product lines, by <code>&lt;donation type&gt;&lt;item&gt;&lt;type&gt;</code> or else by the item name. The same mapping drives the journal entry and the stock transfer.</li><li>Foreign amounts are converted at the rate of the <strong>donation's date</strong>.</li></ul>
+<h4>Journal entry of a page (Draft, for review by Accounts)</h4>
+<table class="table table-sm table-bordered"><thead><tr><th>Line</th><th>Amount</th></tr></thead><tbody><tr><td>Cr income account of each item's product</td><td>gross item amount (what the donor gave)</td></tr><tr><td>Dr gateway account of the currency</td><td>gross − bank charges (what reaches the bank)</td></tr><tr><td>Dr <strong>Bank Charges Account</strong> of the gateway</td><td>bank charges (the gateway's fee)</td></tr></tbody></table>
+<p>Without a Bank Charges Account the charges stay in the gateway debit, and the donation says so. Every API donation shows its <strong>Accounting</strong> status: <em>In Journal Entry</em>, <em>Partly in Journal Entry</em> or <em>Not in Journal Entry</em>, with the reason (unmapped item, product without income account, currency not active, no debit account). Filter <strong>Missing from Journal Entry</strong> lists them. A currency that is not active in Odoo is never booked as company currency.</p>
+<p>Donors for API donations are linked afterwards with the <strong>Create Partners for Selected</strong> action. It applies the same one-contact rule as the Excel import. Donations without mobile and email get the gateway's <strong>Default Donor</strong>. New donors are Draft profiles.</p>
+<h3>Configuration</h3>
+<ol><li><em>Gateway Configuration</em>: create one per gateway. Set the <strong>Debit Account</strong>, the Excel <strong>headers</strong> (with their header type), the <strong>product lines</strong> (gateway product name → Odoo product) and optional <strong>currency accounts</strong>.</li><li>Each donation product needs an <strong>income account</strong>. Confirmation stops if one is missing.</li><li>A <strong>Bank</strong> journal must exist for the company.</li><li>For stockable products, set the warehouse / operation type on the import batch.</li><li>API access: <em>Settings &gt; Companies &gt; (company) &gt; Donation API</em>: URL, Client ID and Client Secret. Only Import Donation <em>Administrator</em> and Settings administrators can see or change them.</li><li>Gateways that import student fees (SMIT, PIAIC): tick <strong>Student Fees</strong> (the Course column is used as the product). Set on upgrade for gateways named SMIT / PIAIC.</li><li>The API gateway ("Web API"): currency debit accounts, <strong>Bank Charges Account</strong> and <strong>Default Donor</strong>.</li></ol>
+<h3>Security groups</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Group</th><th>Can</th></tr></thead><tbody><tr><td><em>Menu</em></td><td>See the app (implied by every group below)</td></tr><tr><td><em>User</em></td><td>Create batches, Validate, Upload, Sync Donor, Reset to Draft</td></tr><tr><td><em>Manager</em></td><td>User + approve invalid rows, Confirm, fetch from the API, create donors from API donations</td></tr><tr><td><em>Audit</em></td><td>Read-only, everything</td></tr><tr><td><em>Administrator</em></td><td>Everything, configuration, API credentials</td></tr></tbody></table>
+<p>Confirm creates the stock transfer and the Draft journal entry as superuser, so a Manager needs no Inventory or Accounting rights.</p>
+<h3>What changed in 17.0.1.2.0</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Problem in 17.0.1.1.0</th><th>Fix</th></tr></thead><tbody><tr><td>The daily API fetch crashed every day (called on an empty record)</td><td>Runs</td></tr><tr><td>The API fetch read company fields no module defined</td><td>URL / Client ID / Secret on the company, Administrator only</td></tr><tr><td>The fetch wizard could not open on a new database (operation type data not loaded)</td><td>Loaded</td></tr><tr><td><strong>Approve</strong> of an invalid row always crashed; invalid rows kept only the error, no data</td><td>Rows keep their data, can be corrected and approved, also after upload</td></tr><tr><td>Zero amounts, missing products and duplicates were dropped silently; one bad mobile aborted the whole validation</td><td>Every rejected row is listed with its reason</td></tr><tr><td>Donors matched <strong>by name</strong>: two people with the same name got each other's donations</td><td>CNIC → mobile + phone code → email, never by name</td></tr><tr><td>API donors: a donor without email was matched to <strong>any</strong> contact without email</td><td>Fixed</td></tr><tr><td>Reset to Draft left the donations behind, so the file could never be imported again</td><td>They are removed</td></tr><tr><td>The User group could not Validate / Upload; anyone could Confirm</td><td>Rights as in the table above</td></tr><tr><td><em>Sync Donor</em> button only shown when it could not run; Confirm hidden after Sync Donor</td><td>Fixed</td></tr><tr><td>API: failed payments still moved stock</td><td>Not stored, no stock</td></tr><tr><td>API: an unmapped item or a product without income account was silently left out of the books (or crashed the fetch)</td><td><em>Accounting</em> status and note on each donation</td></tr><tr><td>API: foreign amounts converted at the latest rate</td><td>Rate of the donation's date</td></tr><tr><td>API: unknown currency booked as company currency at rate 1</td><td>Flagged, not booked</td></tr><tr><td>API: bank charges ignored by the journal entry</td><td>Charges expense, gateway net</td></tr><tr><td>Hard-coded gateway names (SMIT, PIAIC) and default donor registration ID</td><td><em>Student Fees</em> and <em>Default Donor</em> on the gateway</td></tr><tr><td>Notes on the batch failed for users without an email address</td><td>Internal log notes</td></tr><tr><td>One-off repair actions (<em>Sync Donors for Existing Donations</em>, <em>Correct Records</em>)</td><td>Removed</td></tr></tbody></table>
+<h3>Tests</h3>
+<p><code>tests/test_import_donation.py</code> (Excel import, invalid rows, confirm, reset, API fetch with a mocked website, donor matching), run with:</p>
+<pre>odoo-bin -d &lt;db&gt; -u bn_import_donation --test-enable --test-tags /bn_import_donation --stop-after-init</pre>
+</div>
+</section>

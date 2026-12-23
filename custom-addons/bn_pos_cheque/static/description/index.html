@@ -1,0 +1,19 @@
+<section class="oe_container">
+<div class="oe_row oe_spaced">
+<h2>POS Cheque (<code>bn_pos_cheque</code>)</h2>
+<p>Cheques received at the Point of Sale, followed by Treasury until the bank pays them.</p>
+<p><strong>Depends on:</strong> <code>account</code>, <code>bn_closing_session</code>, <code>bn_pos_custom_action</code>, <code>bn_pos_order</code>, <code>bn_sms_whatsapp</code></p>
+<h3>Process</h3>
+<pre>flowchart LR
+    POS([Cheque payment at POS]) --&gt; D[Draft]
+    D --&gt;|Treasury: Clear| C[Clear&lt;br/&gt;deposit entry posted,&lt;br/&gt;receipt sent to donor]
+    D --&gt;|Treasury: Bounce| B[Bounce]
+    B --&gt;|POS: Re-Deposit| D
+    B --&gt;|Treasury: Clear| C
+    B --&gt;|4th bounce, POS: Settle Order| X[Cancelled&lt;br/&gt;cheque given back]</pre>
+<ul><li>A cheque can bounce at most <strong>4</strong> times; after that it can only be settled.</li><li>Clearing needs the <strong>Deposit to Bank</strong> (set from the POS closing screen or the list). The entry debits the bank's account and credits the <strong>Cheque Clearing Account</strong> (Accounting settings), or, when that is empty, the receivable account the session closing posted the cheque to. On upgrade from versions before 17.0.1.2.0 the setting is filled with the account the entry used to hard-code (id 6943), when it exists.</li><li>Program modules add their own work through <code>action_clear</code>, <code>action_bounce</code>, <code>action_cancel</code> and <code>pos.order._prepare_pos_cheque_vals</code>: Advance Donation (receipts), Microfinance (PDC lines), Welfare (lines), Medical Equipment (security deposit), Livestock.</li></ul>
+<h3>Security groups (category <em>POS Cheque</em>)</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Group</th><th>Can</th></tr></thead><tbody><tr><td><em>Treasury</em></td><td>Treasury &gt; POS Cheque: deposit bank, Clear, Bounce</td></tr><tr><td><em>POS Cheque Action</em></td><td>POS Cheques screen: list, Re-Deposit, Settle</td></tr></tbody></table>
+<p>Every internal user can read cheques; nobody can create or delete them by hand (they come from the POS).</p>
+</div>
+</section>

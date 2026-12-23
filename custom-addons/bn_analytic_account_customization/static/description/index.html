@@ -1,0 +1,38 @@
+<section class="oe_container">
+<div class="oe_row oe_spaced">
+<h2>Analytical Account Enhancement (<code>bn_analytic_account_customization</code>)</h2>
+<p>Uses analytic accounts as the trust's <strong>branches, cities and zones</strong>, ties every employee (and so every user) to a branch, fills in the branch's analytic account automatically through distribution models, and keeps journal entries consistently analysed.</p>
+<p><strong>Depends on:</strong> <code>hr_expense</code>, <code>bn_master_setup</code>, <code>account_analytic_parent</code></p>
+<h3>What it adds</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Model</th><th>Change</th></tr></thead><tbody><tr><td><code>account.analytic.account</code></td><td><code>location_option_id</code> (Branch, Zone, City ...), <code>address</code>. Parent / child hierarchy comes from <code>account_analytic_parent</code></td></tr><tr><td><code>location.option</code></td><td>Location types (Branch, Zone ...)</td></tr><tr><td><code>sub.zone</code></td><td>Sub zones under a zone analytic account (used by donation boxes, key bunches, rider schedules)</td></tr><tr><td><code>hr.employee</code></td><td><code>analytic_account_id</code> = the employee's <strong>branch</strong>; <code>cnic_no</code> (format <code>XXXXX-XXXXXXX-X</code>, unique, <strong>HR only</strong>). The employee name gets the badge number appended at creation</td></tr><tr><td><code>hr.employee.public</code></td><td>The branch (not the CNIC) on the employee directory</td></tr><tr><td><code>account.analytic.distribution.model</code></td><td>Extra condition <strong>Branch</strong>; <strong>several products</strong> per model; chatter</td></tr><tr><td><code>account.move</code></td><td>Posting check (below)</td></tr></tbody></table>
+<h3>Process flow</h3>
+<pre>flowchart TD
+    E([Employee&lt;br/&gt;branch = analytic account]) --&gt; U[User linked to employee]
+    U --&gt; L[Line created by the user&lt;br/&gt;invoice, bill, expense, entry ...]
+    L --&gt; M{Distribution models}
+    M --&gt;|a condition set on the model&lt;br/&gt;does not match the line| R[Model rejected]
+    M --&gt;|all set conditions match:&lt;br/&gt;company, partner, partner category,&lt;br/&gt;account prefix, product, product category,&lt;br/&gt;Branch = user&#x27;s branch| S[Highest score wins]
+    S --&gt; D[Analytic distribution pre-filled]
+    D --&gt; P{Post journal entry}
+    P --&gt;|a line has analytic and an&lt;br/&gt;income / expense line has none| X[Refused, listing those lines]
+    P --&gt;|otherwise| OK[Posted]
+    U --&gt; PS[POS session branch,&lt;br/&gt;receipt branch code / name]</pre>
+<h4>Distribution models</h4>
+<p>Same rules as standard Odoo, plus two additions:</p>
+<ul><li><strong>Branch</strong>: a model with a Branch applies only to users whose employee belongs to that branch. A model without a Branch applies to everybody.</li><li><strong>Products</strong>: a model can list several products and applies to any of them. A model without products applies to every product.</li></ul>
+<p>A condition the model sets but the line does not meet <strong>rejects</strong> the model; the most specific matching model wins. Choosing a Branch on the model form puts it in front of every distribution line, replacing a branch chosen before.</p>
+<h4>Posting check</h4>
+<p>If any line of a journal entry carries an analytic distribution, every line on an <strong>income or expense</strong> account must carry one too. Receivable / payable, bank and tax lines are exempt. Each entry is checked on its own.</p>
+<h3>Security groups</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Group</th><th>Can</th></tr></thead><tbody><tr><td><em>Menu</em></td><td>See the <em>Master Setup &gt; Analytical Accounting</em> menu (implied by every group below)</td></tr><tr><td><em>User</em></td><td>Read Location Options and Sub Zones</td></tr><tr><td><em>Manager</em></td><td>User + create / edit them</td></tr><tr><td><em>Audit</em></td><td>Read-only</td></tr><tr><td><em>Administrator</em></td><td>Everything, including delete</td></tr></tbody></table>
+<p>Every internal user can <strong>read</strong> Location Options and Sub Zones (they are picked on donation box, key bunch and rider screens). The menu is <em>Master Setup &gt; Analytical Accounting</em>; every group here gives access to the Master Setup menu (only the menus the user's groups allow are shown).</p>
+<h3>Server actions</h3>
+<p><code>data/server_action.xml</code> (<em>Update Emplooyee Name | BN</em>, <em>Update User Name | BN</em>: append the badge number to names) is <strong>not loaded</strong> by the manifest. Databases that installed an earlier version may still have them under the <em>Action</em> menu of employees / users; running them twice appends the number twice.</p>
+<h3>What changed in 17.0.1.2.0</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Problem in 17.0.1.1.0</th><th>Fix</th></tr></thead><tbody><tr><td>Distribution models without products never applied to lines with a product (almost every invoice / bill line)</td><td>Fixed</td></tr><tr><td>A condition that did not match only scored 0, so models for one partner / product / branch applied to other lines</td><td>Rejected, as in standard Odoo</td></tr><tr><td>Chatter fields (messages, activities) were compared as matching conditions</td><td>Ignored</td></tr><tr><td>Distribution models could not be created with one product id (Odoo's own code / imports)</td><td>Accepted</td></tr><tr><td>Changing the Branch on a distribution model crashed (<code>TypeError</code>) and branches piled up in the keys</td><td>Fixed</td></tr><tr><td>Every invoice / bill with an analytic account was refused at posting (its receivable / tax lines never have one)</td><td>Only income / expense lines must be analysed</td></tr><tr><td>Posting several entries at once checked them as one</td><td>Each entry on its own</td></tr><tr><td>Employees' CNIC readable by every user on the employee directory</td><td>HR only; removed from the directory</td></tr><tr><td>Re-entering an employee's own CNIC was refused; a real duplicate was accepted</td><td>Fixed</td></tr><tr><td>No menu group; Sub Zone / Location Option not readable outside this module's groups</td><td>Menu group; read for all internal users</td></tr><tr><td>Unused, unloaded <code>analytical.product.line</code> model file</td><td>Removed</td></tr></tbody></table>
+<h3>Tests</h3>
+<p><code>tests/test_analytic_account_customization.py</code>, run with:</p>
+<pre>odoo-bin -d &lt;db&gt; -u bn_analytic_account_customization --test-enable --test-tags /bn_analytic_account_customization --stop-after-init</pre>
+<p>Odoo's own analytic tests (<code>/analytic:TestAnalyticAccount</code>, <code>/account:TestAccountAnalyticAccount</code>) also pass with this module installed.</p>
+</div>
+</section>

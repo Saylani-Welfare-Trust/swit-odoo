@@ -5,14 +5,15 @@
     'category': 'BytesNode/Material Request',
     'summary': 'Internal Transfer Request with Budget Check and Multi-level Approval',
     'description': """
-        This module provides a workflow for internal transfer requests with:
-        - Budget checking functionality
-        - HOD approval for in-budget requests
-        - Committee (CFO + COO) approval for out-of-budget requests
-        - On approval, a transfer of what is available at the source location;
-          the shortage is shown and purchased on a Purchase Request that selects
-          the request (no automatic Purchase Request)
-    """,
+This module provides a workflow for internal transfer requests with:
+
+- Budget checking functionality
+- HOD approval for in-budget requests
+- Committee (CFO + COO) approval for out-of-budget requests
+- On approval, a transfer of what is available at the source location;
+  the shortage is shown and purchased on a Purchase Request that selects
+  the request (no automatic Purchase Request)
+""",
     'author': 'Muhammad Abdullah',
     'website': 'https://bytesnode.com',
     'depends': [

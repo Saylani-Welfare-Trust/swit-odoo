@@ -1,0 +1,47 @@
+<section class="oe_container">
+<div class="oe_row oe_spaced">
+<h2>Key Management (<code>bn_key_management</code>)</h2>
+<p>Tracks the physical key of every installed donation box: where the key is stored (key bunch), which rider has it, and whether the rider brought back the money and the key.</p>
+<p><strong>Depends on:</strong> <code>bn_donation_box</code></p>
+<h3>Main models</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Model</th><th>What it is</th></tr></thead><tbody><tr><td><code>key</code></td><td>One key per box (serial). Created automatically when a donation box request is approved</td></tr><tr><td><code>key.bunch</code></td><td>A physical ring of keys (room / rack / shelf / slot, city, zone, sub zone). Max <strong>50</strong> open keys per bunch</td></tr><tr><td><code>key.issuance</code></td><td>A key handed to a rider for a given date</td></tr><tr><td><code>bulk.key.issuance</code> (wizard)</td><td>Issue or return a whole bunch to / from a rider</td></tr><tr><td><code>manual.key.issuance</code> (wizard)</td><td>Issue or return a single key</td></tr></tbody></table>
+<p>It also extends the donation box registration with the key bunch, and implements the key hooks used by <code>bn_donation_box</code> (create, activate, change request, close, "can this box be released?"). The <strong>Donation Box Receipt</strong> printed from an issuance is in this module.</p>
+<p>Everything that needs Rider Shift is in <code>bn_rider_shift</code>: the <code>rider_collection_id</code> link, creating the rider collection when a key is issued, the POS amount entry (<code>set_donation_amount</code>) and limiting the bulk wizard to the riders / bunches scheduled for the day. Without Rider Shift the bulk wizard offers every <em>Donation Box Rider</em> and every bunch.</p>
+<h3>Process flow</h3>
+<pre>flowchart TD
+    A([Donation Box Request approved]) --&gt; B[Key created&lt;br/&gt;status: Draft]
+    B --&gt;|Registration approved&lt;br/&gt;with a Key Bunch| C[Key: Available&lt;br/&gt;stored in the bunch]
+    C --&gt;|Bulk or manual issuance&lt;br/&gt;to a rider for a date| D[Issuance: Issued&lt;br/&gt;Key: Issued]
+    D --&gt;|also creates| RC[Rider Collection&lt;br/&gt;bn_rider_shift]
+    D --&gt;|daily cron, no donation yet| E[Issuance: Overdue]
+    D --&gt;|rider marks the box Pending| F[Issuance: Pending&lt;br/&gt;Key: Pending]
+    E --&gt; F
+    D --&gt;|amount deposited on POS| G[Issuance: Donation Received]
+    E --&gt;|amount deposited on POS| G
+    F --&gt; G
+    G --&gt;|Return key| H[Issuance: Returned&lt;br/&gt;Key: Available]
+    F --&gt;|Return key| H
+    H --&gt;|next issuance| D
+    C --&gt;|registration closed:&lt;br/&gt;return / scrap / lost| X[Key: Closed]</pre>
+<h4>POS: recording the collected amount</h4>
+<pre>sequenceDiagram
+    participant Rider as Cashier / Rider
+    participant POS
+    participant Odoo as key.issuance.set_donation_amount (bn_rider_shift)
+    Rider-&gt;&gt;POS: Actions → Donation Box
+    POS-&gt;&gt;Odoo: list submitted collections (rider.collection)
+    Rider-&gt;&gt;POS: pick box, enter amount
+    POS-&gt;&gt;Odoo: check_validation = true
+    Odoo--&gt;&gt;POS: OK + donor of the box
+    POS-&gt;&gt;POS: add Donation Box product, set donor
+    Rider-&gt;&gt;POS: Validate payment
+    POS-&gt;&gt;Odoo: check_validation = false
+    Odoo-&gt;&gt;Odoo: amount must equal the submitted collection&lt;br/&gt;issuance → Donation Received, collection → Paid</pre>
+<p>Collections marked <strong>CFB</strong> (counterfeit notes) or <strong>FCB</strong> (foreign currency) are posted to a "Counterfeit Donor" / "Foreign Currency Donor" partner and their issuance is closed directly.</p>
+<h3>Rules</h3>
+<ul><li>A key can be issued only when it is <strong>Available</strong> and has no other open issuance. Concurrent issue/return operations lock the key row.</li><li>Keys and issuances cannot be deleted. They are closed by the workflow.</li><li>A closed key belongs to a box taken out of service and is never issued again. When the same Box No. is reused in a new request it gets a new key; <strong>Manual Key Issuance</strong> and the POS deposit pick the key / registration in service, never the closed one (17.0.1.2.0).</li><li>A bulk issuance is refused while any key of the bunch is still out.</li><li>Only issuances in <em>Donation Received</em> or <em>Pending</em> can be returned.</li><li>Scheduled action <strong>Hit Overdue Action | BN</strong> (daily) turns <em>Issued</em> issuances with no donation into <em>Overdue</em>.</li></ul>
+<h3>Security groups</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Group</th><th>Menus</th><th>Buttons / actions</th></tr></thead><tbody><tr><td><em>Menu</em></td><td>Key Management (implied by every group)</td><td>-</td></tr><tr><td><em>User</em></td><td>Keys, Issuance (Bulk / Manual Assign / Return, History), Bunch</td><td><strong>Issued</strong>, <strong>Return</strong>, <strong>Overdue</strong>, bulk and manual issue / return</td></tr><tr><td><em>Manager</em></td><td>Same</td><td>+ delete empty key bunches</td></tr><tr><td><em>Audit</em></td><td>Keys, History, Bunch (read-only; no assign / return screens)</td><td>None</td></tr><tr><td><em>Administrator</em></td><td>Same</td><td>Everything</td></tr></tbody></table>
+<p>Issue / Return / Overdue are checked on the server too. Issuing a key creates the rider's collection without needing Rider Shift rights. Key staff can read the box registrations their keys belong to. Donation Box users can read keys and key bunches (registration form, Key Bunch field).</p>
+</div>
+</section>

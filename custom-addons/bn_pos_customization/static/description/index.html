@@ -1,0 +1,16 @@
+<section class="oe_container">
+<div class="oe_row oe_spaced">
+<h2>POS Customization (<code>bn_pos_customization</code>)</h2>
+<p>Changes to the Point of Sale screens and access for the trust's cashiers.</p>
+<p><strong>Depends on:</strong> <code>bn_analytic_account_customization</code>, <code>bn_pos_custom_action</code>, <code>contacts</code></p>
+<h3>What it does</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Area</th><th>Change</th></tr></thead><tbody><tr><td>Partner editor / list</td><td>Phone country code, CNIC, donor type (individual / corporate). New partners from POS are tagged <strong>Donor</strong> + <strong>Individual</strong> or <strong>Corporate / Institute</strong></td></tr><tr><td><code>res.partner.categories</code></td><td>Comma-separated tag names, loaded in POS for display and search</td></tr><tr><td><code>res.users</code></td><td><code>branch_code</code> / <code>branch_name</code> from the employee's analytic account, shown on the receipt</td></tr><tr><td>Receipt, receipt screen, payment screen</td><td>Custom layout (CSS / SCSS)</td></tr><tr><td>Product widget, category selector, ticket screen</td><td>UI adjustments</td></tr></tbody></table>
+<h3>Access flow</h3>
+<pre>flowchart LR
+    U([POS user in group&lt;br/&gt;Own Shop Only]) --&gt; R1[POS shops&lt;br/&gt;where user is in Users]
+    U --&gt; R2[POS sessions&lt;br/&gt;opened by the user]
+    U --&gt; R3[POS orders&lt;br/&gt;of the user]
+    U --&gt; R4[POS payments&lt;br/&gt;of the user&#x27;s orders]</pre>
+<p>Users in <strong>Own Shop Only</strong> see only their own shops, sessions, orders and payments. Allowed users per shop are set in the <code>pos.config</code> <strong>Users</strong> field added by <code>bn_pos_custom_action</code>.</p>
+</div>
+</section>

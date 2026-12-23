@@ -1,0 +1,15 @@
+<section class="oe_container">
+<div class="oe_row oe_spaced">
+<h2>Access Right (<code>bn_access_right</code>)</h2>
+<p>Small, central adjustments to access rights of standard Odoo apps, so they are not scattered across feature modules.</p>
+<p><strong>Depends on:</strong> contacts, base_install_request, hr_attendance, spreadsheet_dashboard, account, hr_expense, stock, point_of_sale, purchase, sale, mrp</p>
+<h3>What it changes</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Item</th><th>Change</th></tr></thead><tbody><tr><td><em>Attendances / Officer</em> group</td><td>Moved to the <em>Human Resources / Attendances</em> category so it shows with the other HR rights</td></tr><tr><td><em>Employees</em> root menu</td><td>Visible only to <em>Employees / Officer</em> and <em>Employees / Administrator</em>. Normal users no longer see the HR app</td></tr><tr><td>App menus</td><td>Apps, Contacts, Dashboards, Accounting, Expenses, Inventory (and its Reporting), Manufacturing, Sales, <strong>Point of Sale</strong>, <strong>Purchase</strong> and <strong>Attendances</strong> open only for their own <em>Menu</em> group. A role such as <em>Point of Sale / User</em> no longer shows the app by itself. Purchase Audit keeps the Purchase menu</td></tr><tr><td>Master data</td><td>Products, product categories, attributes and units of measure are read-only for the app managers; only <em>Inventory Product</em> creates or changes them. Contacts, contact tags and bank accounts: only <em>Contact MDC</em>. A tag is also a Profile Management profile type, so creating one also needs <em>Profile Management / Manager</em></td></tr><tr><td>Update from 17.0.1.1.x</td><td>Users who saw Point of Sale, Purchase or Attendances get its <em>Menu</em> group, so nobody loses an app</td></tr></tbody></table>
+<h3>Flow</h3>
+<pre>flowchart LR
+    U([User opens Odoo]) --&gt; G{In Employees Officer&lt;br/&gt;or Administrator?}
+    G --&gt;|Yes| H[Employees menu visible]
+    G --&gt;|No| N[Employees menu hidden]</pre>
+<p>Add further standard-app access adjustments here.</p>
+</div>
+</section>

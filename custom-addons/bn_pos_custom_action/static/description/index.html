@@ -1,0 +1,23 @@
+<section class="oe_container">
+<div class="oe_row oe_spaced">
+<h2>POS Custom Action (<code>bn_pos_custom_action</code>)</h2>
+<p>Adds one <strong>Actions</strong> button to the Point of Sale product screen. It opens a popup that other modules fill with their own buttons (Donation Box, Welfare, Microfinance, Medical Equipment, Direct Deposit, Advance Donation ...). Write the POS integration once here, and every feature module reuses it.</p>
+<p><strong>Depends on:</strong> <code>point_of_sale</code>, <code>bn_analytic_account_customization</code></p>
+<h3>What it provides</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Piece</th><th>Purpose</th></tr></thead><tbody><tr><td><code>ActionButton</code> / <code>ActionScreen</code> (OWL)</td><td>The <strong>Actions</strong> button and its popup. Feature modules patch <code>ActionScreen</code> to add buttons</td></tr><tr><td><code>ProvisionalPopup</code></td><td>Shared popup for provisional orders: donor and amount. Each program adds its own rows and confirm (Home Service: address, service charges; Direct Deposit: reference, bank, request no.; Medical Equipment / Microfinance: request no.)</td></tr><tr><td><code>ReceivingPopup</code></td><td>Shared popup to settle a record by its number; each program looks up its own record (Home Service, Medical Equipment, Qurbani, Microfinance, Welfare, Sadqa e Jariya)</td></tr><tr><td><code>Order</code> patch</td><td>Sends <code>source_document</code>, <code>receive_voucher</code>, <code>pos_order_seq</code> and <code>extra_data</code> (one key per program) to the server</td></tr><tr><td><code>pos.order</code> fields</td><td>Same fields stored on the order</td></tr><tr><td><code>pos.session.analytic_account_id</code></td><td>Session branch, taken from the cashier's employee analytic account</td></tr><tr><td>Company &gt; Product Configuration page</td><td>Empty page; each program adds the product it uses (Home Service, Medical Equipment, Welfare, Donation Box, Microfinance, Qurbani)</td></tr><tr><td>Program hooks</td><td><code>ProvisionalPopup.confirmProgram</code> / <code>hasProgramBody</code> and <code>ReceivingPopup.confirmProgram</code> / <code>addExtraOrderData</code> / <code>_closeConfirmed</code>: each program handles its own <code>action_type</code> in its own module; nothing of a program is coded here</td></tr><tr><td><code>pos.config</code> counter</td><td>Counter of the DN #; the receipt number is given by the server per Branch and counter, restarting every year</td></tr><tr><td>Refund / reprint overrides</td><td>Templates of the standard buttons adjusted</td></tr></tbody></table>
+<h3>Process flow</h3>
+<pre>flowchart TD
+    A([Cashier on Product Screen]) --&gt;|Actions| B[ActionScreen popup]
+    B --&gt; C{Buttons shown by user group}
+    C --&gt;|bn_donation_box / bn_rider_shift| DB[Donation Box]
+    C --&gt;|other feature modules| OT[Welfare · Microfinance · Medical ·&lt;br/&gt;Direct Deposit · Advance Donation]
+    DB --&gt; O[Order lines + order.extra_data]
+    OT --&gt; O
+    O --&gt; P[Payment Screen]
+    P --&gt; N[Receipt number = POS counter&lt;br/&gt;restarts each year]
+    N --&gt; S[Order sent to server with&lt;br/&gt;custom fields and extra_data]</pre>
+<p>Each button is shown only to users in that feature's POS group. The groups are checked with <code>user.hasGroup(...)</code> when the button loads. If a feature module is not installed, its button stays hidden.</p>
+<h3>Configuration</h3>
+<ul><li><em>Point of Sale &gt; Configuration &gt; Settings</em>: <strong>Counter</strong> (starting receipt number for the POS).</li><li><em>Settings &gt; Companies</em>: fill in the product names used by each POS feature.</li></ul>
+</div>
+</section>

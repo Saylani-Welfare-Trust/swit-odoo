@@ -1,0 +1,64 @@
+<section class="oe_container">
+<div class="oe_row oe_spaced">
+<h2>Donation Box (<code>bn_donation_box</code>)</h2>
+<p>Manages the full life of a physical donation box: taking it out of the warehouse, installing it at a shop, approving it for collection, and handling complaints (missing, broken, robbed or returned boxes).</p>
+<p><strong>Depends on:</strong> <code>hr</code>, <code>stock</code>, <code>product</code>, <code>bn_stock_location</code>, <code>bn_pos_custom_action</code>, <code>bn_profile_management</code>, <code>bn_import_donation</code></p>
+<h3>Main models</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Model</th><th>Menu</th><th>What it is</th></tr></thead><tbody><tr><td><code>donation.box.request</code></td><td>Donation Box &gt; Request</td><td>A batch of boxes handed to an installer</td></tr><tr><td><code>donation.box.request.line</code></td><td>(lines of a request)</td><td>One box: product (box type), serial (Box No.), lock no., key tag</td></tr><tr><td><code>donation.box.registration.installation</code></td><td>Donation Box &gt; Registration / Installation</td><td>One installed box at one shop / donor</td></tr><tr><td><code>donation.box.complain.center</code></td><td>Donation Box &gt; Complain Center</td><td>A complaint raised against an installed box</td></tr><tr><td><code>installation.category</code></td><td>Configuration</td><td>Where the box is installed (shop, mosque, ...)</td></tr><tr><td><code>donation.product.onhand</code></td><td>Donation Products Inventory</td><td>Live on-hand report of box products for the user's branch</td></tr><tr><td><code>bn.workflow.mixin</code></td><td>(abstract)</td><td>Shared workflow guard, also used by <code>bn_key_management</code></td></tr></tbody></table>
+<p>It also adds:</p>
+<ul><li><code>product.template.is_donation_box</code></li><li><code>stock.lot.lot_consume</code> (box is out in the field) and <code>is_not_return</code></li><li><code>stock.warehouse.donation_box_picking_type_id</code> (per-warehouse "Donation Box" operation type)</li><li><code>res.company.donation_box_product</code> (product used for the POS receipt)</li></ul>
+<h3>Process flow</h3>
+<pre>flowchart TD
+    A([Manager creates Request&lt;br/&gt;installer + box lines]) --&gt; B{Approve?}
+    B --&gt;|Reject| RJ([Request: Rejected])
+    B --&gt;|Approve| C[Validate lines:&lt;br/&gt;box product, serial, lock no.,&lt;br/&gt;serial free and in stock]
+    C --&gt; D[Create and validate stock transfer&lt;br/&gt;warehouse → Donation Box location]
+    D --&gt; E[Prefix key tags&lt;br/&gt;YY + box class + lock no.]
+    E --&gt; F[One Registration per box&lt;br/&gt;+ one Key per box]
+    F --&gt; G[Mark serials as consumed&lt;br/&gt;Request: Approved]
+
+    F --&gt; H[Registration: Draft]
+    H --&gt;|Installer fills shop, contact,&lt;br/&gt;location, category → Install| I[Registration: Installed&lt;br/&gt;donor found or created]
+    I --&gt;|Manager selects Key Bunch → Approve| J[Registration: Available&lt;br/&gt;key becomes Available]
+    J --&gt;|Change Request| K[Registration: Change Request]
+    K --&gt;|Approve again| J
+
+    H -.-&gt;|Return button on request line&lt;br/&gt;before installation| RET[Return transfer,&lt;br/&gt;registration + key closed,&lt;br/&gt;serial free again]
+    J -.-&gt;|Complaint resolved:&lt;br/&gt;returned, scrapped or lost| CL
+    RET --&gt; CL[Registration: Closed&lt;br/&gt;OUT OF SERVICE, final]
+    CL -.-&gt;|same Box No. in a&lt;br/&gt;NEW request| A</pre>
+<h4>Complaint flow</h4>
+<pre>flowchart TD
+    A([Complaint created&lt;br/&gt;by rider or from the Complain Center]) --&gt; B[Draft]
+    B --&gt;|Process&lt;br/&gt;rider, box status, remarks;&lt;br/&gt;officer for missing / robbery| C[Process]
+    C --&gt;|Resolve&lt;br/&gt;all keys must be returned| D{Box status}
+    D --&gt;|Missing / Robbery&lt;br/&gt;recovered| E[Resolved]
+    D --&gt;|Missing / Robbery&lt;br/&gt;not recovered| F[Not Recovered]
+    D --&gt;|Broken| G[Scrap the serial&lt;br/&gt;Resolved]
+    D --&gt;|Return| H[Resolved]
+    E --&gt;|Box Return| R[Return transfer of that serial,&lt;br/&gt;registration and key closed,&lt;br/&gt;serial free again]
+    H --&gt;|Box Return| R
+    G --&gt;|Repair| P[Scrap reversed to warehouse stock,&lt;br/&gt;box can be requested again]</pre>
+<p>In every resolution path the registration is set to <strong>Closed</strong> and its key is closed.</p>
+<h3>A box taken out of service</h3>
+<p>A registration is <strong>Closed</strong> when its box is taken out of service: returned to the warehouse (request line <strong>Return</strong> or complaint <strong>Box Return</strong>), scrapped, or reported lost / robbed. Closed is <strong>final</strong>:</p>
+<ul><li>The form shows an <em>Out of Service</em> ribbon and <em>Box Status</em> reads <strong>Removed</strong>.</li><li>Nothing on it can be edited any more (only the chatter), from any screen, import or API. <strong>Change Request</strong> is not offered.</li><li>No new complaint can be raised on it. Complaint actions (Process, Resolve, Scrap, Box Return) on a box another path already took out of service are refused.</li><li>Its key is closed and cannot be issued.</li></ul>
+<p>To install the same box again, create a <strong>new request</strong> with that Box No. It gets a new registration and a new key. Wherever only the Box No. is known, the registration <strong>in service</strong> is used, never the closed one: complaints raised by Box No., manual key issuance, the rider's <em>Pending</em> button, foreign currency (FCB), counterfeit notes (CFB) and the POS deposit.</p>
+<p>While a <em>Return</em> complaint is resolved but its box not yet taken back (Box Return), the box counts as having an open complaint.</p>
+<h3>Statuses</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Record</th><th>Statuses</th></tr></thead><tbody><tr><td>Request</td><td>Draft → Approved / Rejected</td></tr><tr><td>Registration</td><td>Draft → Installed → Available ⇄ Change Request; Draft / Available → Closed (final)</td></tr><tr><td>Complaint</td><td>Draft → Process → Resolved / Not Recovered</td></tr></tbody></table>
+<h3>Rules enforced on the server</h3>
+<ul><li>Status fields cannot be edited directly. They change only through the buttons, and each button checks the user's group and the current status.</li><li>A serial can be in only one active request or registration at a time. Approval locks the serial rows (<code>SELECT ... FOR UPDATE</code>) so two simultaneous approvals cannot use the same box.</li><li>The approval runs in one transaction. If the stock transfer cannot be validated, nothing is created.</li><li>Lines of an approved request cannot be edited or deleted. Use the line's <strong>Return</strong> button (only before installation). Installed boxes go through the Complain Center.</li><li>A box with an open complaint, or whose key is still with a rider, cannot be returned.</li></ul>
+<h3>Configuration</h3>
+<ol><li><em>Inventory &gt; Products</em>: tick <strong>Is Donation Box</strong> on each box type. Boxes are tracked by serial.</li><li><em>Inventory &gt; Configuration &gt; Warehouses</em>: set (or create) the <strong>Donation Box Operation Type</strong>. On install, a "Donation Box" customer location and operation type are created for the main warehouse.</li><li>HR employee tags <em>Installer</em>, <em>Donation Box Rider</em> and <em>Complain Officer</em> control who appears in the installer / rider / officer fields.</li><li>Actions in the Registration list (<em>Action</em> menu): <strong>Bulk Install</strong> (User), <strong>Bulk Approved</strong> (Manager), <strong>Populate Lock No</strong>.</li></ol>
+<h3>Install / upgrade</h3>
+<p>On every install or upgrade (idempotent, <code>data/upgrade_hooks.xml</code>): warehouses without a Donation Box operation type get one, and boxes closed by earlier versions get Box Status <em>Removed</em>.</p>
+<h3>What changed in 17.0.1.2.0</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Problem in 17.0.1.1.0</th><th>Fix</th></tr></thead><tbody><tr><td>A complaint could be raised on a closed registration</td><td>Refused</td></tr><tr><td>A closed registration stayed editable (contact person, key bunch ...)</td><td>Read-only, except the chatter</td></tr><tr><td><strong>Change Request</strong> was shown on closed registrations and always failed</td><td>Removed; Closed is final</td></tr><tr><td>After a Box No. was reused, the manual key issuance, rider <em>Pending</em>, FCB, CFB and POS deposit could pick the <strong>old closed</strong> registration or key</td><td>They use the registration / key in service</td></tr><tr><td>A new complaint could be raised while a <em>Return</em> complaint waited for Box Return; Box Return then ran on a box already closed</td><td>Counted as open; actions on a box already out of service are refused</td></tr><tr><td>Box Status still read <em>Installed</em> after the box was removed</td><td><em>Removed</em></td></tr><tr><td>A fresh install left warehouses without the Donation Box operation type</td><td>Created on install / upgrade</td></tr></tbody></table>
+<p>Tests covering the whole chain are in <code>bn_rider_shift/tests/test_closed_box.py</code>.</p>
+<h3>Security groups</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Group</th><th>Menus</th><th>Buttons / actions</th></tr></thead><tbody><tr><td><em>Menu</em></td><td>The app icon (implied by every group, also by Key Management and Rider Shift access)</td><td>-</td></tr><tr><td><em>User</em></td><td>Request, Registration / Installation, Complain Center</td><td>Create requests, <strong>Install</strong>, <strong>Process Complain</strong>, <em>Bulk Install</em></td></tr><tr><td><em>Manager</em></td><td>+ Donation Products Inventory</td><td>+ <strong>Approve</strong> / <strong>Reject</strong> request, line <strong>Return</strong>, <strong>Approved</strong>, <strong>Change Request</strong>, <strong>Complain Resolved</strong>, <strong>Box Return</strong>, <strong>Repair</strong>, <em>Bulk Approved</em>, <em>Populate Lock No</em></td></tr><tr><td><em>Audit</em></td><td>All of the above, read-only</td><td>None</td></tr><tr><td><em>Administrator</em></td><td>+ <em>Master Setup &gt; Installation Category</em></td><td>Everything, delete</td></tr></tbody></table>
+<p>Buttons are shown only to the groups that may use them, and each action checks the group on the server as well. <em>Bulk Install</em>, <em>Bulk Approved</em> and <em>Populate Lock No</em> are in the <strong>Action</strong> menu of the Registration list.</p>
+<p>A step's own group is enough to complete it: stock transfers, scraps, box serials and keys changed by an approval, a return or a complaint are handled by the system, so Donation Box users need no Inventory or Key Management rights. They can read box serials (to pick a Box No.), keys, key bunches and the related transfers.</p>
+</div>
+</section>

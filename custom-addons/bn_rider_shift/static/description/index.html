@@ -1,0 +1,45 @@
+<section class="oe_container">
+<div class="oe_row oe_spaced">
+<h2>Rider Shift (<code>bn_rider_shift</code>)</h2>
+<p>Plans the riders who visit installed donation boxes, records what each rider collected from each box, and sends the money to the Point of Sale for a receipt. It also handles counterfeit notes (<strong>CFB</strong>) and foreign currency (<strong>FCB</strong>) found in the boxes.</p>
+<p><strong>Depends on:</strong> <code>bn_key_management</code>, <code>bn_donation_box</code></p>
+<h3>Main models</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Model</th><th>What it is</th></tr></thead><tbody><tr><td><code>rider.shift</code></td><td>A rider's shift for a date range (Draft → Done)</td></tr><tr><td><code>rider.schedule.day</code></td><td>One planned day of a shift: city, zone, sub zone, key bunch, number of keys</td></tr><tr><td><code>rider.collection</code></td><td>One box to collect for one rider on one date. Created when the box's key is issued</td></tr><tr><td><code>rider.schedule</code> / <code>rider.schedule.line</code> (wizard)</td><td>The rider's <strong>Check Shift</strong> screen: open collections to work on</td></tr><tr><td><code>counterfeit.notes</code></td><td>Counterfeit notes found in a box (Draft → Payment Received → Paid)</td></tr><tr><td><code>foreign.currency</code></td><td>Foreign notes found in a box (Draft → Converted / Reject)</td></tr><tr><td><code>counterfeit.notes.wizard</code>, <code>foreign.currency.wizard</code></td><td>Turn CFB / FCB lines into a POS collection</td></tr></tbody></table>
+<h3>Process flow</h3>
+<pre>flowchart TD
+    S([Rider Shift + schedule days&lt;br/&gt;which key bunch on which day]) --&gt;|key officer issues the bunch for the day| I[Key Issuance per key&lt;br/&gt;bn_key_management]
+    I --&gt; C[Rider Collection per box&lt;br/&gt;Donation not collected]
+    C --&gt;|Rider opens Check Shift| W{For each box}
+    W --&gt;|Mark as Done| D[Donation collected]
+    D --&gt;|enter amount, counterfeit,&lt;br/&gt;foreign notes → Submit| SUB[Donation submit]
+    W --&gt;|remarks → Pending| P[Pending&lt;br/&gt;key issuance → Pending]
+    W --&gt;|box status + remarks →&lt;br/&gt;Generate Complaint| CC[Complaint in Draft&lt;br/&gt;bn_donation_box]
+    SUB --&gt;|counterfeit &gt; 0| CN[Counterfeit Notes: Draft]
+    SUB --&gt;|Change Rate| FC[Foreign Currency lines: Draft]
+    SUB --&gt; POS[POS → Actions → Donation Box&lt;br/&gt;amount must match]
+    POS --&gt; PAID[Collection: Paid&lt;br/&gt;issuance: Donation Received]
+    PAID --&gt; RET[Key returned to the bunch]</pre>
+<h4>Counterfeit and foreign currency</h4>
+<pre>flowchart LR
+    CN[Counterfeit Notes&lt;br/&gt;Draft] --&gt;|select notes → Create CFB| CFB[Collection &#x27;CFB&#x27;&lt;br/&gt;Donation submit]
+    FC[Foreign Currency&lt;br/&gt;Draft] --&gt;|Convert| FCC[Converted]
+    FC --&gt;|Reject| FR[Reject]
+    FCC --&gt;|select lines of one box →&lt;br/&gt;Create POS record| FCB[Collection &#x27;FCB&#x27;&lt;br/&gt;Donation submit]
+    CFB --&gt; POS[POS deposit]
+    FCB --&gt; POS
+    POS --&gt; PD[Collection and notes: Paid&lt;br/&gt;posted to Counterfeit / Foreign Currency Donor]</pre>
+<h3>Collection statuses</h3>
+<p>Donation not collected → Donation collected → Donation submit → Paid, or → Pending.</p>
+<h3>Rules</h3>
+<ul><li>Only users in <strong>Rider Collection / Edit Amount / Notes</strong> can change the amount or counterfeit amount of a collection. Only users in <strong>Foreign Currency Collection</strong> can change a foreign currency amount.</li><li>A pending box needs remarks and an active key issuance for that date.</li><li>A generated complaint stays in Draft until the Complain Officer processes it in the Complain Center. A box taken out of service (registration Closed) cannot get a complaint.</li><li>When a Box No. was reused after the box was taken out of service, <em>Pending</em>, FCB and CFB use the registration and key <strong>in service</strong>, never the closed ones (17.0.1.2.0; before, <em>Pending</em> failed and FCB / CFB could post to the old registration).</li></ul>
+<h3>Tests</h3>
+<p><code>tests/test_closed_box.py</code> covers a box taken out of service and its Box No. reused; <code>tests/test_roles.py</code> runs each step of the flow as the role that owns it (Donation Box User / Manager, Key Management User, Rider, Audit). Both cover <code>bn_donation_box</code>, <code>bn_key_management</code> and this module:</p>
+<pre>odoo-bin -d &lt;db&gt; -u bn_rider_shift --test-enable --test-tags /bn_rider_shift --stop-after-init</pre>
+<p>The tests are <code>post_install</code>. Run them on a database where the modules are already upgraded (or run the command twice): during the upgrade run itself, <code>key.issuance.rider_collection_id</code> is not resolved yet, because <code>rider.collection</code> is defined in this module.</p>
+<h3>Added to Key Management</h3>
+<p>This module adds to <code>key.issuance</code>: <code>rider_collection_id</code>, the rider collection created when a key is issued, and the POS RPC <code>set_donation_amount</code>. The POS <strong>Donation Box</strong> popup and its payment check are in <code>static/src/</code>. The bulk key wizard only offers the riders and key bunches scheduled for the day.</p>
+<h3>Security groups</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Group</th><th>Menus</th><th>Buttons / actions</th></tr></thead><tbody><tr><td><em>Menu</em></td><td>Rider (implied by every group)</td><td>-</td></tr><tr><td><em>User</em></td><td>Shift, Collection, <strong>Schedule</strong>, Counterfeit Notes, Foreign Currency</td><td>Report own collection (Done / Pending / Submit, Complain Center), <strong>Move to Done</strong>, <strong>Convert</strong> / <strong>Reject</strong> / <strong>Create POS Order</strong> (FCB), <strong>Create CFB</strong></td></tr><tr><td><em>Rider Collection / Edit Amount / Notes</em></td><td>-</td><td>Change the amount / counterfeit notes of a collection afterwards</td></tr><tr><td><em>Foreign Currency Collection</em></td><td>-</td><td>Change the amount of a foreign currency entry</td></tr><tr><td><em>Manager</em></td><td>Same as User</td><td>User + both edit groups above + report any rider's collection</td></tr><tr><td><em>Audit</em></td><td>All except Schedule, read-only</td><td>None</td></tr><tr><td><em>Administrator</em></td><td>Same</td><td>Everything</td></tr></tbody></table>
+<p><strong>Riders report their own collections</strong> in <em>Schedule</em>: the amount they enter is written to the collection although they cannot edit a collection's amount directly. A rider can only report collections of their own employee (a Manager can report any), and only while the collection is open (not yet submitted or pending). Marking Pending, raising a complaint, FCB and CFB update keys, issuances and complaints without needing Key Management or Donation Box rights. Riders can read the registrations, keys and issuances of their boxes.</p>
+</div>
+</section>

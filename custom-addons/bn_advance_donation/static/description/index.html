@@ -1,0 +1,15 @@
+<section class="oe_container">
+<div class="oe_row oe_spaced">
+<h2>Advance Donation (<code>bn_advance_donation</code>)</h2>
+<p>Donors pay in advance for future donations (goats, rations ...). The money is kept on <strong>receipts</strong>, allocated to the lines of an <strong>advance donation</strong>, and used later by Welfare, Microfinance or Livestock records (<code>bn_advance_donation_syncing</code>).</p>
+<h3>Process</h3>
+<pre>flowchart LR
+    D[Draft&lt;br/&gt;Compute Donation] --&gt;|Send for Approval| A1[Approval 1]
+    A1 --&gt;|Approval 1: Approve| A2[Approval 2]
+    A2 --&gt;|Approval 2: Approve| OK[Approved]
+    A1 &amp; A2 --&gt;|Revert / Reject&lt;br/&gt;remarks required| R[Draft / Rejected]</pre>
+<ul><li>Lines are computed in Draft only, and not again once paid or disbursed.</li><li><strong>Add Payment</strong> allocates paid receipts of the same donor (FIFO).</li><li>Receipts: cash / direct deposit are confirmed from Draft. A cheque is <strong>deposited</strong> (one journal entry) and stays <strong>Pending</strong> until Treasury confirms it (paid) or bounces it.</li><li>POS: an advance donation product paid in cash gets its paid receipt when the order is saved (server side, linked to the order); paid by cheque, when Treasury clears the cheque.</li></ul>
+<h3>Security groups (category <em>Advance Donation</em>)</h3>
+<table class="table table-sm table-bordered"><thead><tr><th>Group</th><th>Can</th></tr></thead><tbody><tr><td><em>User (Menu)</em></td><td>The app: donations, receipts, payments</td></tr><tr><td><em>Approval 1</em> / <em>Approval 2</em></td><td>Their approval step (each implies User)</td></tr><tr><td>Treasury (<code>bn_pos_cheque</code>)</td><td>Confirm / bounce a deposited cheque receipt</td></tr></tbody></table>
+</div>
+</section>

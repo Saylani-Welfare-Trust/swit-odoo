@@ -1,0 +1,21 @@
+<section class="oe_container">
+<div class="oe_row oe_spaced">
+<h2>Welfare (<code>bn_welfare</code>)</h2>
+<p>Welfare applications of registered donees, approved in steps and paid at the Point of Sale (one time or monthly).</p>
+<h3>Process</h3>
+<pre>flowchart LR
+    D[Draft] --&gt;|User: Complete| C[Completed]
+    C --&gt;|User: Send for Inquiry&lt;br/&gt;portal| SI[Send for Inquiry]
+    SI --&gt; I[Inquiry]
+    I --&gt;|User| CA[Committee Approval]
+    CA --&gt;|Committee: Move to HOD| H[HOD Approval]
+    H --&gt;|HOD, within limit| A[Approved]
+    H --&gt;|HOD, above limit| M[Final Approval]
+    M --&gt;|Member: Approve| A
+    A --&gt;|User: Create Recurring Orders, once| RC[Recurring]
+    A &amp; RC --&gt;|all lines paid| X[Disbursed]</pre>
+<ul><li>Every step checks the status and the group in charge; Revert and Reject need the group of the current step (<em>Reject</em> also needs remarks).</li><li>POS: lines are checked before the payment is validated and marked disbursed once the order is saved. One-time lines are paid when the welfare is Approved (HOD lines from HOD Approval on), recurring lines when it is Recurring.</li><li>Only Draft or Rejected applications can be deleted.</li><li>Delivery (In Kind) takes the stock of the company warehouse.</li></ul>
+<h3>Security groups (category <em>Welfare</em>)</h3>
+<p><em>Welfare User</em>, <em>Welfare Committee</em>, <em>Welfare HOD</em>, <em>Welfare Member</em>, <em>Welfare Manager</em>, <em>Marfat Officer</em>, <em>Welfare / POS Action</em> and the menu groups. They were in a hidden category before 17.0.1.2.0 and could not be given from the user form.</p>
+</div>
+</section>
