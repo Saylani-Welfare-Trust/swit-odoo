@@ -95,6 +95,9 @@ class Microfinance(models.Model):
                                  help="The first product line. Setting it (single-product callers) fills or "
                                       "replaces the only product line.")
     microfinance_scheme_id = fields.Many2one('microfinance.scheme', string="Microfinance Scheme")
+    multi_product = fields.Boolean(related='microfinance_scheme_id.multi_product', string='Multiple Products & Quantity')
+    mf_can_add_product = fields.Boolean(compute='_compute_mf_can_add_product',
+                                        help="Another product line can be added (one only unless the scheme allows several).")
     microfinance_scheme_line_id = fields.Many2one('microfinance.scheme.line', string="Microfinance Scheme Line")
     currency_id = fields.Many2one('res.currency', 'Currency', default=lambda self: self.env.company.currency_id.id)
     picking_ids = fields.Many2many('stock.picking', string="Picking")
@@ -102,7 +105,7 @@ class Microfinance(models.Model):
     recovered_location_id = fields.Many2one('stock.location', string="Recovery Location")
     warehouse_location_id = fields.Many2one(
         'stock.location', string="Warehouse Location", domain="[('id', 'in', allowed_warehouse_location_ids)]",
-        help="Where the asset is delivered from: one of your Allowed Source Locations (user settings).")
+        help="Where the asset is delivered from: any stock location of your Branches / Sites' warehouses.")
     allowed_warehouse_location_ids = fields.Many2many(
         'stock.location', compute='_compute_allowed_warehouse_location_ids', string='Warehouse Location Choices')
 
@@ -110,9 +113,8 @@ class Microfinance(models.Model):
     @api.depends('warehouse_location_id')
     @api.depends_context('uid')
     def _compute_allowed_warehouse_location_ids(self):
-        # the user's Allowed Source Locations of their Allowed Warehouses (user
-        # settings, independent of the Branches / Sites; sub-locations included)
-        locations = self.env.user._program_all_locations()
+        # the stock locations of the user's Branches / Sites (sub-locations included)
+        locations = self.env['stock.warehouse']._stock_locations()
         for rec in self:
             rec.allowed_warehouse_location_ids = locations | rec.warehouse_location_id
     
@@ -386,19 +388,39 @@ class Microfinance(models.Model):
         for rec in self:
             rec.advance_donation_ids = rec.product_line_ids.advance_donation_id
 
+    @api.depends('multi_product', 'product_line_ids')
+    def _compute_mf_can_add_product(self):
+        for rec in self:
+            rec.mf_can_add_product = rec.multi_product or not rec.product_line_ids
+
+    @api.constrains('microfinance_scheme_id')
+    def _check_multi_product(self):
+        """One product, quantity 1, unless the scheme allows several products and quantities."""
+        for rec in self:
+            if rec.multi_product or not rec.microfinance_scheme_id:
+                continue
+            lines = rec.product_line_ids
+            if len(lines) > 1:
+                raise ValidationError(_('%(loan)s: scheme %(scheme)s gives one product per application '
+                                        '("Multiple Products & Quantity" is not ticked).') % {
+                    'loan': rec.display_name, 'scheme': rec.microfinance_scheme_id.display_name})
+            if lines and lines.quantity != 1:
+                raise ValidationError(_('%(loan)s: scheme %(scheme)s gives a quantity of 1 '
+                                        '("Multiple Products & Quantity" is not ticked).') % {
+                    'loan': rec.display_name, 'scheme': rec.microfinance_scheme_id.display_name})
+
     @api.depends('product_line_ids.loan_product_line_id.installment_ids.no_of_installment')
     def _compute_installment_domain(self):
-        """The No. of Installments every product of the application allows (the
-        options of its first product, kept when all the others offer them too)."""
+        """Every No. of Installments any product of the application offers on
+        the scheme (once each, smallest first)."""
         for rec in self:
-            setups = rec.product_line_ids.loan_product_line_id
-            if not setups or len(setups) < len(rec.product_line_ids):
-                rec.installment_domain = [(5, 0, 0)]
-                continue
-            common = set.intersection(*[set(s.installment_ids.mapped('no_of_installment')) for s in setups])
-            first = rec.product_line_ids.sorted(lambda l: (l.sequence, l.id))[:1].loan_product_line_id
-            rec.installment_domain = [(6, 0, first.installment_ids.filtered(
-                lambda i: i.no_of_installment in common).ids)]
+            seen, options = set(), self.env['loan.product.installment']
+            lines = rec.product_line_ids.sorted(lambda l: (l.sequence, l.id or 0))
+            for option in lines.loan_product_line_id.installment_ids.sorted('no_of_installment'):
+                if option.no_of_installment not in seen:
+                    seen.add(option.no_of_installment)
+                    options |= option
+            rec.installment_domain = [(6, 0, options.sorted('no_of_installment').ids)]
 
     @api.depends('product_line_ids.loan_product_line_id', 'product_line_ids.sequence')
     def _compute_no_of_installment_id(self):
@@ -596,14 +618,6 @@ class Microfinance(models.Model):
                 raise ValidationError(_('%(loan)s: %(line)s is not an application of scheme %(scheme)s.') % {
                     'loan': rec.name, 'line': rec.microfinance_scheme_line_id.display_name,
                     'scheme': rec.microfinance_scheme_id.display_name})
-            setups = rec.product_line_ids.loan_product_line_id
-            if setups.installment_ids and not rec.installment_domain:
-                raise ValidationError(_(
-                    '%(loan)s: its products have no No. of Installments in common on the scheme (%(options)s). '
-                    'Give them a common option, or give the products separately.') % {
-                        'loan': rec.name, 'options': '; '.join('%s: %s' % (
-                            s.product_id.display_name, ', '.join(str(n) for n in s.installment_ids.mapped('no_of_installment')) or '-')
-                            for s in setups)})
             if rec.installment_domain and not rec.no_of_installment_id:
                 raise ValidationError(_('%s: please select the No. of Installments.') % rec.name)
             if rec.total_amount > 0 and rec.installment_period <= 0:

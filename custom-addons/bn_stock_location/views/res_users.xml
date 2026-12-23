@@ -27,10 +27,10 @@
                         <div class="text-muted" colspan="2" invisible="not all_nodes">
                             In scope: every province, city, zone, branch / site, warehouse, location and operation type.
                         </div>
-                        <field name="scope_node_display_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
-                        <field name="scope_warehouse_display_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
-                        <field name="scope_location_display_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
-                        <field name="scope_picking_type_display_ids" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
+                        <field name="scope_node_display_ids" string="Branches / Sites in Scope" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
+                        <field name="scope_warehouse_display_ids" string="Warehouses in Scope" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
+                        <field name="scope_location_display_ids" string="Locations in Scope" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
+                        <field name="scope_picking_type_display_ids" string="Operation Types in Scope" widget="many2many_tags" readonly="1" invisible="all_nodes"/>
                     </group>
                 </page>
             </xpath>

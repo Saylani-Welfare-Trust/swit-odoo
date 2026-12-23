@@ -45,10 +45,10 @@ class MedicalEquipmentNode(models.Model):
 
 class MedicalEquipmentWarehouse(models.Model):
     """The equipment is shipped from the request's Warehouse and Source Location
-    (the user's own Allowed Warehouses / Source Locations, not the Branch / Site),
+    (warehouses of the user's Branches / Sites; the request's own Branch / Site is not changed),
     with that warehouse's Medical Equipment operation type. The serials are
     chosen among those in the Source Location. No Warehouse (a user without
-    Allowed Warehouses): the branch warehouse holding the serials."""
+    any warehouse): the branch warehouse holding the serials."""
     _name = 'medical.equipment'
     _inherit = ['medical.equipment', 'bn.program.location.mixin']
     _bn_location_program = 'medical_equipment'
@@ -103,13 +103,13 @@ class MedicalEquipmentWarehouse(models.Model):
         return [(line.product_id, line.quantity) for line in self.medical_equipment_line_ids]
 
     def _bn_default_warehouse(self):
-        """Serials already on the request (a POS or imported request): the allowed
+        """Serials already on the request (a POS or imported request): the user's
         warehouse holding them all, if any."""
         lots = self.medical_equipment_line_ids.lot_ids
         user = self._bn_location_user()
-        if lots and not user.sudo().program_default_warehouse_id:
-            for warehouse in user._program_warehouses():
-                locations = user._program_locations(warehouse)
+        if lots:
+            for warehouse in self._bn_user_warehouses(user):
+                locations = self._bn_user_locations(user, warehouse)
                 held = self.env['stock.quant'].sudo().search([
                     ('lot_id', 'in', lots.ids), ('location_id', 'child_of', locations.ids),
                     ('quantity', '>', 0)]).lot_id if locations else lots.browse()
@@ -131,7 +131,7 @@ class MedicalEquipmentWarehouse(models.Model):
 
         if plain and holds(plain, 'child_of'):
             return plain
-        for location in self._bn_location_user()._program_locations(warehouse):
+        for location in self._bn_user_locations(self._bn_location_user(), warehouse):
             if holds(location, '='):
                 return location
         return plain

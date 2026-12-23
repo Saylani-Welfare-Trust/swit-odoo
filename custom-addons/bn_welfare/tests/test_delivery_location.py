@@ -3,7 +3,7 @@ from odoo.tests import TransactionCase, tagged
 
 @tagged('post_install', '-at_install')
 class TestWelfareDeliveryLocation(TransactionCase):
-    """An In Kind line has a Warehouse and Source Location (the user's own lists;
+    """An In Kind line has a Warehouse and Source Location (of the user's Branches / Sites;
     it starts with the warehouse holding the goods). Its delivery is made with
     the Welfare type of that warehouse from that location, reserved by Odoo and
     left to the storekeeper, who may change its Source Location (the line

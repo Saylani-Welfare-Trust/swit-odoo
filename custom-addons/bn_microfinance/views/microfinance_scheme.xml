@@ -8,6 +8,7 @@
             <tree>
                 <field name="name" />
                 <field name="prefix" />
+                <field name="multi_product" optional="show" />
             </tree>
         </field>
     </record>
@@ -26,6 +27,7 @@
                     <group>
                         <group name="microfinance_scheme_col_1">
                             <field name="prefix" />
+                            <field name="multi_product" />
                         </group>
                         <group name="microfinance_scheme_col_2">
                             <field name="installment_type" options="{'horizontal': True}" widget="radio" />

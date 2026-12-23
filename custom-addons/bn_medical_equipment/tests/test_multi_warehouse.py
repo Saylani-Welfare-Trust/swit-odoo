@@ -233,31 +233,35 @@ class TestMedicalEquipmentMultiWarehouse(TransactionCase):
         self.assertEqual(request.service_node_id, self.branch)
         self.assertEqual(request.node_id, self.branch)
 
-    def test_choices_are_the_users_own_lists(self):
-        """A user chooses among their Allowed Warehouses / Source Locations (user
-        settings), whatever their Branches / Sites; the serials are those there."""
+    def test_choices_are_the_warehouses_of_the_users_branches(self):
+        """A user chooses among the warehouses of their Branches / Sites; the
+        request's Branch / Site is not changed by the warehouse; the serials are
+        those of the Source Location."""
         plan = self.branch.plan_id
         other_branch = self.env['account.analytic.account'].create({'name': 'MW Far Branch', 'plan_id': plan.id})
         other_wh = self.env['stock.warehouse'].create({'name': 'MW Far WH', 'code': 'MWX', 'node_id': other_branch.id})
+        outside = self.env['account.analytic.account'].create({'name': 'MW Outside', 'plan_id': plan.id})
+        outside_wh = self.env['stock.warehouse'].create({'name': 'MW Out WH', 'code': 'MWO', 'node_id': outside.id})
         far_lot = self._lot('MW-FAR', other_wh)
-        user = self._branch_user('mw_branch_user', self.branch)
-        # a warehouse of another Branch / Site, given to the user: allowed
-        user.write({'program_warehouse_ids': [(6, 0, [self.wh_store.id, other_wh.id])],
-                    'program_default_warehouse_id': other_wh.id})
+        user = self._branch_user('mw_branch_user', self.branch | other_branch)
+        self.env['hr.employee'].create({'name': 'mw_branch_user', 'user_id': user.id,
+                                        'analytic_account_id': self.branch.id})
         request = self.env['medical.equipment'].with_user(user).create({
             'donee_id': self.donee.id, 'actual_amount': 1000,
             'medical_equipment_line_ids': [(0, 0, {'medical_equipment_category_id': self.category.id,
                                                    'lot_ids': [(6, 0, far_lot.ids)], 'quantity': 1})]})
-        self.assertEqual(request.warehouse_id, other_wh, 'the Default Warehouse of the user')
+        self.assertEqual(request.warehouse_id, other_wh, 'the warehouse holding the serials')
         # the defaults are the creator's, also when computed as the system
         self.assertEqual(request.sudo().with_user(self.env.ref('base.user_root'))._bn_location_user(), user)
-        self.assertEqual(request.allowed_warehouse_ids, self.wh_store | other_wh)
+        self.assertIn(other_wh, request.allowed_warehouse_ids)
+        self.assertIn(self.wh_store, request.allowed_warehouse_ids)
+        self.assertNotIn(outside_wh, request.allowed_warehouse_ids, 'not a Branch / Site of the user')
         self.assertEqual(request.service_node_id, self.branch, 'the Branch / Site is not the warehouse\'s')
         line = request.medical_equipment_line_ids
         self.assertIn(far_lot, line.allowed_lot_ids)
         self.assertFalse(line.allowed_lot_ids & (self.lot_main | self.lot_store))
-        with self.assertRaisesRegex(UserError, 'Allowed Warehouses'):
-            request.write({'warehouse_id': self.wh_main.id})
+        with self.assertRaisesRegex(UserError, 'Branches / Sites'):
+            request.write({'warehouse_id': outside_wh.id})
         request.write({'warehouse_id': self.wh_store.id})
         self.assertEqual(request.source_location_id,
                          self.wh_store._program_type('medical_equipment').default_location_src_id)
@@ -278,3 +282,32 @@ class TestMedicalEquipmentMultiWarehouse(TransactionCase):
         self.env.invalidate_all()
         as_auditor = line.with_user(auditor)
         self.assertEqual(as_auditor.allowed_lot_ids.ids, expected.ids)
+
+    def test_update_adds_the_columns_empty_then_sets_them_from_transfers(self):
+        """On update (columns missing), existing requests are not given guessed
+        values; those with a transfer take where it left from (end-migrate)."""
+        import importlib.util
+        import os
+        request = self._validated(self.lot_store)
+        picking = request.picking_id
+        draft = self._request()
+        self.env.flush_all()
+        cr = self.env.cr
+        cr.execute('ALTER TABLE medical_equipment DROP COLUMN warehouse_id, DROP COLUMN source_location_id')
+        # what an update does for the model (as when the module is updated)
+        self.registry.init_models(cr, ['medical.equipment'], {'module': 'bn_medical_equipment'})
+        self.env.flush_all()
+        cr.execute('SELECT count(*) FROM medical_equipment WHERE id IN %s AND '
+                   '(warehouse_id IS NOT NULL OR source_location_id IS NOT NULL)', [(request.id, draft.id)])
+        self.assertEqual(cr.fetchone()[0], 0, 'added empty: nothing computed for existing requests')
+        self.env.invalidate_all()   # an update starts with nothing in memory
+        path = os.path.join(os.path.dirname(__file__), '..', '..', 'bn_stock_location', 'migrations',
+                            '17.0.2.4.3', 'end-migrate.py')
+        spec = importlib.util.spec_from_file_location('bn_program_location_sync', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.migrate(cr, '17.0.2.4.2')
+        self.env.invalidate_all()
+        self.assertEqual(request.warehouse_id, self.wh_store)
+        self.assertEqual(request.source_location_id, picking.location_id)
+        self.assertFalse(draft.warehouse_id, 'no transfer: left to be chosen')

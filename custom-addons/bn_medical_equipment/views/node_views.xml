@@ -35,7 +35,7 @@
                 <!-- read only: the user's own branch (a POS request: the POS's) -->
                 <field name="service_node_id" force_save="1" options="{'no_open': True}"/>
                 <field name="node_id" invisible="service_node_id"/>
-                <!-- where the equipment leaves from: the user's Allowed Warehouses / Source Locations
+                <!-- where the equipment leaves from: the warehouses of the user's Branches / Sites
                      (independent of the Branch / Site); the serials are those in the Source Location -->
                 <field name="allowed_warehouse_ids" invisible="1"/>
                 <field name="allowed_source_location_ids" invisible="1"/>

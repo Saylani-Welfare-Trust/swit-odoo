@@ -6,7 +6,7 @@ from odoo.tests import TransactionCase, tagged
 @tagged('post_install', '-at_install')
 class TestDirectDepositSourceLocation(TransactionCase):
     """A Direct Deposit's goods leave from its Warehouse / Source Location (the
-    user's own lists; it starts with a warehouse holding them), with that
+    user's Branches / Sites; it starts with a warehouse holding them), with that
     warehouse's Direct Deposit operation type."""
 
     @classmethod

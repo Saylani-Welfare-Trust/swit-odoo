@@ -120,18 +120,105 @@ class TestMicrofinanceScheme(TransactionCase):
         with self.assertRaisesRegex(ValidationError, 'no installment plan'):
             loan.action_move_to_hod()
 
-    def test_products_without_common_installments_refused(self):
+    def _mixed_line(self):
         line = self.env['microfinance.scheme.line'].create({'microfinance_scheme_id': self.scheme.id, 'name': 'Mixed'})
         Setup = self.env['loan.product.line']
         Setup.create({'microfinance_scheme_line_id': line.id, 'product_id': self.product.id,
-                      'installment_ids': [(0, 0, {'no_of_installment': 6})]})
+                      'installment_ids': [(0, 0, {'no_of_installment': 12}), (0, 0, {'no_of_installment': 6})]})
         Setup.create({'microfinance_scheme_line_id': line.id, 'product_id': self.other.id,
-                      'installment_ids': [(0, 0, {'no_of_installment': 12})]})
+                      'installment_ids': [(0, 0, {'no_of_installment': 12}), (0, 0, {'no_of_installment': 24})]})
+        return line
+
+    def test_installments_of_every_product(self):
+        """The No. of Installments of any product on the application are listed
+        (once each, smallest first)."""
+        self.scheme.multi_product = True
+        line = self._mixed_line()
         loan = self.env['microfinance'].with_user(self.user).create({
             'donee_id': self.donee.id, 'microfinance_scheme_id': self.scheme.id, 'microfinance_scheme_line_id': line.id,
             'product_line_ids': [(0, 0, {'product_id': self.product.id}), (0, 0, {'product_id': self.other.id})]})
-        with self.assertRaisesRegex(ValidationError, 'in common'):
-            loan.action_move_to_hod()
+        self.assertEqual(loan.installment_domain.mapped('no_of_installment'), [6, 12, 24])
+        loan.no_of_installment_id = loan.installment_domain.filtered(lambda i: i.no_of_installment == 24)
+        loan.action_move_to_hod()
+        self.assertEqual(loan.installment_period, 24)
+        self.assertAlmostEqual(loan.installment_amount, loan.total_amount / 24, 2)
+        # one product: its own options only
+        single = self.env['microfinance'].with_user(self.user).create({
+            'donee_id': self.donee.id, 'microfinance_scheme_id': self.scheme.id, 'microfinance_scheme_line_id': line.id,
+            'product_id': self.other.id})
+        self.assertEqual(single.installment_domain.mapped('no_of_installment'), [12, 24])
+
+    def test_one_product_quantity_one_unless_ticked(self):
+        self.assertFalse(self.env['microfinance.scheme'].create({'name': 'New S'}).multi_product, 'not ticked by default')
+        self.assertFalse(self.scheme.multi_product)
+        line = self._mixed_line()
+        Loan = self.env['microfinance'].with_user(self.user)
+        vals = {'donee_id': self.donee.id, 'microfinance_scheme_id': self.scheme.id,
+                'microfinance_scheme_line_id': line.id}
+        with self.assertRaisesRegex(ValidationError, 'one product per application'), self.env.cr.savepoint():
+            Loan.create(dict(vals, product_line_ids=[(0, 0, {'product_id': self.product.id}),
+                                                     (0, 0, {'product_id': self.other.id})]))
+        with self.assertRaisesRegex(ValidationError, 'quantity of 1'), self.env.cr.savepoint():
+            Loan.create(dict(vals, product_line_ids=[(0, 0, {'product_id': self.product.id, 'quantity': 2})]))
+        loan = Loan.create(dict(vals, product_line_ids=[(0, 0, {'product_id': self.product.id})]))
+        self.assertFalse(loan.mf_can_add_product)
+        with self.assertRaisesRegex(ValidationError, 'one product per application'), self.env.cr.savepoint():
+            self.env['microfinance.product.line'].with_user(self.user).create(
+                {'microfinance_id': loan.id, 'product_id': self.other.id})
+        self.env.invalidate_all()
+        self.assertEqual(len(loan.product_line_ids), 1)
+        with self.assertRaisesRegex(ValidationError, 'quantity of 1'), self.env.cr.savepoint():
+            loan.product_line_ids.quantity = 3
+        self.env.invalidate_all()
+        # ticked: several products and quantities
+        self.scheme.multi_product = True
+        loan.invalidate_recordset()
+        self.assertTrue(loan.mf_can_add_product)
+        loan.write({'product_line_ids': [(1, loan.product_line_ids.id, {'quantity': 3}),
+                                         (0, 0, {'product_id': self.other.id, 'quantity': 2})]})
+        self.assertEqual(sorted(loan.product_line_ids.mapped('quantity')), [2, 3])
+        # cannot be unticked while an application needs it
+        with self.assertRaisesRegex(UserError, 'cannot be unticked'), self.env.cr.savepoint():
+            self.scheme.multi_product = False
+        # moving the application to a scheme without it is refused too
+        plain = self.env['microfinance.scheme'].create({'name': 'Plain S'})
+        with self.assertRaisesRegex(ValidationError, 'one product per application'), self.env.cr.savepoint():
+            loan.sudo().microfinance_scheme_id = plain
+
+    def test_form_follows_the_scheme(self):
+        arch = etree.fromstring(self.env['microfinance'].get_view(view_type='form')['arch'])
+        lines = arch.xpath("//field[@name='product_line_ids']")[0]
+        self.assertIn('mf_can_add_product', lines.get('options'))
+        self.assertTrue(arch.xpath("//field[@name='mf_can_add_product']"))
+        arch = etree.fromstring(self.env['microfinance.scheme'].get_view(view_type='form')['arch'])
+        self.assertTrue(arch.xpath("//field[@name='multi_product']"))
+
+    def test_migration_ticks_schemes_in_use(self):
+        import importlib.util
+        import os
+        self.scheme.multi_product = True
+        line = self._mixed_line()
+        Loan = self.env['microfinance'].with_user(self.user)
+        Loan.create({'donee_id': self.donee.id, 'microfinance_scheme_id': self.scheme.id,
+                     'microfinance_scheme_line_id': line.id,
+                     'product_line_ids': [(0, 0, {'product_id': self.product.id, 'quantity': 2})]})
+        single = self.env['microfinance.scheme'].create({'name': 'Single S'})
+        single_line = self.env['microfinance.scheme.line'].create({'microfinance_scheme_id': single.id, 'name': 'One'})
+        self.env['loan.product.line'].create({'microfinance_scheme_line_id': single_line.id, 'product_id': self.product.id,
+                                              'installment_ids': [(0, 0, {'no_of_installment': 12})]})
+        Loan.create({'donee_id': self.donee.id, 'microfinance_scheme_id': single.id,
+                     'microfinance_scheme_line_id': single_line.id, 'product_id': self.product.id})
+        self.env.flush_all()
+        self.env.cr.execute('UPDATE microfinance_scheme SET multi_product = FALSE WHERE id IN %s',
+                            [(self.scheme.id, single.id)])
+        path = os.path.join(os.path.dirname(__file__), '..', 'migrations', '17.0.1.8.0', 'post-migrate.py')
+        spec = importlib.util.spec_from_file_location('bn_mf_multi_product', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.migrate(self.env.cr, '17.0.1.7.1')
+        self.env.invalidate_all()
+        self.assertTrue(self.scheme.multi_product, 'an application with a quantity of 2')
+        self.assertFalse(single.multi_product, 'one product, quantity 1')
 
     def test_scheme_line_of_another_scheme_refused(self):
         other_scheme = self.env['microfinance.scheme'].create({'name': 'Other S'})

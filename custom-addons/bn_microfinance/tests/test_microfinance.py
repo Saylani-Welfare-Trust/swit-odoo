@@ -345,6 +345,7 @@ class TestMicrofinance(TransactionCase):
         return line, plate, battery
 
     def _solar_loan(self, line, plate, battery):
+        self.scheme.multi_product = True
         return self.env['microfinance'].with_user(self.user).create({
             'donee_id': self.donee.id, 'microfinance_scheme_id': self.scheme.id,
             'microfinance_scheme_line_id': line.id,
@@ -360,9 +361,9 @@ class TestMicrofinance(TransactionCase):
         self.assertEqual(loan.security_deposit, 10000, '2 x 3000 + 4000')
         self.assertEqual(loan.amount, 8400, '2 x 2700 + 3000: the scheme setup x quantity')
         self.assertEqual(loan.product_id, plate, 'the first product line')
-        # only the installment counts every product offers (12; plates alone also offer 10)
-        self.assertEqual(loan.installment_domain.mapped('no_of_installment'), [12])
-        loan.no_of_installment_id = loan.installment_domain
+        # every installment count any product offers (plates 10 and 12, battery 12), once each
+        self.assertEqual(loan.installment_domain.mapped('no_of_installment'), [10, 12])
+        loan.no_of_installment_id = loan.installment_domain.filtered(lambda i: i.no_of_installment == 12)
         self.assertAlmostEqual(loan.installment_amount, loan.total_amount / 12, 2)
         with self.assertRaises(ValidationError):   # one line per product
             loan.write({'product_line_ids': [(0, 0, {'product_id': plate.id, 'quantity': 1})]})
@@ -584,8 +585,9 @@ class TestMicrofinance(TransactionCase):
         self.assertEqual(readonly('monthly_income'), "state not in ['draft']")
         self.assertEqual(readonly('hod_remarks'), "state != 'hod_approve'", "the HOD writes remarks in HOD Approval")
         self.assertEqual(readonly('product_line_ids'), "state not in ('draft', 'hod_approve')")
-        # the lines' own columns follow the line rules, not the form's
-        self.assertFalse(arch.xpath("//field[@name='product_line_ids']//field[@name='quantity']")[0].get('readonly'))
+        # the quantity follows the scheme ("Multiple Products & Quantity"), else the line rules
+        self.assertEqual(arch.xpath("//field[@name='product_line_ids']//field[@name='quantity']")[0].get('readonly'),
+                         'not parent.multi_product')
         # the products are on their own page, the first of the notebook (open by default)
         pages = arch.xpath("//sheet/notebook/page")
         self.assertEqual(pages[0].get('name'), 'products')

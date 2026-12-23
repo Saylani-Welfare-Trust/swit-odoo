@@ -154,15 +154,21 @@
 
                     <notebook>
                         <page name="products" string="Products">
+                            <field name="multi_product" invisible="1"/>
+                            <field name="mf_can_add_product" invisible="1"/>
+                            <div class="text-muted mb-2" invisible="multi_product or not microfinance_scheme_id">
+                                This scheme gives one product, quantity 1 (tick "Multiple Products &amp; Quantity" on the scheme for more).
+                            </div>
                             <field name="product_line_ids" readonly="state not in ('draft', 'hod_approve')"
-                                   context="{'default_microfinance_id': id}">
+                                   context="{'default_microfinance_id': id}"
+                                   options="{'create': [('mf_can_add_product', '=', True)]}">
                                 <tree editable="bottom">
                                     <field name="sequence" widget="handle"/>
                                     <field name="state" column_invisible="1"/>
                                     <field name="currency_id" column_invisible="1"/>
                                     <field name="product_id" options="{'no_create': True, 'no_edit': True, 'no_open': True}"
                                            readonly="advance_donation_id"/>
-                                    <field name="quantity"/>
+                                    <field name="quantity" readonly="not parent.multi_product" force_save="1"/>
                                     <field name="uom_id" groups="uom.group_uom" optional="show"/>
                                     <field name="on_hand_qty" optional="show" decoration-danger="on_hand_qty &lt; quantity"/>
                                     <field name="price_unit" optional="show"/>

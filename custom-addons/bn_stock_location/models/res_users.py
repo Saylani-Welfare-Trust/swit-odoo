@@ -54,13 +54,13 @@ class ResUsers(models.Model):
     # reading those of a company not switched on failed ("no read access to
     # Inventory Locations"), and the user form could not be opened.
     scope_node_display_ids = fields.Many2many(
-        'account.analytic.account', string='Branches / Sites in Scope', compute='_compute_scope_display')
+        'account.analytic.account', string='Branches / Sites in Scope (Companies Switched On)', compute='_compute_scope_display')
     scope_warehouse_display_ids = fields.Many2many(
-        'stock.warehouse', string='Warehouses in Scope', compute='_compute_scope_display')
+        'stock.warehouse', string='Warehouses in Scope (Companies Switched On)', compute='_compute_scope_display')
     scope_location_display_ids = fields.Many2many(
-        'stock.location', string='Locations in Scope', compute='_compute_scope_display')
+        'stock.location', string='Locations in Scope (Companies Switched On)', compute='_compute_scope_display')
     scope_picking_type_display_ids = fields.Many2many(
-        'stock.picking.type', string='Operation Types in Scope', compute='_compute_scope_display')
+        'stock.picking.type', string='Operation Types in Scope (Companies Switched On)', compute='_compute_scope_display')
 
     @api.depends('all_nodes', 'allowed_node_ids')
     @api.depends_context('uid', 'allowed_company_ids')

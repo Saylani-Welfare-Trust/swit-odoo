@@ -20,7 +20,7 @@ class TestMicrofinanceAdvanceDonation(TransactionCase):
         cls.battery = Product.create({'name': 'Battery AD', 'type': 'product', 'list_price': 40000,
                                      'is_microfinance': True})
         (cls.plate | cls.battery).product_tmpl_id.write({'is_advance_donation': True})
-        cls.scheme = env['microfinance.scheme'].create({'name': 'Scheme AD', 'prefix': 'SAD/',
+        cls.scheme = env['microfinance.scheme'].create({'name': 'Scheme AD', 'prefix': 'SAD/', 'multi_product': True,
                                                         'installment_type': 'monthly'})
         cls.line = env['microfinance.scheme.line'].create({
             'microfinance_scheme_id': cls.scheme.id, 'name': 'Solar AD', 'asset_type': 'movable_asset'})

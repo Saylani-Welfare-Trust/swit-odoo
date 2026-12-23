@@ -31,6 +31,10 @@ class MicrofinanceScheme(models.Model):
              "after its due date (0: %s days)." % DEFAULT_RECOVERY_DAYS)
 
     microfinance_scheme_line_ids = fields.One2many('microfinance.scheme.line', 'microfinance_scheme_id', string="Microfinance Scheme Line")
+    multi_product = fields.Boolean(
+        'Multiple Products & Quantity', tracking=True,
+        help="Ticked: an application of this scheme can have several products, each with its quantity. "
+             "Not ticked: one product, quantity 1.")
 
     _sql_constraints = [
         ('recovery_days_positive', 'CHECK(daily_recovery_days >= 0 AND monthly_recovery_days >= 0)',
@@ -43,6 +47,19 @@ class MicrofinanceScheme(models.Model):
         self.ensure_one()
         days = self.monthly_recovery_days if installment_type == 'monthly' else self.daily_recovery_days
         return days or DEFAULT_RECOVERY_DAYS
+
+    def _multi_product_application(self):
+        """An application of this scheme with several products or a quantity
+        other than 1 (it needs "Multiple Products & Quantity")."""
+        self.ensure_one()
+        self.env['microfinance.product.line'].flush_model(['microfinance_id', 'quantity'])
+        self.env.cr.execute("""
+            SELECT m.id FROM microfinance m JOIN microfinance_product_line l ON l.microfinance_id = m.id
+             WHERE m.microfinance_scheme_id = %s
+             GROUP BY m.id HAVING count(*) > 1 OR bool_or(l.quantity <> 1)
+             LIMIT 1""", [self.id])
+        row = self.env.cr.fetchone()
+        return self.env['microfinance'].sudo().browse(row[0] if row else [])
 
     def _sequence(self):
         self.ensure_one()
@@ -61,6 +78,13 @@ class MicrofinanceScheme(models.Model):
         return records
 
     def write(self, vals):
+        if 'multi_product' in vals and not vals['multi_product']:
+            for scheme in self.filtered('multi_product'):
+                loan = scheme._multi_product_application()
+                if loan:
+                    raise UserError(_('%(loan)s of %(scheme)s has several products or a quantity above 1: '
+                                      '"Multiple Products & Quantity" cannot be unticked.') % {
+                        'loan': loan.display_name, 'scheme': scheme.display_name})
         result = super().write(vals)
         if 'prefix' in vals or 'name' in vals:
             for record in self:

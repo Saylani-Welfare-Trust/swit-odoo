@@ -167,6 +167,10 @@ class MicrofinanceProductLine(models.Model):
             application._message_product_change(_('removed'), self.filtered(lambda l: l.microfinance_id == application))
         return super().unlink()
 
+    @api.constrains('quantity', 'microfinance_id')
+    def _check_multi_product(self):
+        self.microfinance_id._check_multi_product()
+
     @api.constrains('product_id', 'microfinance_id')
     def _check_unique_product(self):
         for line in self:

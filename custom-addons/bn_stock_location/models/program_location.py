@@ -1,4 +1,4 @@
-from odoo import _, api, fields, models
+from odoo import _, api, fields, models, tools
 from odoo.exceptions import UserError
 from odoo.osv import expression
 
@@ -89,6 +89,19 @@ class ProgramLocationMixin(models.AbstractModel):
         domain = expression.OR(domains)
         return Picking.search(expression.AND([domain, [
             ('picking_type_id.program_type', '=', self._bn_location_program)]]))
+
+    def _auto_init(self):
+        """On update, the Warehouse / Source Location columns are added empty:
+        existing documents are not given guessed values (and thousands of
+        records are not computed during the update); those with a transfer
+        take where it left from at the end of the update (end-migrate)."""
+        if not self._abstract and tools.table_exists(self.env.cr, self._table):
+            for name in ('warehouse_id', 'source_location_id'):
+                field = self._fields.get(name)
+                if field and field.store and field.compute \
+                        and not tools.column_exists(self.env.cr, self._table, name):
+                    tools.create_column(self.env.cr, self._table, name, 'int4', field.string)
+        return super()._auto_init()
 
     # --- what a user may choose (their Branches / Sites; nothing on res.users) ---
     @api.model
