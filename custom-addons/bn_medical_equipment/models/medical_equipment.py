@@ -241,25 +241,38 @@ class MedicalEquipment(models.Model):
     @api.onchange('actual_deposit_percentage')
     def _onchange_actual_deposit_percentage(self):
         if self.actual_deposit_percentage:
-            # With a reference 0-100% is allowed, without one 1-100%
-            minimum = 0.0 if self.medical_equipment_reference_id else 1.0
-            if self.actual_deposit_percentage < minimum:
-                self.actual_deposit_percentage = minimum
-            elif self.actual_deposit_percentage > 100:
-                self.actual_deposit_percentage = 100.0
+            if self.medical_equipment_reference_id:
+                # Force exactly 0% when medical equipment exists
+                if self.actual_deposit_percentage != 0:
+                    self.actual_deposit_percentage = 0.0
+                    return {
+                        'warning': {
+                            'title': 'Value Changed',
+                            'message': 'Actual Deposit Percentage must be 0% when Medical Equipment Reference is selected.'
+                        }
+                    }
+            else:
+                # Without medical equipment: force 1-100
+                if self.actual_deposit_percentage < 1:
+                    self.actual_deposit_percentage = 1.0
+                elif self.actual_deposit_percentage > 100:
+                    self.actual_deposit_percentage = 100.0
 
     @api.constrains('actual_deposit_percentage', 'medical_equipment_reference_id')
     def _check_deposit_percentage(self):
         for record in self:
-            # With a reference 0% is allowed too: _check_actual_deposit_percentage checks 0-100
             if record.medical_equipment_reference_id:
-                continue
-            # Without a reference: only 1-100
-            if record.actual_deposit_percentage < 1 or record.actual_deposit_percentage > 100:
-                raise ValidationError(
-                    "Actual Deposit Percentage must be between 1 and 100% when no Medical Equipment Reference is selected!"
-                )
-
+                # With medical equipment: exactly 0%
+                if record.actual_deposit_percentage != 0:
+                    raise ValidationError(
+                        "Actual Deposit Percentage must be 0% when Medical Equipment Reference is selected!"
+                    )
+            else:
+                # Without medical equipment: only 1-100
+                if record.actual_deposit_percentage < 1 or record.actual_deposit_percentage > 100:
+                    raise ValidationError(
+                        "Actual Deposit Percentage must be between 1 and 100% when no Medical Equipment Reference is selected!"
+                    )
     @api.depends('medical_equipment_reference_id')
     def _compute_reference_lines(self):
         for record in self:
@@ -336,7 +349,7 @@ class MedicalEquipment(models.Model):
                         _("Age must be at least 18 years old. Current age: %s years") % age
                     )
 
-    @api.depends('actual_deposit_percentage', 'state', 'initial_deposit_percentage', 'medical_equipment_reference_id')
+    @api.depends('actual_deposit_percentage', 'state', 'initial_deposit_percentage')
     def _compute_case_type(self):
         for record in self:
             if record.medical_equipment_reference_id:
@@ -374,6 +387,14 @@ class MedicalEquipment(models.Model):
             else:
                 record.case_type = '50_percent'
 
+    @api.onchange('medical_equipment_reference_id')
+    def _onchange_medical_equipment_reference_id(self):
+        if self.medical_equipment_reference_id:
+            self.actual_deposit_percentage = 0.0
+        else:
+            # Reset to default when medical equipment is removed
+            self.actual_deposit_percentage = 100.0            
+
     @api.onchange('date_of_birth')
     def _onchange_date_of_birth(self):
         if self.date_of_birth:
@@ -403,6 +424,7 @@ class MedicalEquipment(models.Model):
 
         # Handle medical equipment reference logic
         if vals.get('medical_equipment_reference_id'):
+            vals['actual_deposit_percentage'] = 0.0
             vals.setdefault('initial_deposit_percentage', 0.0)
 
         # Handle actual_deposit_percentage validation
@@ -529,6 +551,7 @@ class MedicalEquipment(models.Model):
                 vals['name'] = self.env['ir.sequence'].next_by_code('medical_equipment') or ('New')
 
             if vals.get('medical_equipment_reference_id'):
+                vals['actual_deposit_percentage'] = 0.0
                 vals.setdefault('initial_deposit_percentage', 0.0)
             elif 'actual_deposit_percentage' in vals:
                 vals['initial_deposit_percentage'] = vals['actual_deposit_percentage']

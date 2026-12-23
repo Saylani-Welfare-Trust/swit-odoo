@@ -782,107 +782,39 @@ class Welfare(models.Model):
         if not pending:
             return
 
-        result = pending._pull_portal_applications()
+        records_by_id = {record.id: record for record in pending}
+        found = set()
+        # Apply each application as its page arrives: if the run hits the cron time limit
+        # on a long portal list, the records found before that are kept.
+        for _page, applications in self._iter_portal_application_pages():
+            for application in applications:
+                if not isinstance(application, dict) or application.get('department') != "welfare":
+                    continue
+                odoo_id = _portal_odoo_id(application)
+                if odoo_id not in records_by_id or odoo_id in found:
+                    continue
+                found.add(odoo_id)
+                record = records_by_id[odoo_id]
+                try:
+                    with self.env.cr.savepoint():
+                        message, pulled = record._apply_portal_application(application)
+                        if pulled:
+                            # as on the button: mark it synced on the portal last, once everything is saved
+                            self.env.flush_all()
+                            message += f" | 📋 {record._handle_existing_application(application)['message']}"
+                    # The portal has been told this application is synced, so commit now:
+                    # a later failure or cron timeout must not roll this record back.
+                    self.env.cr.commit()
+                    _logger.info("Welfare portal status for %s:%s", record.display_name, message)
+                except Exception:
+                    _logger.exception("Could not check Welfare portal status for %s", record.display_name)
+            if len(found) == len(records_by_id):
+                break
+
         _logger.info(
             "Welfare portal status check: %s of %s pending applications found in portal",
-            len(result['pulled'] | result['waiting'] | result['failed']), len(pending),
+            len(found), len(records_by_id),
         )
-
-    def _pull_portal_applications(self, deadline=None):
-        """Look all these records up in one pass through the portal's list, and pull the completed inquiries.
-
-        Shared by the list's Check Portal Status and the scheduled action. With a ``deadline`` (a
-        time.monotonic() value) no request and no record is started past it.
-        Returns a dict: the records 'pulled' (inquiry completed, moved to Inquiry), 'waiting' (inquiry not
-        completed yet) and 'failed'; 'answered' (the portal sent its list) and 'timed_out' (stopped at the
-        deadline). A record in none of the three was not found, or not reached when timed out.
-        """
-        records_by_id = {record.id: record for record in self}
-        found = set()
-        result = {'pulled': self.browse(), 'waiting': self.browse(), 'failed': self.browse(),
-                  'answered': False, 'timed_out': False}
-        try:
-            # Apply each application as its page arrives: if the run hits the server's time limit
-            # on a long portal list, the records found before that are kept.
-            for _page, applications in self._iter_portal_application_pages(deadline):
-                result['answered'] = True
-                for application in applications:
-                    if not isinstance(application, dict) or application.get('department') != "welfare":
-                        continue
-                    odoo_id = _portal_odoo_id(application)
-                    if odoo_id not in records_by_id or odoo_id in found:
-                        continue
-                    record = records_by_id[odoo_id]
-                    if deadline is not None and time.monotonic() >= deadline:
-                        # the pictures of the records before it took the time
-                        raise PortalSearchTimeout(f"stopped before {record.name}")
-                    found.add(odoo_id)
-                    try:
-                        with self.env.cr.savepoint():
-                            message, pulled = record._apply_portal_application(application)
-                            if pulled:
-                                # as on the form's button: mark it synced on the portal last, once everything is saved
-                                self.env.flush_all()
-                                message += f" | 📋 {record._handle_existing_application(application)['message']}"
-                        if pulled:
-                            # The portal has been told this application is synced, so commit now:
-                            # a later failure or timeout must not roll this record back.
-                            self.env.cr.commit()
-                        result['pulled' if pulled else 'waiting'] |= record
-                        _logger.info("Welfare portal status for %s:%s", record.display_name, message)
-                    except Exception:
-                        _logger.exception("Could not check Welfare portal status for %s", record.display_name)
-                        result['failed'] |= record
-                if len(found) == len(records_by_id):
-                    break
-        except PortalSearchTimeout as e:
-            _logger.warning("Welfare portal status check stopped at the time limit: %s", e)
-            result['timed_out'] = True
-        return result
-
-    def action_bulk_check_portal_status(self):
-        """Check Portal Status for the applications selected in the list: the portal's list is searched once
-        for all of them (the form's button searches it for each record). Those not in Send for Inquiry are skipped."""
-        action = _('Check Portal Status')
-        if not self:
-            raise UserError(_("Please select at least one record."))
-        self._check_welfare_group(WF % 'group_bn_welfare_user', action)
-        pending = self.filtered(lambda r: r.state == 'send_for_inquiry')
-        if not pending:
-            raise UserError(_('None of the selected applications is in "Send for Inquiry": there is no inquiry to check.'))
-        company = self.env.company
-        if not company.welfare_url or not company.odoo_auth_key or not company.search_endpoint:
-            raise UserError(_("Set the portal URL, auth key and search endpoint in the Company settings first."))
-
-        result = pending._pull_portal_applications(time.monotonic() + PORTAL_SEARCH_BUTTON_SECONDS)
-        if not result['answered'] and not result['timed_out']:
-            raise UserError(_("The portal did not answer, no application was checked. Please try again."))
-
-        def names(records, limit=10):
-            text = ', '.join(name or '-' for name in records[:limit].mapped('name'))
-            return text + (_(" and %s more", len(records) - limit) if len(records) > limit else '')
-
-        pulled, waiting, failed = result['pulled'], result['waiting'], result['failed']
-        missing = pending - pulled - waiting - failed
-        parts = []
-        if pulled:
-            parts.append(_("%(count)s moved to Inquiry: %(names)s.", count=len(pulled), names=names(pulled)))
-        if waiting:
-            parts.append(_("%(count)s inquiry not completed yet: %(names)s.", count=len(waiting), names=names(waiting)))
-        if failed:
-            parts.append(_("%(count)s failed (see the server log): %(names)s.", count=len(failed), names=names(failed)))
-        if missing and result['timed_out']:
-            parts.append(_("%(count)s not checked within %(seconds)s seconds, select them and click again: %(names)s.",
-                           count=len(missing), seconds=PORTAL_SEARCH_BUTTON_SECONDS, names=names(missing)))
-        elif missing:
-            parts.append(_("%(count)s not found on the portal: %(names)s.", count=len(missing), names=names(missing)))
-        if len(self) > len(pending):
-            parts.append(_("%s skipped, not in Send for Inquiry.", len(self) - len(pending)))
-        notification = self._show_notification(
-            action, ' '.join(parts), 'warning' if failed or missing else 'success' if pulled else 'info', sticky=True)
-        # refresh the list only: a full page reload would take the result off the screen
-        notification['params']['next'] = {'type': 'ir.actions.client', 'tag': 'soft_reload'}
-        return notification
 
     def _find_matching_application(self, applications):
         """Find matching application from portal data"""
