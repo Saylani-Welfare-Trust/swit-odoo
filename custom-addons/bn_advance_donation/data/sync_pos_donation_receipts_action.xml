@@ -11,4 +11,16 @@
         <field name="code">records.action_sync_advance_donation_receipts()</field>
     </record>
 
+    <!-- old POS orders with a Donor A/c line and no advance donation receipt
+         (all payment types; see pos.order.action_sync_donor_account_receipts) -->
+    <record id="action_sync_donor_account_receipts" model="ir.actions.server">
+        <field name="name">Sync Donor A/c Orders to Advance Donation Receipts</field>
+        <field name="model_id" ref="point_of_sale.model_pos_order"/>
+        <field name="binding_model_id" ref="point_of_sale.model_pos_order"/>
+        <field name="binding_view_types">list,form</field>
+        <field name="groups_id" eval="[(6, 0, [ref('bn_advance_donation.group_adv_don_manager')])]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_sync_donor_account_receipts()</field>
+    </record>
+
 </odoo>
