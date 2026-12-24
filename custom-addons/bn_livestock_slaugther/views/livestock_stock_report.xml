@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Livestock Stock: the animals (products marked Is Livestock) on hand in the
+         locations of the user's Branches / Sites. No domain on the branch here:
+         the stock.quant record rule of bn_stock_location keeps every user to the
+         locations of their own Branches / Sites (All Branches / Sites: every one). -->
+
+    <record id="livestock_stock_report_view_tree" model="ir.ui.view">
+        <field name="name">livestock.stock.report.tree</field>
+        <field name="model">stock.quant</field>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <tree string="Livestock Stock" create="0" edit="0" delete="0">
+                <field name="product_id"/>
+                <field name="location_id"/>
+                <field name="warehouse_id" optional="show"/>
+                <field name="lot_id" groups="stock.group_production_lot" optional="show"/>
+                <field name="quantity" string="On Hand" sum="Total On Hand"/>
+                <field name="reserved_quantity" string="Reserved" optional="hide" sum="Total Reserved"/>
+                <field name="available_quantity" string="Available" sum="Total Available"/>
+                <field name="product_uom_id" groups="uom.group_uom"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="livestock_stock_report_view_pivot" model="ir.ui.view">
+        <field name="name">livestock.stock.report.pivot</field>
+        <field name="model">stock.quant</field>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <pivot string="Livestock Stock" disable_linking="1">
+                <field name="product_id" type="row"/>
+                <field name="location_id" type="col"/>
+                <field name="quantity" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="livestock_stock_report_view_graph" model="ir.ui.view">
+        <field name="name">livestock.stock.report.graph</field>
+        <field name="model">stock.quant</field>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <graph string="Livestock Stock">
+                <field name="location_id"/>
+                <field name="quantity" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="livestock_stock_report_view_search" model="ir.ui.view">
+        <field name="name">livestock.stock.report.search</field>
+        <field name="model">stock.quant</field>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <search string="Livestock Stock">
+                <field name="product_id"/>
+                <field name="location_id"/>
+                <field name="warehouse_id"/>
+                <field name="lot_id" groups="stock.group_production_lot"/>
+                <filter name="livestock_loc" string="Livestock Locations"
+                        domain="[('location_id.is_livestock_location', '=', True)]"/>
+                <filter name="slaughter_loc" string="Slaughter Locations"
+                        domain="[('location_id.is_slaughter_location', '=', True)]"/>
+                <filter name="department_loc" string="Meat / Goat / Chicken Locations"
+                        domain="['|', '|', ('location_id.is_meat_location', '=', True), ('location_id.is_goat_location', '=', True), ('location_id.is_chicken_location', '=', True)]"/>
+                <filter name="cutting_loc" string="Cutting Locations"
+                        domain="[('location_id.is_cutting_location', '=', True)]"/>
+                <separator/>
+                <filter name="internal_loc" string="Internal Locations" domain="[('location_id.usage', '=', 'internal')]"/>
+                <filter name="transit_loc" string="Transit Locations" domain="[('location_id.usage', '=', 'transit')]"/>
+                <separator/>
+                <filter name="in_stock" string="In Stock" domain="[('quantity', '&gt;', 0.0)]"/>
+                <filter name="negative" string="Negative Stock" domain="[('quantity', '&lt;', 0.0)]"/>
+                <filter name="reserved" string="Reserved" domain="[('reserved_quantity', '&gt;', 0.0)]"/>
+                <group expand="0" string="Group By">
+                    <filter name="productgroup" string="Product" context="{'group_by': 'product_id'}"/>
+                    <filter name="locationgroup" string="Location" context="{'group_by': 'location_id'}"/>
+                    <filter name="lotgroup" string="Lot/Serial Number" context="{'group_by': 'lot_id'}"
+                            groups="stock.group_production_lot"/>
+                    <filter name="companygroup" string="Company" context="{'group_by': 'company_id'}"
+                            groups="base.group_multi_company"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="livestock_stock_report_action" model="ir.actions.act_window">
+        <field name="name">Livestock Stock</field>
+        <field name="res_model">stock.quant</field>
+        <field name="view_mode">tree,pivot,graph</field>
+        <field name="domain">[('product_id.is_livestock', '=', True), ('location_id.usage', 'in', ('internal', 'transit'))]</field>
+        <field name="context">{'search_default_locationgroup': 1}</field>
+        <field name="search_view_id" ref="livestock_stock_report_view_search"/>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'tree', 'view_id': ref('livestock_stock_report_view_tree')}),
+            (0, 0, {'view_mode': 'pivot', 'view_id': ref('livestock_stock_report_view_pivot')}),
+            (0, 0, {'view_mode': 'graph', 'view_id': ref('livestock_stock_report_view_graph')})]"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No livestock in stock at your Branches / Sites
+            </p>
+            <p>
+                Animals (products marked Is Livestock) on hand in the locations of your
+                Branches / Sites show here.
+            </p>
+        </field>
+    </record>
+
+    <menuitem
+        id="livestock_reporting_menu"
+        groups="bn_livestock_slaugther.livestock_slaugther_user_group,bn_livestock_slaugther.livestock_slaugther_audit_group"
+        name="Reporting"
+        parent="livestock_menu"
+        sequence="90"/>
+
+    <menuitem
+        id="livestock_stock_report_menu"
+        groups="bn_livestock_slaugther.livestock_slaugther_user_group,bn_livestock_slaugther.livestock_slaugther_audit_group"
+        name="Livestock Stock"
+        action="livestock_stock_report_action"
+        parent="livestock_reporting_menu"
+        sequence="10"/>
+
+</odoo>

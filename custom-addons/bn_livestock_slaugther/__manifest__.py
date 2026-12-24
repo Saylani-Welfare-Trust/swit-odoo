@@ -1,6 +1,6 @@
 {
     'name': 'Livestock Slaugther',
-    'version': '17.0.1.23.5',
+    'version': '17.0.1.23.6',
     'author': 'Syed Owais Noor',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
@@ -33,6 +33,7 @@
         'views/package_type.xml',
         'views/meat_management.xml',
         'views/distribution_center.xml',
+        'views/livestock_stock_report.xml',
         
         'wizards/livestock_slaugther.xml',
         'data/program_types.xml',
