@@ -12,7 +12,7 @@ class POSCheque(models.Model):
         Receipt = self.env['advance.donation.receipt'].sudo()
         created = Receipt
         pos_order = self._get_pos_order()
-        lines = pos_order.lines.filtered(lambda l: l.product_id.is_advance_donation and l.price_subtotal_incl > 0)
+        lines = pos_order.lines.filtered(lambda l: l.product_id._bn_is_donor_account() and l.price_subtotal_incl > 0)
         for line in lines:
             if Receipt.search_count([('pos_order_id', '=', pos_order.id), ('product_id', '=', line.product_id.id),
                                      ('cheque_number', '=', self.name)]):

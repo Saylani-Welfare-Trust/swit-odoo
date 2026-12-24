@@ -10,3 +10,4 @@ from . import test_open_contract_tour
 from . import test_auto_payment_method
 from . import test_disbursement_access
 from . import test_open_contract_form
+from . import test_donor_account_sync

@@ -1,8 +1,13 @@
+from collections import defaultdict
+
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
+from odoo.tools import float_compare
 
 import logging
 _logger = logging.getLogger(__name__)
+
+PAID_STATES = ('paid', 'done', 'invoiced')
 
 # the extra_data key of an order settled against an open contract (see advance_donation_open_contract.py)
 POS_KEY = 'advance_donation_oc'
@@ -219,18 +224,47 @@ class PosOrder(models.Model):
         payment_method = self.payment_ids[:1].payment_method_id
         return bool(payment_method) and (payment_method.is_cash_count or 'cash' in (payment_method.name or '').lower())
 
+    def _bn_linked_advance_donation_receipts(self):
+        """{order id: its advance donation receipts}, however they were linked:
+        the order, its POS reference, the receipt number it kept as Source
+        Document (receipts made by the payment screen) or the POS-<reference>
+        cheque number of the oldest cheque receipts. Cancelled ones count:
+        their money was given back."""
+        refs = {order.pos_reference for order in self if order.pos_reference}
+        names = {order.source_document for order in self if order.source_document}
+        cheques = {'POS-%s' % ref for ref in refs}
+        domain = [('pos_order_id', 'in', self.ids)]
+        for field, values in (('pos_reference', refs), ('name', names), ('cheque_number', cheques)):
+            if values:
+                domain = ['|', (field, 'in', list(values))] + domain
+        by_key = defaultdict(lambda: self.env['advance.donation.receipt'])
+        for receipt in self.env['advance.donation.receipt'].sudo().search(domain):
+            for key in (('order', receipt.pos_order_id.id), ('ref', receipt.pos_reference),
+                        ('name', receipt.name), ('cheque', receipt.cheque_number)):
+                if key[1]:
+                    by_key[key] |= receipt
+        result = {}
+        for order in self:
+            keys = [('order', order.id)]
+            if order.pos_reference:
+                keys += [('ref', order.pos_reference), ('cheque', 'POS-%s' % order.pos_reference)]
+            if order.source_document:
+                keys.append(('name', order.source_document))
+            result[order.id] = self.env['advance.donation.receipt'].sudo().union(*(by_key[key] for key in keys))
+        return result
+
     def _create_cash_advance_donation_receipts(self):
         Receipt = self.env['advance.donation.receipt']
         created = Receipt
+        linked = self._bn_linked_advance_donation_receipts()
         for order in self:
             donation_lines = order.lines.filtered(
-                lambda l: l.product_id.is_advance_donation and l.price_subtotal_incl > 0
+                lambda l: l.product_id._bn_is_donor_account() and l.price_subtotal_incl > 0
             )
             if not donation_lines or not order._is_paid_in_cash() \
                     or order.payment_ids.payment_method_id.filtered('is_advance_donation'):
                 continue
-            # receipts already linked to this order (by link or POS reference)
-            if Receipt.search_count(['|', ('pos_order_id', '=', order.id), ('pos_reference', '=', order.pos_reference)]):
+            if linked[order.id]:
                 continue
             for line in donation_lines:
                 receipt = Receipt.create({
@@ -261,6 +295,119 @@ class PosOrder(models.Model):
         created = orders.sudo()._create_cash_advance_donation_receipts()
         _logger.info("Advance donation receipt sync: created %s receipt(s).", len(created))
         return created
+
+    # ------------------------------------------------------------------
+    # Donor A/c orders that never got their advance donation receipt
+    # ------------------------------------------------------------------
+    def _bn_donor_account_amounts(self):
+        """[(line, amount)]: the order's Donor A/c lines and what of each the
+        donor kept (paid refunds taken off)."""
+        self.ensure_one()
+        currency = self.currency_id
+        result = []
+        for line in self.lines.filtered(lambda l: l.product_id._bn_is_donor_account() and l.qty > 0
+                                        and currency.compare_amounts(l.price_subtotal_incl, 0.0) > 0):
+            refunded = -sum(line.refund_orderline_ids.filtered(
+                lambda r: r.order_id.state in PAID_STATES).mapped('qty'))
+            kept = line.qty - refunded
+            if float_compare(kept, 0.0, precision_digits=4) <= 0:
+                continue
+            amount = line.price_subtotal_incl if float_compare(kept, line.qty, precision_digits=4) >= 0 \
+                else currency.round(line.price_subtotal_incl * kept / line.qty)
+            result.append((line, amount))
+        return result
+
+    def _bn_donor_account_receipt_vals(self):
+        """(receipt values, False) for how the order's money came, or (False,
+        why no receipt is made for it)."""
+        self.ensure_one()
+        if self.payment_ids.payment_method_id.filtered('is_advance_donation'):
+            return False, _('paid from an open contract')
+        date = fields.Date.context_today(self, self.date_order) if self.date_order else fields.Date.context_today(self)
+        cheque = self.pos_cheque_id
+        if cheque:
+            if cheque.state != 'clear':
+                # pending: its receipt is made when treasury clears it
+                return False, _('cheque not cleared')
+            return {'payment_type': 'cheque', 'cheque_number': cheque.name, 'cheque_date': cheque.date,
+                    'date': cheque.move_id.date or date}, False
+        if self._is_paid_in_cash():
+            return {'payment_type': 'cash', 'date': date}, False
+        if self.payment_ids:
+            # bank / QR at the counter: the money went straight into the bank
+            return {'payment_type': 'directdeposit', 'date': date}, False
+        return False, _('no payment')
+
+    def action_sync_donor_account_receipts(self):
+        """Action menu of POS Orders: the paid orders with a Donor A/c
+        (advance donation) line that have no advance donation receipt get it,
+        paid, one per line, as the POS makes them now: cash orders, cleared
+        cheques, and bank / QR payments (Direct Deposit). Orders given back
+        (refund, cancelled or settled cheque), paid from an open contract or
+        with a cheque not cleared yet are left as they are. A deposit to an
+        open contract chosen on the order is then added to it."""
+        if not self.env.su and not self.env.user.has_group('bn_advance_donation.group_adv_don_manager'):
+            raise AccessError(_("Only Advance Donation managers can sync the Donor A/c receipts."))
+        products = self.env['product.product']._bn_donor_account_products()
+        orders = self.sudo() if self else self.sudo().search([
+            ('lines.product_id', 'in', products.ids), ('state', 'in', PAID_STATES)])
+        orders = orders.filtered(lambda o: o.state in PAID_STATES and not o.bn_programs_undone)
+        Receipt = self.env['advance.donation.receipt'].sudo()
+        linked = orders._bn_linked_advance_donation_receipts()
+        created = Receipt
+        skipped = defaultdict(list)
+        for order in orders:
+            lines = order._bn_donor_account_amounts()
+            if not lines:
+                continue
+            reference = order.pos_reference or order.name
+            if linked[order.id]:
+                skipped[_('already has its receipt')].append(reference)
+                continue
+            vals, why = order._bn_donor_account_receipt_vals()
+            if not vals:
+                skipped[why].append(reference)
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    receipts = Receipt.create([dict(
+                        vals, amount=amount, product_id=line.product_id.id, donor_id=order.partner_id.id,
+                        pos_order_id=order.id, pos_session_id=order.session_id.id,
+                        pos_reference=order.pos_reference, state='paid',
+                        remarks=_('Synced from POS Order %s') % order.name) for line, amount in lines])
+            except Exception as error:  # one order that fails does not stop the others
+                _logger.exception("Donor A/c receipt sync: POS order %s failed", order.name)
+                skipped[_('failed (%s)') % error].append(reference)
+                continue
+            created |= receipts
+        created.pos_order_id._bn_oc_deposit_apply()
+        _logger.info("Donor A/c receipt sync: %s receipt(s) for %s order(s); skipped: %s",
+                     len(created), len(created.pos_order_id), {why: len(refs) for why, refs in skipped.items()})
+
+        message = _('%(receipts)s receipt(s) made for %(orders)s order(s).',
+                    receipts=len(created), orders=len(created.pos_order_id))
+        if skipped:
+            message += ' ' + _('Skipped: %s.') % '; '.join(
+                '%s: %s (%s)' % (why, len(refs), ', '.join(refs[:10]) + (', ...' if len(refs) > 10 else ''))
+                for why, refs in skipped.items())
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {
+                'title': _('Donor A/c receipts'),
+                'message': message,
+                'type': 'success' if created else 'warning',
+                'sticky': True,
+                'next': {
+                    'type': 'ir.actions.act_window',
+                    'name': _('Synced Receipts'),
+                    'res_model': 'advance.donation.receipt',
+                    'view_mode': 'tree,form',
+                    'views': [(False, 'tree'), (False, 'form')],
+                    'domain': [('id', 'in', created.ids)],
+                } if created else {'type': 'ir.actions.act_window_close'},
+            },
+        }
 
     # ------------------------------------------------------------------
     # Refund of an order settled against an open contract
