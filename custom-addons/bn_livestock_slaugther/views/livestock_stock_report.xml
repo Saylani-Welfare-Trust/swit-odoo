@@ -2,9 +2,10 @@
 <odoo>
 
     <!-- Livestock Stock: the animals (products marked Is Livestock) on hand in the
-         locations of the user's Branches / Sites. No domain on the branch here:
-         the stock.quant record rule of bn_stock_location keeps every user to the
-         locations of their own Branches / Sites (All Branches / Sites: every one). -->
+         locations of the user's Branches / Sites (in_user_branches, searched on the
+         server for the logged-in user): only the assigned Branches / Sites, also for
+         Settings administrators and Unrestricted Custom Access, whom the record
+         rules let see everything. All Branches / Sites: every branch. -->
 
     <record id="livestock_stock_report_view_tree" model="ir.ui.view">
         <field name="name">livestock.stock.report.tree</field>
@@ -91,7 +92,7 @@
         <field name="name">Livestock Stock</field>
         <field name="res_model">stock.quant</field>
         <field name="view_mode">tree,pivot,graph</field>
-        <field name="domain">[('product_id.is_livestock', '=', True), ('location_id.usage', 'in', ('internal', 'transit'))]</field>
+        <field name="domain">[('product_id.is_livestock', '=', True), ('location_id.usage', 'in', ('internal', 'transit')), ('in_user_branches', '=', True)]</field>
         <field name="context">{'search_default_locationgroup': 1}</field>
         <field name="search_view_id" ref="livestock_stock_report_view_search"/>
         <field name="view_ids" eval="[(5, 0, 0),
