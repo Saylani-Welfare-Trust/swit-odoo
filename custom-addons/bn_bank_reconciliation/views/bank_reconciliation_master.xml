@@ -90,6 +90,10 @@
                                     <field name="credit" sum="Total Credit"/>
                                     <field name="amount" optional="hide" sum="Net Total"/>
                                     <field name="reference"/>
+                                    <field name="reference_1" optional="hide"/>
+                                    <field name="reference_2" optional="hide"/>
+                                    <field name="reference_3" optional="hide"/>
+                                    <field name="reference_4" optional="hide"/>
                                     <field name="partner_id" optional="show"/>
                                     <field name="account_id" optional="show"/>
                                     <field name="state" widget="badge"/>
@@ -136,6 +140,10 @@
                                     <field name="credit" sum="Total Credit"/>
                                     <field name="amount" optional="hide" sum="Net Total"/>
                                     <field name="reference"/>
+                                    <field name="reference_1" optional="hide"/>
+                                    <field name="reference_2" optional="hide"/>
+                                    <field name="reference_3" optional="hide"/>
+                                    <field name="reference_4" optional="hide"/>
                                     <field name="partner_id" optional="show"/>
                                     <field name="account_id" optional="show"/>
                                     <field name="state" widget="badge"/>
@@ -175,6 +183,10 @@
                                     <field name="credit" sum="Total Credit"/>
                                     <field name="amount" optional="hide" sum="Net Total"/>
                                     <field name="reference"/>
+                                    <field name="reference_1" optional="hide"/>
+                                    <field name="reference_2" optional="hide"/>
+                                    <field name="reference_3" optional="hide"/>
+                                    <field name="reference_4" optional="hide"/>
                                     <field name="partner_id" optional="show"/>
                                     <field name="account_id" optional="show"/>
                                     <field name="state" widget="badge"

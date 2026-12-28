@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Header types of the extra reference columns of a statement: the import
+         reads a column by the exact name of its header type. Only the missing
+         ones are created, so a type already made by hand is not doubled -->
+    <function model="bank.statement.header.type" name="_create_missing_types"
+              eval="[['Reference 1', 'Reference 2', 'Reference 3', 'Reference 4']]"/>
+</odoo>
