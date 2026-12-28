@@ -5,6 +5,10 @@ import logging
 
 _logger = logging.getLogger(__name__)
 
+# References of a statement line compared with the Reference of the entries:
+# any one of them found there is a reference match
+REFERENCE_FIELDS = ('reference', 'reference_1', 'reference_2', 'reference_3', 'reference_4')
+
 
 class BankReconciliationTransaction(models.Model):
     _name = 'bank.reconciliation.transaction'
@@ -63,6 +67,10 @@ class BankReconciliationTransaction(models.Model):
     reference = fields.Char(
         string='Reference Number'
     )
+    reference_1 = fields.Char(string='Reference 1')
+    reference_2 = fields.Char(string='Reference 2')
+    reference_3 = fields.Char(string='Reference 3')
+    reference_4 = fields.Char(string='Reference 4')
     payment_reference = fields.Char(
         string='Payment Reference'
     )
@@ -358,13 +366,19 @@ class BankReconciliationTransaction(models.Model):
         tolerance = self.master_id.match_tolerance_amount or 0.01
         return abs(abs(move_line.balance) - abs(self.amount)) <= tolerance
 
+    def _get_references(self):
+        """The filled references of the line: Reference Number and Reference 1 to 4"""
+        self.ensure_one()
+        references = (self[name] for name in REFERENCE_FIELDS)
+        return [ref.strip() for ref in references if ref and ref.strip()]
+
     def _check_reference_match(self, move_line):
-        if not self.reference:
+        # Any one of the line's references found in the entry's Reference
+        # (case ignored) is a match
+        move_ref = (move_line.move_id.ref or '').lower()
+        if not move_ref:
             return False
-        move_ref = move_line.move_id.ref or ''
-        if self.reference.lower() in move_ref.lower():
-            return True
-        return False
+        return any(ref.lower() in move_ref for ref in self._get_references())
 
     def _check_partner_match(self, move_line):
         if not self.partner_id:

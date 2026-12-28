@@ -27,6 +27,10 @@
                             <field name="date"/>
                             <field name="description"/>
                             <field name="reference"/>
+                            <field name="reference_1" optional="hide"/>
+                            <field name="reference_2" optional="hide"/>
+                            <field name="reference_3" optional="hide"/>
+                            <field name="reference_4" optional="hide"/>
                             <field name="partner_id" optional="show"/>
                             <field name="debit" sum="Total Debit"/>
                             <field name="credit" sum="Total Credit"/>

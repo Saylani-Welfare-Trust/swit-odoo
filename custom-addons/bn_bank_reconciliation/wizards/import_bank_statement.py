@@ -24,6 +24,14 @@ DATE_FORMATS = ('%Y-%m-%d', '%d/%m/%Y', '%m/%d/%Y', '%d-%m-%Y', '%d-%b-%Y')
 # more rows than this (account number, branch...) does not tell which row is reversed
 MAX_ROWS_SHARING_IDENTIFIER = 5
 
+# Header types of the extra reference columns and the statement line field each fills
+EXTRA_REFERENCE_HEADERS = {
+    'Reference 1': 'reference_1',
+    'Reference 2': 'reference_2',
+    'Reference 3': 'reference_3',
+    'Reference 4': 'reference_4',
+}
+
 
 def _to_amount(value):
     """Amount of a statement cell: 1,000.00, 1 000.00 or empty. The sign is kept
@@ -138,6 +146,8 @@ class BankStatementImportWizard(models.TransientModel):
                 'payment_reference': row.get('Payment Reference', ''),
                 'invoice_number': row.get('Invoice Number', ''),
             }
+            for header, field_name in EXTRA_REFERENCE_HEADERS.items():
+                vals[field_name] = row.get(header) or False
             partner_name = row.get('Partner', '')
             if partner_name:
                 partner = self.env['res.partner'].search([('name', 'ilike', partner_name)], limit=1)
@@ -352,6 +362,7 @@ class BankStatementImportWizard(models.TransientModel):
                     "Payment Reference": str(get(row, "Payment Reference") or "").strip(),
                     "Partner": str(get(row, "Partner") or "").strip(),
                     "Invoice Number": str(get(row, "Invoice Number") or "").strip(),
+                    **{header: str(get(row, header) or "").strip() for header in EXTRA_REFERENCE_HEADERS},
                     "Cells": ["" if i in not_identifiers else cell.strip() for i, cell in enumerate(row)],
                 })
 
@@ -435,6 +446,7 @@ class BankStatementImportWizard(models.TransientModel):
                     "Payment Reference": text(row, "Payment Reference"),
                     "Partner": text(row, "Partner"),
                     "Invoice Number": text(row, "Invoice Number"),
+                    **{header: text(row, header) for header in EXTRA_REFERENCE_HEADERS},
                     "Cells": [
                         "" if i in not_identifiers or cell.ctype == xlrd.XL_CELL_DATE else to_text(cell.value)
                         for i, cell in enumerate(row)

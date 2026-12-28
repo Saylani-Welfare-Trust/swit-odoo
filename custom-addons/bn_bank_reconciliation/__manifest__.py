@@ -1,6 +1,6 @@
 {
     'name': 'Bank Reconciliation',
-    'version': '17.0.1.1.9',
+    'version': '17.0.1.1.10',
     'description': 'Bank Reconciliation Module for Odoo',
     'summary': 'Manage bank reconciliations',
     'author': 'Syed Owais Noor',
@@ -16,6 +16,7 @@
         'security/ir.model.access.csv',
         
         'data/sequence.xml',
+        'data/header_types.xml',
         
         'views/bank_reconciliation_master.xml',
         'views/bank_reconciliation_transaction.xml',
