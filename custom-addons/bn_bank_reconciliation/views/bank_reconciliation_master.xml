@@ -250,20 +250,78 @@
                             </group>
                         </page>
                         <page string="Matching Configuration" name="matching_config">
+                            <div class="alert alert-warning" role="alert" invisible="not match_score_warning">
+                                <field name="match_score_warning" nolabel="1"/>
+                            </div>
                             <group>
-                                <group string="Matching Algorithm">
-                                    <field name="matching_algorithm"/>
-                                    <field name="match_tolerance_days"/>
-                                    <field name="match_tolerance_amount"/>
+                                <group string="Match Options and Points" name="match_points">
+                                    <label for="match_by_amount" string="Amount"/>
+                                    <div class="o_row">
+                                        <field name="match_by_amount" nolabel="1"/>
+                                        <field name="points_amount" nolabel="1" class="oe_inline" readonly="not match_by_amount"/>
+                                        <span>points</span>
+                                    </div>
+                                    <label for="match_by_reference" string="Reference"/>
+                                    <div class="o_row">
+                                        <field name="match_by_reference" nolabel="1"/>
+                                        <field name="points_reference" nolabel="1" class="oe_inline" readonly="not match_by_reference"/>
+                                        <span>points</span>
+                                    </div>
+                                    <label for="match_by_partner" string="Partner"/>
+                                    <div class="o_row">
+                                        <field name="match_by_partner" nolabel="1"/>
+                                        <field name="points_partner" nolabel="1" class="oe_inline" readonly="not match_by_partner"/>
+                                        <span>points</span>
+                                    </div>
+                                    <label for="match_by_invoice" string="Invoice Number"/>
+                                    <div class="o_row">
+                                        <field name="match_by_invoice" nolabel="1"/>
+                                        <field name="points_invoice" nolabel="1" class="oe_inline" readonly="not match_by_invoice"/>
+                                        <span>points</span>
+                                    </div>
+                                    <label for="match_by_payment_reference" string="Payment Reference"/>
+                                    <div class="o_row">
+                                        <field name="match_by_payment_reference" nolabel="1"/>
+                                        <field name="points_payment_reference" nolabel="1" class="oe_inline" readonly="not match_by_payment_reference"/>
+                                        <span>points</span>
+                                    </div>
+                                    <label for="match_by_date" string="Date"/>
+                                    <div class="o_row">
+                                        <field name="match_by_date" nolabel="1"/>
+                                        <field name="points_date" nolabel="1" class="oe_inline" readonly="not match_by_date"/>
+                                        <span>points</span>
+                                    </div>
+                                    <label for="match_by_description" string="Description"/>
+                                    <div class="o_row">
+                                        <field name="match_by_description" nolabel="1"/>
+                                        <field name="points_description" nolabel="1" class="oe_inline" readonly="not match_by_description"/>
+                                        <span>points</span>
+                                    </div>
                                 </group>
-                                <group string="Match Criteria">
-                                    <field name="match_by_amount"/>
-                                    <field name="match_by_reference"/>
-                                    <field name="match_by_partner"/>
-                                    <field name="match_by_invoice"/>
-                                    <field name="match_by_date"/>
+                                <group>
+                                    <group string="Confidence Levels" name="confidence_levels" colspan="2">
+                                        <field name="high_match_score"/>
+                                        <field name="medium_match_score"/>
+                                        <field name="max_match_score"/>
+                                    </group>
+                                    <group string="Matching Algorithm" colspan="2">
+                                        <field name="matching_algorithm"/>
+                                        <field name="match_tolerance_days"/>
+                                        <field name="match_tolerance_amount"/>
+                                    </group>
                                 </group>
                             </group>
+                            <div class="text-muted">
+                                <p>Each journal item of the journal gets the points of every ticked option it
+                                    matches, and the item with the highest score is matched with the statement line.
+                                    The score then gives the level: High Match from the High Match score, Medium Match
+                                    from the Medium Match score, Low Match under it. A line matched by hand is always
+                                    a High Match.</p>
+                                <p>With Amount ticked, only items of the same amount (within the Amount Tolerance) are
+                                    compared; untick it and an item of any amount can be matched. Only items within the
+                                    Date Tolerance are ever compared, so a ticked Date gives its points to every item.
+                                    Changes apply to the lines matched after them: lines already matched keep their score.</p>
+                            </div>
                         </page>
                         <page string="Notes">
                             <field name="note" nolabel="1"/>
