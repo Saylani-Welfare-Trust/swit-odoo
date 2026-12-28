@@ -4,6 +4,18 @@ import logging
 
 _logger = logging.getLogger(__name__)
 
+# Options of the automatic match, in the order they are shown:
+# (key, tick field, points field, label)
+MATCH_CRITERIA = [
+    ('amount', 'match_by_amount', 'points_amount', 'Amount'),
+    ('reference', 'match_by_reference', 'points_reference', 'Reference'),
+    ('partner', 'match_by_partner', 'points_partner', 'Partner'),
+    ('invoice', 'match_by_invoice', 'points_invoice', 'Invoice Number'),
+    ('payment', 'match_by_payment_reference', 'points_payment_reference', 'Payment Reference'),
+    ('date', 'match_by_date', 'points_date', 'Date'),
+    ('description', 'match_by_description', 'points_description', 'Description'),
+]
+
 
 class BankReconciliationMaster(models.Model):
     _name = 'bank.reconciliation.master'
@@ -185,8 +197,71 @@ class BankReconciliationMaster(models.Model):
     match_by_partner = fields.Boolean(string='Match by Partner', default=True)
     match_by_invoice = fields.Boolean(string='Match by Invoice', default=True)
     match_by_date = fields.Boolean(string='Match by Date', default=False)
+    match_by_payment_reference = fields.Boolean(string='Match by Payment Reference', default=True)
+    match_by_description = fields.Boolean(string='Match by Description', default=True)
     match_tolerance_days = fields.Integer(string='Date Tolerance (Days)', default=3)
     match_tolerance_amount = fields.Float(string='Amount Tolerance', default=0.01)
+
+    # Points a journal item gets for each ticked option it matches
+    points_amount = fields.Integer(string='Amount Points', default=30)
+    points_reference = fields.Integer(string='Reference Points', default=20)
+    points_partner = fields.Integer(string='Partner Points', default=20)
+    points_invoice = fields.Integer(string='Invoice Points', default=15)
+    points_payment_reference = fields.Integer(string='Payment Reference Points', default=10)
+    points_date = fields.Integer(string='Date Points', default=5)
+    points_description = fields.Integer(string='Description Points', default=5)
+    high_match_score = fields.Integer(
+        string='High Match From', default=60,
+        help='A line matched with this score or more is a High Match')
+    medium_match_score = fields.Integer(
+        string='Medium Match From', default=40,
+        help='A line matched with this score or more (and under High Match) is a Medium Match; '
+             'under it, a Low Match')
+    max_match_score = fields.Integer(
+        string='Best Possible Score', compute='_compute_max_match_score',
+        help='Total of the points of the ticked options: the score of a journal item matching all of them')
+    match_score_warning = fields.Char(compute='_compute_max_match_score')
+
+    @api.depends(*[tick for _key, tick, _points, _label in MATCH_CRITERIA],
+                 *[points for _key, _tick, points, _label in MATCH_CRITERIA],
+                 'high_match_score', 'medium_match_score')
+    def _compute_max_match_score(self):
+        for master in self:
+            best = sum(master[points] for _key, tick, points, _label in MATCH_CRITERIA if master[tick])
+            master.max_match_score = best
+            if best < master.medium_match_score:
+                master.match_score_warning = _(
+                    'With the ticked options the best possible score is %(best)s: every matched line '
+                    'will be a Low Match (Medium Match needs %(medium)s). Tick more options, give '
+                    'them more points or lower the scores.',
+                    best=best, medium=master.medium_match_score)
+            elif best < master.high_match_score:
+                master.match_score_warning = _(
+                    'With the ticked options the best possible score is %(best)s: no line can be a '
+                    'High Match (it needs %(high)s). Tick more options, give them more points or lower '
+                    'the scores.',
+                    best=best, high=master.high_match_score)
+            else:
+                master.match_score_warning = False
+
+    @api.constrains(*[points for _key, _tick, points, _label in MATCH_CRITERIA],
+                    'high_match_score', 'medium_match_score')
+    def _check_match_points(self):
+        for master in self:
+            if any(master[points] < 0 for _key, _tick, points, _label in MATCH_CRITERIA):
+                raise ValidationError(_('The points of the match options cannot be negative.'))
+            if master.medium_match_score < 0 or master.high_match_score < master.medium_match_score:
+                raise ValidationError(_('High Match From must be at least Medium Match From, '
+                                        'and neither can be negative.'))
+
+    def _get_confidence_level(self, score):
+        """High, Medium or Low Match for a score, by this reconciliation's limits"""
+        self.ensure_one()
+        if score >= self.high_match_score:
+            return 'high'
+        if score >= self.medium_match_score:
+            return 'medium'
+        return 'low'
 
     @api.constrains('journal_id')
     def _check_posted_account(self):
