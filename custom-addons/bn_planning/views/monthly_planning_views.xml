@@ -267,7 +267,7 @@
                                     <field name="uom_id" optional="show"/>
                                     <field name="used_qty" optional="hide"/>
                                     <field name="on_hand_qty" optional="hide"/>
-                                    <field name="suggested_qty" optional="hide"/>
+                                    <field name="suggested_qty" optional="show"/>
                                     <field name="requested_qty" sum="Requested"
                                            readonly="plan_kind != 'location' or plan_state != 'draft'"/>
                                     <field name="approved_qty" sum="Approved"
