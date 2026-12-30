@@ -14,7 +14,7 @@ class PosSession(models.Model):
 
     def _loader_params_res_partner(self):
         vals = super()._loader_params_res_partner()
-        vals["search_params"]["fields"] += ["cnic_no"]
+        vals["search_params"]["fields"] += ["cnic_no", "country_code_id"]
         return vals
 
     def _pos_donor_domain(self):

@@ -86,6 +86,21 @@ Every contact's mobile must be **exactly 10 digits** (e.g. `3001234567`).
 Longer numbers such as `03001234567` or `+923001234567` are rejected; earlier
 versions silently cut them to 10 characters instead.
 
+### A donor needs a Mobile No. or a CNIC
+
+A contact tagged **Donor** must have a **Mobile No. or a CNIC** (at least one),
+for Individual and Corporate donors alike. It is checked whichever screen or
+import saves the donor (back office, POS, offline POS orders, imports, API):
+
+- when a donor is created,
+- when its Mobile No. or CNIC is changed or cleared,
+- when the Donor tag is added to a contact.
+
+Addresses / child contacts of a company, archived contacts and contacts that
+are not donors are not checked. Donors saved before this rule (17.0.1.9.9) that
+have neither are kept: their other details can still be edited, the form shows
+a note, and *Contacts > Filters > Donors without Mobile or CNIC* lists them.
+
 ### One contact per person
 
 A person has **one** contact; each role (Donor, Donee, Welfare, Student ...)

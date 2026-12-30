@@ -65,9 +65,9 @@ class TestDonorRecordSearch(TransactionCase):
 
     def test_donor_field_lists_donor_accounts_only(self):
         Partner = self.env['res.partner']
-        donor_only = Partner.create({'name': 'RS Donor only', 'category_id': [(6, 0, self.donor_tag.ids)]})
-        account_only = Partner.create({'name': 'RS Account only', 'category_id': [(6, 0, self.account_tag.ids)]})
-        both = Partner.create({'name': 'RS Donor Account',
+        donor_only = Partner.create({'name': 'RS Donor only', 'mobile': '3337700010', 'category_id': [(6, 0, self.donor_tag.ids)]})
+        account_only = Partner.create({'name': 'RS Account only', 'mobile': '3337700011', 'category_id': [(6, 0, self.account_tag.ids)]})
+        both = Partner.create({'name': 'RS Donor Account', 'mobile': '3337700012',
                                'category_id': [(6, 0, (self.donor_tag | self.account_tag).ids)]})
         Donation = self.env['advance.donation']
         domain = Donation._fields['donor_id'].get_domain_list(Donation)
@@ -76,9 +76,11 @@ class TestDonorRecordSearch(TransactionCase):
 
     def test_existing_donors_tagged_once(self):
         Partner = self.env['res.partner']
-        with_donation = Partner.create({'name': 'RS Old Donor', 'category_id': [(6, 0, self.donor_tag.ids)]})
-        with_receipt = Partner.create({'name': 'RS Old Receipt Donor'})
-        unused = Partner.create({'name': 'RS Unused Donor', 'category_id': [(6, 0, self.donor_tag.ids)]})
+        with_donation = Partner.create({'name': 'RS Old Donor', 'mobile': '3337700013', 'category_id': [(6, 0, self.donor_tag.ids)]})
+        no_number = Partner.create({'name': 'RS Old Donor No Number'})
+        self.env['advance.donation.receipt'].create({'donor_id': no_number.id, 'amount': 10})
+        with_receipt = Partner.create({'name': 'RS Old Receipt Donor', 'mobile': '3337700014'})
+        unused = Partner.create({'name': 'RS Unused Donor', 'mobile': '3337700015', 'category_id': [(6, 0, self.donor_tag.ids)]})
         self.env['advance.donation'].create({'donor_id': with_donation.id})
         self.env['advance.donation.receipt'].create({'donor_id': with_receipt.id, 'amount': 10})
 
@@ -88,6 +90,8 @@ class TestDonorRecordSearch(TransactionCase):
         for partner in (with_donation, with_receipt):
             self.assertLessEqual(self.donor_tag | self.account_tag, partner.category_id, partner.name)
         self.assertNotIn(self.account_tag, unused.category_id)
+        # a donor needs a Mobile No. or CNIC: one with neither is left for Record Search
+        self.assertFalse(no_number.category_id)
 
         # done once: a later upgrade does not give the tag back
         with_donation.category_id = [(3, self.account_tag.id)]
@@ -97,7 +101,7 @@ class TestDonorRecordSearch(TransactionCase):
     def test_donor_account_is_a_tag_not_a_registered_programme(self):
         welfare = self.env.ref('bn_profile_management.welfare_partner_category')
         partner = self.env['res.partner'].create({
-            'name': 'RS Both Roles',
+            'name': 'RS Both Roles', 'mobile': '3337700016',
             'category_id': [(6, 0, (self.donor_tag | self.account_tag | self.donee_tag | welfare).ids)]})
         self.assertIn(self.account_tag, partner.category_id)
         self.assertEqual(partner.registered_program_ids, welfare)
@@ -105,8 +109,8 @@ class TestDonorRecordSearch(TransactionCase):
 
     def test_donors_menu_lists_donor_accounts(self):
         Partner = self.env['res.partner']
-        donor_only = Partner.create({'name': 'RS Menu Donor only', 'category_id': [(6, 0, self.donor_tag.ids)]})
-        both = Partner.create({'name': 'RS Menu Donor Account',
+        donor_only = Partner.create({'name': 'RS Menu Donor only', 'mobile': '3337700017', 'category_id': [(6, 0, self.donor_tag.ids)]})
+        both = Partner.create({'name': 'RS Menu Donor Account', 'mobile': '3337700018',
                                'category_id': [(6, 0, (self.donor_tag | self.account_tag).ids)]})
         action = self.env.ref('bn_advance_donation.advance_donation_donor_action')
         found = Partner.with_user(self.user).search(

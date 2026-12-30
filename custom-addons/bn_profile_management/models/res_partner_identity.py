@@ -89,10 +89,9 @@ class ResPartner(models.Model):
     def create_from_ui(self, partner):
         if not partner.get('id'):
             mobile = partner.get('mobile')
-            country = partner.get('country_code_id')
-            if isinstance(country, (list, tuple)):
-                country = country[0] if country else None
-            existing = self._find_person(mobile=mobile, country=int(country) if country else None,
+            # the donor form sends a phone code (92), not the id of a country
+            country = self._bn_country_from_phone_code(partner.get('country_code_id'))
+            existing = self._find_person(mobile=mobile, country=country.id or None,
                                          cnic=partner.get('cnic_no'))
             if existing:
                 tags = self.env['res.partner.category']

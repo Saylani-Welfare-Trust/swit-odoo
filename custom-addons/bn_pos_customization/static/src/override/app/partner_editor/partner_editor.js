@@ -28,9 +28,19 @@ patch(PartnerDetailsEdit.prototype, {
 
         this.orm = useService("orm");
 
-        this.changes.donor_type = ""
-        this.changes.cnic_no = ""
-        this.changes.country_code_id = ""
+        // an existing donor starts with its own values (they were cleared on save:
+        // the CNIC emptied, the donor type taken as Corporate, the phone code lost)
+        const partner = this.props.partner || {};
+        const tags = (partner.categories || "").split(",").map((tag) => tag.trim());
+        this.changes.donor_type = !partner.id ? ""
+            : tags.includes("Coorporate / Institute") ? "coorporate"
+            : tags.includes("Individual") ? "individual" : "";
+        this.changes.cnic_no = partner.cnic_no || "";
+        // the phone code of the donor's country (the list offers phone codes)
+        const code = partner.country_code_id
+            ? (this.pos.countries || []).find((country) => country.id === partner.country_code_id[0])
+            : false;
+        this.changes.country_code_id = code && code.phone_code ? String(code.phone_code) : "";
 
         this.countries = useState({ list: [] });
 
@@ -122,6 +132,16 @@ patch(PartnerDetailsEdit.prototype, {
             return this.popup.add(ErrorPopup, {
                 title: _t("Validation Error"),
                 body: _t("Mobile Number Is Required"),
+            });
+        }
+
+        // a donor needs a Mobile No. or a CNIC (the server checks it too)
+        const hasMobile = String(processedChanges.mobile || "").trim();
+        const hasCnic = String(processedChanges.cnic_no || "").trim();
+        if (!hasMobile && !hasCnic) {
+            return this.popup.add(ErrorPopup, {
+                title: _t("Validation Error"),
+                body: _t("Please enter the donor's Mobile No. or CNIC."),
             });
         }
 

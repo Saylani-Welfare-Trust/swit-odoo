@@ -8,7 +8,7 @@ Changes to the Point of Sale screens and access for the trust's cashiers.
 
 | Area | Change |
 | --- | --- |
-| Partner editor / list | Phone country code, CNIC, donor type (individual / corporate). New partners from POS are tagged **Donor** + **Individual** or **Corporate / Institute** |
+| Partner editor / list | Phone country code, CNIC, donor type (individual / corporate). New partners from POS are tagged **Donor** + **Individual** or **Corporate / Institute**. A donor needs a **Mobile No. or a CNIC** (refused before saving, also offline). The phone code chosen is saved as that country (code 92 is Pakistan) |
 | `res.partner.categories` | Comma-separated tag names, loaded in POS for display and search |
 | `res.users` | `branch_code` / `branch_name` from the employee's analytic account, shown on the receipt |
 | Receipt, receipt screen, payment screen | Custom layout (CSS / SCSS) |

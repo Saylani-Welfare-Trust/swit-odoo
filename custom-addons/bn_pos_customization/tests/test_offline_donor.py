@@ -38,7 +38,7 @@ class TestOfflineDonor(TransactionCase):
 
     def _offline(self, ref, **vals):
         return {'ref': ref, 'vals': dict({'name': 'Offline Donor', 'donor_type': 'individual',
-                                          'country_code_id': self.pakistan.id}, **vals)}
+                                          'country_code_id': '92'}, **vals)}
 
     def _sync(self, *uis):
         result = self.env['pos.order'].create_from_ui(list(uis))
@@ -77,3 +77,13 @@ class TestOfflineDonor(TransactionCase):
     def test_temporary_id_without_details_is_dropped(self):
         _result, order = self._sync(self._ui(7, None, -105))
         self.assertFalse(order.partner_id)
+
+    def test_offline_donor_without_mobile_or_cnic(self):
+        """An older POS may still send one: the server refuses the donor, the
+        donation is kept without it."""
+        info = self._offline('s1-ref-e', name='No Number Offline')
+        with self.assertLogs('odoo.addons.bn_pos_customization.models.pos_order', level='ERROR'):
+            _result, order = self._sync(self._ui(8, info, -106))
+        self.assertEqual(order.state, 'paid')
+        self.assertFalse(order.partner_id)
+        self.assertFalse(self.env['res.partner'].search([('name', '=', 'No Number Offline')]))

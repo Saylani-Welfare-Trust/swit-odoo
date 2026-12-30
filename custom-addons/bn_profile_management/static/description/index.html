@@ -32,6 +32,10 @@
 <p>Consequence: HR copies an employee's email and mobile onto their contact. If that contact is a registered profile, HR must raise a Change Request first.</p>
 <h4>Mobile numbers</h4>
 <p>Every contact's mobile must be <strong>exactly 10 digits</strong> (e.g. <code>3001234567</code>). Longer numbers such as <code>03001234567</code> or <code>+923001234567</code> are rejected; earlier versions silently cut them to 10 characters instead.</p>
+<h4>A donor needs a Mobile No. or a CNIC</h4>
+<p>A contact tagged <strong>Donor</strong> must have a <strong>Mobile No. or a CNIC</strong> (at least one), for Individual and Corporate donors alike. It is checked whichever screen or import saves the donor (back office, POS, offline POS orders, imports, API):</p>
+<ul><li>when a donor is created,</li><li>when its Mobile No. or CNIC is changed or cleared,</li><li>when the Donor tag is added to a contact.</li></ul>
+<p>Addresses / child contacts of a company, archived contacts and contacts that are not donors are not checked. Donors saved before this rule (17.0.1.9.9) that have neither are kept: their other details can still be edited, the form shows a note, and <em>Contacts &gt; Filters &gt; Donors without Mobile or CNIC</em> lists them.</p>
 <h4>One contact per person</h4>
 <p>A person has <strong>one</strong> contact; each role (Donor, Donee, Welfare, Student ...) is a <strong>tag</strong> on it. Saving a second contact for the same person is refused, with a message naming the existing contact and its IDs:</p>
 <ul><li>same <strong>CNIC</strong> as any other contact, or</li><li>same <strong>mobile + phone code</strong> as another profile contact (a contact with a profile-type tag). Sharing a mobile with a vendor or employee is allowed.</li></ul>

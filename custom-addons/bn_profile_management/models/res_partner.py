@@ -6,6 +6,7 @@ from dateutil.relativedelta import relativedelta
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
+from odoo.osv import expression
 
 # CNIC regular expression
 cnic_pattern = r'^\d{5}-\d{7}-\d{1}$'
@@ -123,6 +124,10 @@ class ResPartner(models.Model):
 
     is_change_request = fields.Boolean('Is Change Request')
     is_donor = fields.Boolean('Is Donor', compute="_set_is_donor", store=True)
+    donor_missing_contact = fields.Boolean(
+        'Donor without Mobile or CNIC', compute='_compute_donor_missing_contact',
+        search='_search_donor_missing_contact',
+        help="A donor needs a Mobile No. or a CNIC (donors saved before this rule may have neither).")
     donee_required_fields = fields.Boolean('Donee Required Fields', compute="_set_donee_required_fields", store=True)
     welfare_donee_required_fields = fields.Boolean('Welfare Donee Required Fields', compute="_set_welfare_donee_required_fields", store=True)
     welfare_donee_female_required = fields.Boolean('Welfare Donee', compute="_compute_female_required_override", store=True)
@@ -166,6 +171,45 @@ class ResPartner(models.Model):
     # ------------------------------------------------------------------
     # One contact per person
     # ------------------------------------------------------------------
+
+    # ------------------------------------------------------------------
+    # A donor has a Mobile No. or a CNIC
+    # ------------------------------------------------------------------
+    def _donor_tag(self):
+        return self.env.ref('bn_profile_management.donor_partner_category', raise_if_not_found=False)
+
+    def _needs_donor_contact(self):
+        """Donors (own contacts, not a company's addresses) that have neither a
+        Mobile No. nor a CNIC."""
+        tag = self._donor_tag()
+        if not tag:
+            return self.browse()
+        return self.filtered(lambda p: p.active and not p.parent_id and tag in p.category_id
+                             and not (p.mobile or '').strip() and not (p.cnic_no or '').strip())
+
+    @api.depends('category_id', 'mobile', 'cnic_no', 'parent_id', 'active')
+    def _compute_donor_missing_contact(self):
+        missing = self._needs_donor_contact()
+        for rec in self:
+            rec.donor_missing_contact = rec in missing
+
+    def _search_donor_missing_contact(self, operator, value):
+        tag = self._donor_tag()
+        domain = [('category_id', 'in', tag.ids), ('parent_id', '=', False),
+                  ('mobile', 'in', (False, '')), ('cnic_no', 'in', (False, ''))] if tag else [('id', '=', 0)]
+        if (operator == '=') != bool(value):
+            domain = ['!'] + expression.normalize_domain(domain)
+        return domain
+
+    @api.constrains('mobile', 'cnic_no', 'category_id', 'parent_id')
+    def _check_donor_mobile_or_cnic(self):
+        """A donor needs a Mobile No. or a CNIC, whichever screen or import
+        creates it. Checked when a donor is created, its Mobile / CNIC changes or
+        the Donor tag is added: donors saved before keep working for other edits."""
+        missing = self._needs_donor_contact()
+        if missing:
+            raise ValidationError(_("Please enter the donor's Mobile No. or CNIC (%s).")
+                                  % ', '.join(missing.mapped('display_name')))
 
     @api.constrains('cnic_no', 'mobile', 'country_code_id', 'category_id', 'active', 'parent_id')
     def _check_duplicate_person(self):

@@ -26,7 +26,7 @@ class TestOpenContractTour(HttpCase):
             'taxes_id': [(5,)]} for name, price in (('OCT Rice', 600), ('OCT Oil', 400))])
         donor_tag = ref('bn_profile_management.donor_partner_category', raise_if_not_found=False)
         donor = env['res.partner'].create({
-            'name': 'OCT Donor', 'category_id': [(6, 0, donor_tag.ids)] if donor_tag else False})
+            'name': 'OCT Donor', 'mobile': '3337770001', 'category_id': [(6, 0, donor_tag.ids)] if donor_tag else False})
         env.company.advance_donation_journal_id = env['account.journal'].create(
             {'name': 'OCT Bank', 'code': 'OCTB', 'type': 'bank', 'company_id': env.company.id})
         contract = env['advance.donation'].create({
