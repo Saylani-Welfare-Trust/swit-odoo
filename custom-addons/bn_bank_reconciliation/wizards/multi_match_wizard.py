@@ -143,7 +143,9 @@ class ReconcileMultiMatchWizard(models.TransientModel):
 
     def _is_money_out(self):
         # A Debit on the bank statement is money taken out of the account
-        return self.transaction_ids[:1].amount > 0
+        # (its Net Amount is negative: money in is positive)
+        transaction = self.transaction_ids[:1]
+        return transaction.debit > transaction.credit
 
     def action_match(self):
         self.ensure_one()

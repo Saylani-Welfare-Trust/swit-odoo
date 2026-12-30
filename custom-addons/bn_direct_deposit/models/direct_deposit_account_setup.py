@@ -9,6 +9,11 @@ class DirectDepositAccountSetup(models.Model):
 
 
     name = fields.Char(string="Name", default="Account Prefix")
+    security_deposit_account_id = fields.Many2one(
+        'account.account', string='Security Deposit Account',
+        domain="[('account_type', 'in', ('liability_current', 'liability_non_current')), ('deprecated', '=', False)]",
+        help='Credited when a direct deposit paying a security deposit (e.g. Medical Equipment) is '
+             'cleared: the deposit is given back later, so it is a liability, not income.')
 
     @api.model_create_multi
     def create(self, vals_list):

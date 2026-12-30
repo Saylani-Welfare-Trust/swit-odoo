@@ -313,7 +313,22 @@ class DirectDeposit(models.Model):
                 if mf.donee_id:
                     rec.donor_id = mf.donee_id.id
 
-    def _create_invoice(self):
+    def _source_entry_account(self):
+        """A deposit whose request took the money (_clear_source): how it is
+        booked. False: not booked; True: on its products' income accounts;
+        an account: credited instead (e.g. a security deposit, a liability).
+        Program modules extend it for their own source_model."""
+        self.ensure_one()
+        return bool(self.microfinance_id)
+
+    def _security_deposit_account(self):
+        account = self.env['direct.deposit.account.setup'].sudo().search([], limit=1).security_deposit_account_id
+        if not account:
+            raise ValidationError(_("Set the Security Deposit Account (Master Setup > Direct Deposit > "
+                                    "Direct Deposit Account) before clearing %s.") % self.name)
+        return account
+
+    def _create_invoice(self, credit_account=None):
         self.ensure_one()
 
         non_donor_lines = self._get_non_donor_lines()
@@ -332,18 +347,18 @@ class DirectDeposit(models.Model):
         }
 
         for line in non_donor_lines:
-            credit_account = (
+            line_account = credit_account or (
                 line.product_id.property_account_income_id
                 or line.product_id.categ_id.property_account_income_categ_id
             )
-            if not credit_account:
+            if not line_account:
                 raise ValidationError(_("Missing credit account for product %s") % line.product_id.name)
 
             # rounded per line, the debit being their sum: the entry always balances
             line_amount = self.env.company.currency_id.round(line.amount * line.quantity)
             line_vals.append((0, 0, {
-                "name": credit_account.name,
-                "account_id": credit_account.id,
+                "name": line_account.name,
+                "account_id": line_account.id,
                 "credit": line_amount,
                 "debit": 0,
                 "company_id": self.env.company.id,
@@ -543,13 +558,21 @@ class DirectDeposit(models.Model):
             rec._create_advance_donation_receipts()
 
             services = rec._paid_services()
-            if not rec._clear_source():
-                # a deposit paying a Donation Home Service makes no second one
-                if rec.transfer_to_dhs and not services:
-                    rec._transfer_to_dhs()
-                else:
-                    rec._create_invoice()
-                    rec._create_stock_picking()
+            if rec._clear_source():
+                # the request took the money: it is booked all the same,
+                # nothing is delivered
+                account = rec._source_entry_account()
+                if account:
+                    rec._create_invoice(account if isinstance(account, models.BaseModel) else None)
+            # a deposit paying a Donation Home Service makes no second one
+            elif rec.transfer_to_dhs and not services:
+                rec._transfer_to_dhs()
+            else:
+                rec._create_invoice()
+                rec._create_stock_picking()
+            # Treasury confirmed the money is in the bank: the entry is posted
+            if rec.move_id.state == 'draft':
+                rec.move_id.action_post()
 
             # the services it pays (and those Transfer to DHS just made) are Paid
             services = rec._paid_services()

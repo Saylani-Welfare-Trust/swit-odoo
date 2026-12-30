@@ -42,6 +42,10 @@ class DirectDeposit(models.Model):
                 lambda l: l.id in recurring_ids).ids)]
         return vals
 
+    def _source_entry_account(self):
+        # money given for a welfare request: booked like a donation
+        return self.source_model == 'welfare' or super()._source_entry_account()
+
     def _clear_source(self):
         if self.source_model != 'welfare':
             return super()._clear_source()

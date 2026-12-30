@@ -145,20 +145,32 @@ class POSOrder(models.Model):
         return order_id
 
     def _bn_return_cheque_in_its_session(self, settled):
-        """A cheque given back ("Settle Order") in the open session that took
-        it never left the till: the return gives it back by the order's own
-        payment methods (the cheque), not by cash, so the session nets the
-        cheque to nothing and makes no deposit line for it, the same as
-        Cancel Cheque. Returns True when the return was changed."""
+        """A cheque given back ("Settle Order") is given back by the order's
+        own payment methods (the cheque), never by cash: no money leaves the
+        till. In the open session that took it, the session nets the cheque
+        to nothing and makes no deposit line for it, the same as Cancel
+        Cheque; in a later session the return makes a negative cheque line
+        that takes the bounced cheque off its account. Returns True when the
+        return was changed."""
         self.ensure_one()
         ret, order = self.sudo(), settled.sudo()
         session = order.session_id
-        if ret.session_id != session or session.state == 'closed' or not order.pos_cheque_id:
+        if ret.session_id.state == 'closed' or not order.pos_cheque_id:
             return False
+        same_session = ret.session_id == session
         currency = session.currency_id
         given_back = {(p.payment_method_id, -p.amount) for p in ret.payment_ids if not currency.is_zero(p.amount)}
         wanted = {(p.payment_method_id, p.amount) for p in order.payment_ids if not currency.is_zero(p.amount)}
         if given_back == wanted or not wanted:
+            return False
+        missing = {method for method, _amount in wanted} - set(ret.session_id.config_id.payment_method_ids)
+        if missing:
+            body = _('Cheque %(cheque)s was given back by %(return)s in %(session)s, whose POS does not take %(methods)s: '
+                     'it was not given back by the cheque. Correct it by hand.',
+                     cheque=order.pos_cheque_id.name, session=ret.session_id.name,
+                     methods=', '.join(method.name for method in missing), **{'return': ret.name})
+            order.pos_cheque_id.message_post(body=body)
+            ret.note = ('%s\n%s' % (ret.note or '', body)).strip()
             return False
         if currency.compare_amounts(ret.amount_total, -order.amount_total):
             # a part given back: what to give back by which method is not known
@@ -180,10 +192,16 @@ class POSOrder(models.Model):
                 'payment_date': now,
                 'name': _('Cheque %s given back') % order.pos_cheque_id.name,
             })
-        body = _('Cheque %(cheque)s was given back by %(return)s in the session that took it (%(session)s): '
-                 'the cheque never left the till, so the return gives it back by the cheque (was: %(before)s). '
-                 'The session makes no deposit line for it.',
-                 cheque=order.pos_cheque_id.name, session=session.name, before=before or '-', **{'return': ret.name})
+        if same_session:
+            body = _('Cheque %(cheque)s was given back by %(return)s in the session that took it (%(session)s): '
+                     'the cheque never left the till, so the return gives it back by the cheque (was: %(before)s). '
+                     'The session makes no deposit line for it.',
+                     cheque=order.pos_cheque_id.name, session=session.name, before=before or '-', **{'return': ret.name})
+        else:
+            body = _('Cheque %(cheque)s was given back by %(return)s in %(session)s: no money leaves the till, so '
+                     'the return gives it back by the cheque (was: %(before)s).',
+                     cheque=order.pos_cheque_id.name, session=ret.session_id.name, before=before or '-',
+                     **{'return': ret.name})
         order.pos_cheque_id.message_post(body=body)
         ret.note = ('%s\n%s' % (ret.note or '', body)).strip()
         return True
@@ -360,6 +378,9 @@ class POSOrder(models.Model):
                 'cheque_date': order.cheque_date,
                 'lines': [{'product_id': line.product_id.id, 'qty': line.qty,
                            'price_subtotal_incl': line.price_subtotal_incl} for line in order.lines],
+                # a settled cheque is given back by these methods
+                'payments': [{'payment_method_id': payment.payment_method_id.id, 'amount': payment.amount}
+                             for payment in order.payment_ids],
             })
         partners = orders.partner_id
         session = self.env['pos.session'].browse(session_id).exists() if session_id else False

@@ -22,6 +22,12 @@ class DirectDeposit(models.Model):
             'medical_security_deposit_id': equipment._get_security_deposit().id,
         }
 
+    def _source_entry_account(self):
+        # a security deposit is given back later: a liability, not income
+        if self.source_model == 'medical_equipment':
+            return self._security_deposit_account()
+        return super()._source_entry_account()
+
     def _clear_source(self):
         if self.source_model != 'medical_equipment':
             return super()._clear_source()

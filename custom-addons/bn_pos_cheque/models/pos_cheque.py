@@ -232,7 +232,8 @@ class POSCheque(models.Model):
                 return
             domain = [
                 ('account_id', '=', clearing_account.id),
-                ('partner_id', '=', partner_id),
+                # the closing's deposit line of the cheque has no donor on it
+                ('partner_id', 'in', [partner_id, False]),
                 ('debit', '=', self.amount),
                 ('reconciled', '=', False),
                 ('parent_state', '=', 'posted'),
@@ -241,9 +242,15 @@ class POSCheque(models.Model):
             # cheque of the same donor and amount
             session_move = order.session_id.move_id
             pos_line = session_move and self.env['account.move.line'].sudo().search(
-                domain + [('move_id', '=', session_move.id)], limit=1)
+                domain + [('move_id', '=', session_move.id), ('pos_cheque_id', '=', self.id)], limit=1)
+            if not pos_line and session_move:
+                pos_line = self.env['account.move.line'].sudo().search(
+                    domain + [('move_id', '=', session_move.id)], order='partner_id, id', limit=1)
             if not pos_line:
-                pos_line = self.env['account.move.line'].sudo().search(domain, order='date, id', limit=1)
+                # elsewhere: only an item of the donor
+                pos_line = self.env['account.move.line'].sudo().search(
+                    [term for term in domain if term[0] != 'partner_id'] + [('partner_id', '=', partner_id)],
+                    order='date, id', limit=1) if partner_id else pos_line
             if pos_line:
                 (clearing_line + pos_line).reconcile()
 

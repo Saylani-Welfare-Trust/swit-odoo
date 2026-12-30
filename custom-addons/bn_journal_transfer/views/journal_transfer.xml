@@ -18,6 +18,7 @@
                 <field name="reference" optional="hide" readonly="state != 'draft'" />
                 <field name="source_journal_id" optional="hide" readonly="state != 'draft'"/>
                 <field name="dest_journal_id" readonly="state != 'draft'" />
+                <field name="account_id" optional="show" readonly="1" />
                 <field name="date" readonly="state != 'draft'" />
                 <field name="remarks" optional="hide" readonly="state != 'draft'"/>
                 <field name="user_id" optional="hide" string="POS Owner" readonly="1" />

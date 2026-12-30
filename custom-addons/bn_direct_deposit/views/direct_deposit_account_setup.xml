@@ -8,6 +8,7 @@
         <field name="arch" type="xml">
             <tree create="0" delete="0" editable="bottom">
                 <field name="name" string="Account Prefix"/>
+                <field name="security_deposit_account_id"/>
             </tree>
         </field>
     </record>

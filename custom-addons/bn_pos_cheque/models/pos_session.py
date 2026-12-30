@@ -15,8 +15,32 @@ class POSSession(models.Model):
         # anything but True means the session was not closed (unbalanced entry)
         if res is True and lines:
             self._set_cheque_deposit_bank(lines)
+            self._mark_cheque_slip_lines(lines)
 
         return res
+
+    def _mark_cheque_slip_lines(self, lines):
+        """The deposit slip items of the closing entry that are cheques (each
+        cheque's own line on the closing screen): the cheque's Clear moves
+        them to the bank, so Journal Transfer leaves them out."""
+        self.ensure_one()
+        currency = self.currency_id
+        items = self.sudo().move_id.line_ids.filtered(
+            lambda l: l.pos_deposit_session_id == self and not l.pos_cheque_id)
+        for vals in (lines or {}).values():
+            for entries in (vals or {}).values():
+                for entry in entries or []:
+                    cheque_id, ref = entry.get('pos_cheque_id'), entry.get('ref') or ''
+                    amount = entry.get('amount') or 0.0
+                    if not cheque_id or currency.is_zero(amount):
+                        continue
+                    bank = entry.get('bank')
+                    bank_id = int(bank) if bank and str(bank) != '0' else False
+                    item = items.filtered(lambda l: not l.pos_cheque_id and l.bank_journal_id.id == bank_id
+                                          and not currency.compare_amounts(l.balance, amount)
+                                          and (l.name or '').endswith(' - %s' % ref))[:1]
+                    if item:
+                        item.pos_cheque_id = int(cheque_id)
 
     def _after_closing_entry_posted(self):
         """Cheques cleared while the session's entry was still a draft: their
@@ -46,9 +70,16 @@ class POSSession(models.Model):
         # return ("Settle Order") names the order it gives back.
         by_id = {order.id: order for order in orders}
         cheque_of = {}
+        # a bounced cheque given back in a later session: its return pays it
+        # back by the cheque, and makes its (negative) line here
+        later = {}
         for order in orders:
             given_back = by_id.get(order.pos_cheque_order_id) if order.pos_cheque_order_id else None
-            cheque = order.pos_cheque_id or (given_back.pos_cheque_id if given_back else False)
+            if order.pos_cheque_order_id and not given_back:
+                taken = order.browse(order.pos_cheque_order_id).exists()
+                if taken.pos_cheque_id:
+                    later[order.id] = taken.pos_cheque_id
+            cheque = order.pos_cheque_id or (given_back.pos_cheque_id if given_back else False) or later.get(order.id)
             if cheque:
                 cheque_of[order.id] = cheque
         payments = orders.payment_ids.filtered(
@@ -64,11 +95,12 @@ class POSSession(models.Model):
         # the refund / return that gives it back
         def took_it(order):
             given_back = by_id.get(order.pos_cheque_order_id) if order.pos_cheque_order_id else None
-            return order.pos_cheque_id and not (given_back and given_back.pos_cheque_id == order.pos_cheque_id)
+            return (order.pos_cheque_id and not (given_back and given_back.pos_cheque_id == order.pos_cheque_id)) \
+                or order.id in later
         payments = payments.filtered(lambda p: took_it(p.pos_order_id) and not currency.is_zero(
             netted[(cheque_of[p.pos_order_id.id], p.payment_method_id)]))
         for payment in payments:
-            cheque = payment.pos_order_id.pos_cheque_id
+            cheque = cheque_of[payment.pos_order_id.id]
             for slip_type, amount in self._payment_split(payment).items():
                 if currency.is_zero(amount):
                     continue

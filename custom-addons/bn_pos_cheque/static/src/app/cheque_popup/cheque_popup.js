@@ -103,6 +103,26 @@ export class ChequePopup extends AbstractAwaitablePopup {
         if (this.success) {
             selectedOrder.set_pos_cheque_order_id(orderID);
             selectedOrder.set_return_cheque(this.returnCheque);
+            this.addSettlePayments(selectedOrder);
+        }
+    }
+
+    /**
+     * The cheque is given back by the payment method(s) that took it, never
+     * by cash: those payment lines are added, the cashier only validates.
+     */
+    addSettlePayments(selectedOrder) {
+        const payments = (this.settlePayments || []).filter((p) => p.payment_method_id && p.amount);
+        selectedOrder.bn_settle_payments = payments;
+        for (const payment of payments) {
+            const method = this.pos.payment_methods_by_id[payment.payment_method_id];
+            if (!method) {
+                continue;
+            }
+            const line = selectedOrder.add_paymentline(method);
+            if (line) {
+                line.set_amount(-payment.amount);
+            }
         }
     }
 
@@ -113,6 +133,7 @@ export class ChequePopup extends AbstractAwaitablePopup {
         try {
             const record = await this.pos.bnChequeOrderRecord(orderID);
             if (record) {
+                this.settlePayments = record.payments || [];
                 this.returnCheque = {
                     bank_name: record.bank_name,
                     cheque_number: record.cheque_number,

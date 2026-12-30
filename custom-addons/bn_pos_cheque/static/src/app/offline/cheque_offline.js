@@ -158,7 +158,7 @@ patch(PosStore.prototype, {
         try {
             const records = await orm.silent.searchRead(
                 "pos.order", [["id", "=", orderId]],
-                ["name", "partner_id", "lines", "bank_name", "cheque_number", "cheque_date"], { limit: 1 });
+                ["name", "partner_id", "lines", "payment_ids", "bank_name", "cheque_number", "cheque_date"], { limit: 1 });
             if (!records.length) {
                 return null;
             }
@@ -167,8 +167,13 @@ patch(PosStore.prototype, {
                 ? await orm.silent.searchRead("pos.order.line", [["id", "in", record.lines]],
                     ["product_id", "qty", "price_subtotal_incl"], {})
                 : [];
+            const payments = record.payment_ids.length
+                ? await orm.silent.searchRead("pos.payment", [["id", "in", record.payment_ids]],
+                    ["payment_method_id", "amount"], {})
+                : [];
             return {
                 partner_id: record.partner_id && record.partner_id[0],
+                payments: payments.map((p) => ({ payment_method_id: p.payment_method_id && p.payment_method_id[0], amount: p.amount })),
                 bank_name: record.bank_name || "",
                 cheque_number: record.cheque_number || "",
                 cheque_date: record.cheque_date || "",
@@ -187,6 +192,7 @@ patch(PosStore.prototype, {
                 cheque_number: order.cheque_number || "",
                 cheque_date: order.cheque_date || "",
                 lines: order.lines || [],
+                payments: order.payments || [],
             } : null;
         }
     },

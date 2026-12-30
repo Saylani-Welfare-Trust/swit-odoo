@@ -126,14 +126,6 @@ patch(PartnerDetailsEdit.prototype, {
                 body: _t("Donor Type Is Required"),
             });
         }
-        // A new donor needs a mobile number. An existing contact is saved as it is:
-        // the Medical POS opens patients registered with their CNIC only in this form
-        if (!partnerId && !mobile_no.trim()) {
-            return this.popup.add(ErrorPopup, {
-                title: _t("Validation Error"),
-                body: _t("Mobile Number Is Required"),
-            });
-        }
 
         // a donor needs a Mobile No. or a CNIC (the server checks it too)
         const hasMobile = String(processedChanges.mobile || "").trim();

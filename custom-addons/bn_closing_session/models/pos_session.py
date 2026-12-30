@@ -259,13 +259,18 @@ class PosSession(models.Model):
                 continue
             for slip_type, amount, ref, bank_id in pm_slips:
                 account, label = self._slip_account_label(pm, slip_type)
-                self.env['account.bank.statement.line'].sudo().create({
+                statement_line = self.env['account.bank.statement.line'].sudo().create({
                     'pos_session_id': self.id,
                     'journal_id': pm.journal_id.id,
                     'amount': -amount,
                     'date': fields.Date.context_today(self),
                     'payment_ref': ' - '.join(filter(None, [self.name, label, pm.name, ref])),
                     'counterpart_account_id': account.id,
+                })
+                # the slip: the category account debited, and the bank it is deposited to
+                statement_line.move_id.line_ids.filtered(lambda l: l.account_id == account).write({
+                    'bank_journal_id': bank_id,
+                    'pos_deposit_session_id': self.id,
                 })
 
     def _create_bank_slip_lines(self, slips):
@@ -284,6 +289,7 @@ class PosSession(models.Model):
                     'credit': -amount if amount < 0 else 0.0,
                     'partner_id': False,
                     'bank_journal_id': bank_id,
+                    'pos_deposit_session_id': self.id,
                 })
 
     def _create_bank_payment_moves(self, data):

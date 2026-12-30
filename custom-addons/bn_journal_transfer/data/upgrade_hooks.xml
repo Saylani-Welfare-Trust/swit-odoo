@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <function model="journal.transfer" name="_split_description"/>
+    <function model="journal.transfer" name="_bn_fix_cheque_and_account"/>
 </odoo>

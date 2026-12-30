@@ -6,6 +6,10 @@ class AccountMoveLine(models.Model):
 
 
     bank_journal_id = fields.Many2one('account.journal', string='Bank')
+    # a deposit slip of a session's closing (cash or bank): Journal Transfer
+    # moves it from this item's account to its bank
+    pos_deposit_session_id = fields.Many2one('pos.session', string='Deposit Slip of Session',
+                                             index='btree_not_null', copy=False, readonly=True)
 
     def reconcile(self):
         # A POS session's closing entry stays in draft until Accounts post it;
