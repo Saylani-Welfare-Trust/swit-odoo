@@ -13,6 +13,8 @@ export class ShariahDashboard extends Component {
         this.trendRef = useRef("trendChart");
         this.inflowRef = useRef("inflowChart");
         this.outflowRef = useRef("outflowChart");
+        this.segmentRef = useRef("segmentChart");
+        this.planName = this.constructor.planName || "Segment";
 
         const today = new Date();
         this.state = useState({
@@ -23,6 +25,8 @@ export class ShariahDashboard extends Component {
             active_preset: "ytd",
             analytic_id: false,
             segments: [],
+            selected_id: false,
+            path: [],
         });
 
         this.charts = {};
@@ -43,6 +47,12 @@ export class ShariahDashboard extends Component {
         });
     }
 
+    get dashboardTitle() {
+        return this.planName === "Segment"
+            ? "Shariah Law Fund Management"
+            : "Shariah Location Fund Management";
+    }
+
     _iso(d) {
         const y = d.getFullYear();
         const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -61,7 +71,7 @@ export class ShariahDashboard extends Component {
     async fetch_dropdowns() {
         try {
             // the segments with Shariah figures that the user may see
-            const segments = await this.orm.call("shariah.dashboard", "get_segments", []);
+            const segments = await this.orm.call("shariah.dashboard", "get_segments", [this.planName]);
             this.state.segments = segments;
         } catch (err) {
             console.error("Failed to load segments:", err);
@@ -77,7 +87,8 @@ export class ShariahDashboard extends Component {
                 [
                     this.state.date_from || false, 
                     this.state.date_to || false, 
-                    this.state.analytic_id || false
+                    this.state.selected_id || false,
+                    this.planName
                 ]
             );
         } catch (err) {
@@ -91,7 +102,7 @@ export class ShariahDashboard extends Component {
     async applyFilter(ev) {
         if (ev.target.name === "date_from") this.state.date_from = ev.target.value;
         else if (ev.target.name === "date_to") this.state.date_to = ev.target.value;
-        else if (ev.target.name === "analytic_id") this.state.analytic_id = ev.target.value ? parseInt(ev.target.value, 10) : false;
+        
         this.state.active_preset = null;
         await this.loadData();
     }
@@ -126,15 +137,36 @@ export class ShariahDashboard extends Component {
         await this.loadData();
     }
 
+
+    openNode(node) {
+        this.state.path.push({ id: node.id, name: node.name });
+        this.state.selected_id = node.id;
+        return this.loadData();
+    }
+
+    goToLevel(index) {
+        this.state.path = this.state.path.slice(0, index + 1);
+        this.state.selected_id = this.state.path.length
+            ? this.state.path[this.state.path.length - 1].id : false;
+        return this.loadData();
+    }
+
+    get currentNodes() {
+        const parentId = this.state.selected_id || false;
+        return (this.state.data?.segments || []).filter(
+            (node) => (node.parent_id || false) === parentId
+        );
+    }
+
+    get rootNodes() {
+        return (this.state.data?.segments || []).filter((node) => !node.parent_id);
+    }
+
     refresh() { return this.loadData(); }
     print() { printDashboardElement(this.el, "Dashboard Report"); }
 
     get visibleSegments() {
-        // Segment Balances should show only segments with a non-zero closing balance.
-        // Keep negative balances visible; hide only exact zero / empty values.
-        return (this.state.data?.segments || []).filter(
-            (segment) => Number(segment.closing_balance || 0) !== 0
-        );
+        return this.currentNodes;
     }
 
     formatCurrency(v) {
@@ -220,10 +252,42 @@ export class ShariahDashboard extends Component {
                 options: { responsive: true, maintainAspectRatio: false, cutout: "70%", plugins: { legend: { position: "right" } } },
             });
         }
+
+        // Main-plan chart: top-level Segment or Location balances (e.g. Nafia/Wajiba).
+        if (this.segmentRef.el) {
+            const roots = this.currentNodes;
+            this.charts.segment = new Chart(this.segmentRef.el, {
+                type: "bar",
+                data: {
+                    labels: roots.map((x) => x.name),
+                    datasets: [{
+                        label: "Closing Balance",
+                        data: roots.map((x) => x.closing_balance),
+                        backgroundColor: "#4776a8",
+                        borderRadius: 4,
+                    }],
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: false, title: { display: true, text: "Amount (Rs)" } } },
+                },
+            });
+        }
     }
     printDashboard() { printDashboardElement(this.el, "Dashboard Report"); }
 
 }
 
 ShariahDashboard.template = "bn_dashboard.ShariahDashboardTemplate";
-registry.category("actions").add("shariah_dashboard", ShariahDashboard);
+
+export class ShariahSegmentDashboard extends ShariahDashboard {}
+ShariahSegmentDashboard.planName = "Segment";
+ShariahSegmentDashboard.template = "bn_dashboard.ShariahDashboardTemplate";
+
+export class ShariahLocationDashboard extends ShariahDashboard {}
+ShariahLocationDashboard.planName = "Location";
+ShariahLocationDashboard.template = "bn_dashboard.ShariahDashboardTemplate";
+
+registry.category("actions").add("shariah_dashboard", ShariahSegmentDashboard);
+registry.category("actions").add("shariah_location_dashboard", ShariahLocationDashboard);

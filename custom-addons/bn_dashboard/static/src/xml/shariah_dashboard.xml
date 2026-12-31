@@ -12,7 +12,7 @@
             <button type="button" class="btn btn-outline-secondary btn-sm o_bn_dashboard_print_button mb-2" t-on-click="printDashboard"><i class="fa fa-print me-1"/>Print</button>
 
             <div class="d-flex justify-content-between align-items-center mb-3 d-print-none">
-                <h2 class="m-0">Shariah Law Dashboard</h2>
+                <h2 class="m-0"><t t-esc="dashboardTitle"/></h2>
                 <div class="d-flex gap-2">
                     <button class="btn btn-outline-secondary btn-sm" t-on-click="refresh"><i class="fa fa-refresh"/> Refresh</button>
                     <button class="btn btn-outline-secondary btn-sm" t-on-click="print"><i class="fa fa-print"/> Print</button>
@@ -36,14 +36,7 @@
                             <input type="date" class="form-control form-control-sm" name="date_from" t-model="state.date_from" t-on-change="applyFilter"/>
                             <label class="fw-bold m-0 small">To:</label>
                             <input type="date" class="form-control form-control-sm" name="date_to" t-model="state.date_to" t-on-change="applyFilter"/>
-                            
-                            <label class="fw-bold m-0 small ms-2">Segment:</label>
-                            <select class="form-select form-select-sm" style="width: auto;" name="analytic_id" t-model="state.analytic_id" t-on-change="applyFilter">
-                                <option value="">All</option>
-                                <t t-foreach="state.segments" t-as="s" t-key="s.id">
-                                    <option t-att-value="s.id" t-esc="s.name"/>
-                                </t>
-                            </select>
+
                         </div>
                     </div>
                 </div>
@@ -84,6 +77,20 @@
                     </div>
                 </div>
 
+                <!-- Main Segment / Location comparison -->
+                <div class="row g-3 mb-4">
+                    <div class="col-12">
+                        <div class="card shadow-sm border-0">
+                            <div class="card-header bg-white fw-bold">
+                                <t t-esc="planName"/> Balances by Current Level
+                            </div>
+                            <div class="card-body" style="position: relative; height: 260px;">
+                                <canvas t-ref="segmentChart"/>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Charts -->
                 <div class="row g-3 mb-4">
                     <div class="col-lg-6">
@@ -116,13 +123,22 @@
                 <div class="row g-3">
                     <div class="col-lg-8">
                         <div class="card shadow-sm border-0 h-100">
-                            <div class="card-header bg-white fw-bold">Segment Balances</div>
+                            <div class="card-header bg-white fw-bold">
+                                <t t-esc="planName"/> Balances
+                                <div class="small fw-normal mt-2">
+                                    <a href="#" t-on-click.prevent="() => goToLevel(-1)">Main <t t-esc="planName"/></a>
+                                    <t t-foreach="state.path" t-as="crumb" t-key="crumb.id">
+                                        <span class="mx-1 text-muted">/</span>
+                                        <a href="#" t-on-click.prevent="() => goToLevel(crumb_index)" t-esc="crumb.name"/>
+                                    </t>
+                                </div>
+                            </div>
                             <div class="card-body p-0">
-                                <div t-if="!visibleSegments.length" class="text-center text-muted p-4">No segments with a non-zero closing balance.</div>
+                                <div t-if="!visibleSegments.length" class="text-center text-muted p-4">No child analytic accounts found at this level.</div>
                                 <table t-else="" class="table table-hover align-middle mb-0">
                                     <thead class="table-light">
                                         <tr>
-                                            <th>Segment</th>
+                                            <th><t t-esc="planName"/> / Child Account</th>
                                             <th class="text-end">Inflows</th>
                                             <th class="text-end">Outflows</th>
                                             <th class="text-end">Closing Balance</th>
@@ -130,7 +146,12 @@
                                     </thead>
                                     <tbody>
                                         <tr t-foreach="visibleSegments" t-as="seg" t-key="seg.id">
-                                            <td class="fw-bold"><t t-esc="seg.name"/></td>
+                                            <td class="fw-bold">
+                                                <button type="button" class="btn btn-link p-0 text-start fw-bold"
+                                                        t-on-click="() => openNode(seg)">
+                                                    <t t-esc="seg.name"/> <i class="fa fa-chevron-right ms-1 text-muted"/>
+                                                </button>
+                                            </td>
                                             <td class="text-end text-success">Rs <t t-esc="formatCurrency(seg.inflow)"/></td>
                                             <td class="text-end text-danger">Rs <t t-esc="formatCurrency(seg.outflow)"/></td>
                                             <td class="text-end fw-bold text-primary">Rs <t t-esc="formatCurrency(seg.closing_balance)"/></td>

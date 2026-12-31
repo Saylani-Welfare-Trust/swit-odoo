@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-
 from dateutil.relativedelta import relativedelta
 
 from odoo import _, api, fields, models
@@ -7,104 +6,102 @@ from odoo.exceptions import AccessError
 
 SHARIAH_GROUP = 'bn_dashboard.group_shariah_dashboard_user'
 INFLOW_FIELDS = ('pos_donation_amount', 'api_donation_amount', 'dik_amount')
-# outflows are stored as negative amounts
 OUTFLOW_FIELDS = ('po_amount', 'welfare_amount', 'microfinance_amount', 'expense_amount')
 
 
 class ShariahDashboard(models.AbstractModel):
-    """Figures of the Shariah Law Dashboard (no records of its own)."""
+    """Shared data provider for Segment and Location fund dashboards."""
     _name = 'shariah.dashboard'
-    _description = 'Shariah Law Dashboard'
+    _description = 'Shariah Fund Dashboard'
 
     @api.model
     def _check_access(self):
-        if not (self.env.su or self.env.user.has_group(SHARIAH_GROUP) or self.env.user.has_group('base.group_system')):
-            raise AccessError(_("You are not allowed to see the Shariah Law Dashboard."))
+        if not (self.env.su or self.env.user.has_group(SHARIAH_GROUP)
+                or self.env.user.has_group('base.group_system')):
+            raise AccessError(_("You are not allowed to see the Shariah Fund Dashboard."))
+
+    @api.model
+    def _plan_domain(self, plan_name):
+        if plan_name not in ('Segment', 'Location'):
+            raise AccessError(_("Invalid analytic plan for this dashboard."))
+        return [('plan_id.name', '=', plan_name)]
 
     @api.model
     def _allowed_segments(self):
-        """The segments the user may see (Users > Shariah Dashboard Segments, with
-        everything under them); False = every segment."""
         allowed = self.env.user.sudo().shariah_analytic_ids
         if not allowed:
             return False
-        return self.env['account.analytic.account'].sudo().search([('id', 'child_of', allowed.ids)])
+        return self.env['account.analytic.account'].sudo().search(
+            [('id', 'child_of', allowed.ids)])
 
     @api.model
-    def get_segments(self):
-        """The segments offered in the dashboard's filter: those with Shariah Law
-        figures, limited to the user's allowed segments."""
+    def get_segments(self, plan_name='Segment'):
+        """Return analytic accounts in the requested plan for the optional selector."""
         self._check_access()
-        accounts = self.env['shariah.law'].sudo()._read_group([], ['analytic_account_id'])
-        accounts = self.env['account.analytic.account'].sudo().browse(
-            [account.id for account, in accounts if account]).sorted('name')
-        allowed = self._allowed_segments()
+        Account = self.env['account.analytic.account'].sudo()
+        accounts = Account.search(self._plan_domain(plan_name), order='name')
+        allowed = self._allowed_segments() if plan_name == 'Segment' else False
         if allowed is not False:
             accounts &= allowed
-        return [{'id': account.id, 'name': account.display_name} for account in accounts]
+        return [{'id': a.id, 'name': a.display_name, 'parent_id': a.parent_id.id or False}
+                for a in accounts]
 
     @api.model
-    def get_dashboard_data(self, date_from=False, date_to=False, analytic_id=False):
-        """Inflows, outflows, transfers and closing balances of the period, for one
-        segment (with the segments under it) or all the user's segments. The
-        figures are read as superuser, so the dashboard group and the user's
-        segments are checked here."""
+    def get_dashboard_data(self, date_from=False, date_to=False, analytic_id=False,
+                           plan_name='Segment'):
         self._check_access()
         Law = self.env['shariah.law'].sudo()
         Transfer = self.env['shariah.transfer'].sudo()
         Account = self.env['account.analytic.account'].sudo()
-
+        plan_domain = self._plan_domain(plan_name)
         today = fields.Date.context_today(self)
         date_from = fields.Date.to_date(date_from) or False
         date_to = fields.Date.to_date(date_to) or False
+        date_domain = ([('date', '>=', date_from)] if date_from else []) + (
+            [('date', '<=', date_to)] if date_to else [])
 
-        # ---- segments in scope ----
-        allowed = self._allowed_segments()
+        plan_accounts = Account.search(plan_domain)
+        allowed = self._allowed_segments() if plan_name == 'Segment' else False
+        if allowed is not False:
+            plan_accounts &= allowed
+
         if analytic_id:
-            segments = Account.search([('id', 'child_of', int(analytic_id))])
-            if allowed is not False:
-                if int(analytic_id) not in allowed.ids:
-                    raise AccessError(_("You are not allowed to see this segment."))
-                segments &= allowed
+            selected = Account.browse(int(analytic_id)).exists()
+            if not selected or selected not in plan_accounts:
+                raise AccessError(_("You are not allowed to view this analytic account."))
+            accounts = Account.search([('id', 'child_of', selected.id)])
+            accounts &= plan_accounts
         else:
-            segments = allowed  # False: every segment
+            accounts = plan_accounts
 
-        segment_domain = [('analytic_account_id', 'in', segments.ids)] if segments is not False else []
-        date_domain = ([('date', '>=', date_from)] if date_from else []) + ([('date', '<=', date_to)] if date_to else [])
-        domain = segment_domain + date_domain
-
-        # ---- inflows and outflows of the period ----
+        account_ids = accounts.ids
+        law_domain = [('analytic_account_id', 'in', account_ids)] + date_domain
         aggregates = ['%s:sum' % name for name in INFLOW_FIELDS + OUTFLOW_FIELDS]
-        totals = dict(zip(INFLOW_FIELDS + OUTFLOW_FIELDS, Law._read_group(domain, [], aggregates)[0]))
-        totals = {name: value or 0.0 for name, value in totals.items()}
-        pos, api_amount, dik = (totals[name] for name in INFLOW_FIELDS)
-        po, welfare, micro, expense = (abs(totals[name]) for name in OUTFLOW_FIELDS)
+        grouped = Law._read_group(law_domain, [], aggregates)
+        raw_totals = dict(zip(INFLOW_FIELDS + OUTFLOW_FIELDS, grouped[0] if grouped else []))
+        raw_totals = {key: value or 0.0 for key, value in raw_totals.items()}
+        pos, api_amount, dik = (raw_totals[k] for k in INFLOW_FIELDS)
+        po, welfare, micro, expense = (abs(raw_totals[k]) for k in OUTFLOW_FIELDS)
 
-        # ---- transfers of the period ----
         transfer_domain = [('state', '=', 'posted')] + date_domain
-        if segments is not False:
-            transfer_domain += ['|', ('source_analytic_account_id', 'in', segments.ids),
-                                ('destination_analytic_account_id', 'in', segments.ids)]
-        transfers = Transfer.search(transfer_domain)
-        if segments is not False:
-            # only what crosses the edge of the segments in scope: a move inside them is neither in nor out
-            transfer_in = sum(transfers.filtered(
-                lambda t: t.destination_analytic_account_id in segments
-                and t.source_analytic_account_id not in segments).mapped('amount'))
-            transfer_out = sum(transfers.filtered(
-                lambda t: t.source_analytic_account_id in segments
-                and t.destination_analytic_account_id not in segments).mapped('amount'))
+        if account_ids:
+            transfer_domain += ['|', ('source_analytic_account_id', 'in', account_ids),
+                                ('destination_analytic_account_id', 'in', account_ids)]
         else:
-            # between segments of the trust: they move money, they bring none in or out
-            transfer_in = transfer_out = 0.0
+            transfer_domain += [('id', '=', 0)]
+        transfers = Transfer.search(transfer_domain)
+        account_set = Account.browse(account_ids)
+        transfer_in = sum(transfers.filtered(
+            lambda t: t.destination_analytic_account_id in account_set
+            and t.source_analytic_account_id not in account_set).mapped('amount'))
+        transfer_out = sum(transfers.filtered(
+            lambda t: t.source_analytic_account_id in account_set
+            and t.destination_analytic_account_id not in account_set).mapped('amount'))
 
-        # ---- closing balance: the last figure of each segment up to the end of the period ----
-        # (one row per segment, in the database: the daily figures can be many)
+        # Latest closing balance for each analytic account up to the selected end date.
         Law.flush_model(['analytic_account_id', 'date', 'closing_balance'])
-        where, params = ['analytic_account_id IS NOT NULL'], []
-        if segments is not False:
-            where.append('analytic_account_id = ANY(%s)')
-            params.append(segments.ids or [0])
+        where = ['analytic_account_id = ANY(%s)']
+        params = [account_ids or [0]]
         if date_to:
             where.append('date <= %s')
             params.append(date_to)
@@ -114,41 +111,58 @@ class ShariahDashboard(models.AbstractModel):
              WHERE %s
           ORDER BY analytic_account_id, date DESC, id DESC
         """ % ' AND '.join(where), params)
-        latest = {Account.browse(account_id): balance or 0.0 for account_id, balance in self.env.cr.fetchall()}
+        latest = {account_id: (balance or 0.0)
+                  for account_id, balance in self.env.cr.fetchall()}
         total_closing = sum(latest.values())
 
-        # ---- trend: last 12 months ----
+        # Monthly trend for the requested plan/subtree.
         first_this_month = today.replace(day=1)
         start = first_this_month - relativedelta(months=11)
-        monthly = Law._read_group(segment_domain + [('date', '>=', start), ('date', '<=', today)],
-                                  ['date:month'], aggregates)
+        monthly = Law._read_group(
+            [('analytic_account_id', 'in', account_ids)] +
+            [('date', '>=', start), ('date', '<=', today)],
+            ['date:month'], aggregates)
         by_month = {month: values for month, *values in monthly}
         trend = []
         for i in range(12):
             month = start + relativedelta(months=i)
-            values = dict(zip(INFLOW_FIELDS + OUTFLOW_FIELDS, by_month.get(month) or [0.0] * len(aggregates)))
+            values = dict(zip(INFLOW_FIELDS + OUTFLOW_FIELDS,
+                              by_month.get(month) or [0.0] * len(aggregates)))
             trend.append({
                 'label': month.strftime('%b %y'),
-                'inflow': sum(values[name] or 0.0 for name in INFLOW_FIELDS),
-                'outflow': abs(sum(values[name] or 0.0 for name in OUTFLOW_FIELDS)),
+                'inflow': sum(values[k] or 0.0 for k in INFLOW_FIELDS),
+                'outflow': abs(sum(values[k] or 0.0 for k in OUTFLOW_FIELDS)),
             })
 
-        # ---- by segment ----
-        per_segment = Law._read_group(domain, ['analytic_account_id'], aggregates)
-        flows = {account: values for account, *values in per_segment}
-        segments_data = []
-        for account in set(flows) | set(latest):
-            values = dict(zip(INFLOW_FIELDS + OUTFLOW_FIELDS, flows.get(account) or [0.0] * len(aggregates)))
-            segments_data.append({
+        per_account = Law._read_group(law_domain, ['analytic_account_id'], aggregates)
+        flows = {account.id: dict(zip(INFLOW_FIELDS + OUTFLOW_FIELDS, values))
+                 for account, *values in per_account if account}
+
+        # Each node displays its own values plus all descendants, enabling accurate
+        # parent totals and drill-down from Main Segment/Location to L2/L3/L4.
+        nodes = []
+        for account in accounts:
+            descendant_ids = Account.search([
+                ('id', 'child_of', account.id), ('id', 'in', account_ids)
+            ]).ids
+            inflow = outflow = closing = 0.0
+            for descendant_id in descendant_ids:
+                vals = flows.get(descendant_id, {})
+                inflow += sum(vals.get(k) or 0.0 for k in INFLOW_FIELDS)
+                outflow += abs(sum(vals.get(k) or 0.0 for k in OUTFLOW_FIELDS))
+                closing += latest.get(descendant_id, 0.0)
+            nodes.append({
                 'id': account.id,
                 'name': account.display_name,
-                'inflow': sum(values[name] or 0.0 for name in INFLOW_FIELDS),
-                'outflow': abs(sum(values[name] or 0.0 for name in OUTFLOW_FIELDS)),
-                'closing_balance': latest.get(account, 0.0),
+                'parent_id': account.parent_id.id if account.parent_id in accounts else False,
+                'inflow': inflow,
+                'outflow': outflow,
+                'closing_balance': closing,
             })
-        segments_data.sort(key=lambda item: item['closing_balance'], reverse=True)
+        nodes.sort(key=lambda row: row['name'].lower())
 
         return {
+            'plan_name': plan_name,
             'kpis': {
                 'total_closing': total_closing,
                 'total_inflow': pos + api_amount + dik + transfer_in,
@@ -168,10 +182,9 @@ class ShariahDashboard(models.AbstractModel):
                 {'label': _('Transfers Out'), 'amount': transfer_out, 'color': '#343a40'},
             ],
             'trend': trend,
-            'segments': segments_data,
+            'segments': nodes,
             'recent_transfers': [{
-                'id': t.id,
-                'date': fields.Date.to_string(t.date),
+                'id': t.id, 'date': fields.Date.to_string(t.date),
                 'source': t.source_analytic_account_id.display_name,
                 'destination': t.destination_analytic_account_id.display_name,
                 'amount': t.amount,

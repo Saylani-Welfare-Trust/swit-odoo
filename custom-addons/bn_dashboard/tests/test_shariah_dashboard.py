@@ -11,11 +11,13 @@ class TestShariahDashboard(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         env = cls.env
-        plan = env['account.analytic.plan'].create({'name': 'SD Segment'})
+        plan = env['account.analytic.plan'].create({'name': 'Segment'})
         Account = env['account.analytic.account']
         cls.zakat = Account.create({'name': 'SD Zakat', 'plan_id': plan.id})
         cls.zakat_food = Account.create({'name': 'SD Zakat Food', 'plan_id': plan.id, 'parent_id': cls.zakat.id})
         cls.sadqa = Account.create({'name': 'SD Sadqa', 'plan_id': plan.id})
+        location_plan = env['account.analytic.plan'].create({'name': 'Location'})
+        cls.location = Account.create({'name': 'SD Quetta Location', 'plan_id': location_plan.id})
         Law = env['shariah.law']
         Law.create([
             {'analytic_account_id': cls.zakat.id, 'date': date(2026, 3, 1), 'pos_donation_amount': 100,
@@ -25,6 +27,7 @@ class TestShariahDashboard(TransactionCase):
             {'analytic_account_id': cls.sadqa.id, 'date': date(2026, 3, 2), 'pos_donation_amount': 500,
              'welfare_amount': -200},
             {'analytic_account_id': cls.sadqa.id, 'date': date(2026, 5, 1), 'pos_donation_amount': 999},
+            {'analytic_account_id': cls.location.id, 'date': date(2026, 3, 2), 'pos_donation_amount': 700},
         ])
         env['shariah.transfer'].create([
             {'date': date(2026, 3, 2), 'source_analytic_account_id': cls.sadqa.id,
@@ -78,6 +81,17 @@ class TestShariahDashboard(TransactionCase):
         self.assertEqual(inflows['Transfers In'], 0, "transfers between segments bring nothing in")
         names = {row['name'] for row in data['segments']}
         self.assertTrue({'SD Zakat', 'SD Sadqa'} <= {n.split(' / ')[-1] for n in names})
+
+    def test_plan_isolation(self):
+        segment_data = self.env['shariah.dashboard'].with_user(self.viewer).get_dashboard_data(
+            '2026-03-01', '2026-03-31', False, 'Segment')
+        location_data = self.env['shariah.dashboard'].with_user(self.viewer).get_dashboard_data(
+            '2026-03-01', '2026-03-31', False, 'Location')
+        segment_ids = {row['id'] for row in segment_data['segments']}
+        location_ids = {row['id'] for row in location_data['segments']}
+        self.assertNotIn(self.location.id, segment_ids)
+        self.assertEqual(location_ids, {self.location.id})
+        self.assertEqual(location_data['kpis']['total_inflow'], 700)
 
     def test_allowed_segments(self):
         data = self._data(self.zakat_viewer)
