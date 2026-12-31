@@ -115,10 +115,10 @@
                             <div class="card-header bg-white fw-bold">
                                 <t t-esc="planName"/> Balances
                                 <div class="small fw-normal mt-2">
-                                    <a href="#" t-on-click.prevent="() => goToLevel(-1)">Main <t t-esc="planName"/></a>
+                                    <a href="#" data-level="-1" t-on-click.prevent="goToLevel">Main <t t-esc="planName"/></a>
                                     <t t-foreach="state.path" t-as="crumb" t-key="crumb.id">
                                         <span class="mx-1 text-muted">/</span>
-                                        <a href="#" t-on-click.prevent="() => goToLevel(crumb_index)" t-esc="crumb.name"/>
+                                        <a href="#" t-att-data-level="crumb_index" t-on-click.prevent="goToLevel" t-esc="crumb.name"/>
                                     </t>
                                 </div>
                             </div>

@@ -27,6 +27,12 @@ export class ShariahDashboard extends Component {
             path: [],
         });
 
+        // Bind OWL template callbacks as instance arrow functions. In this
+        // dashboard's Odoo asset/compiler context, prototype-method callbacks
+        // can be invoked without the component as `this`.
+        this.openNode = (ev) => this._openNode(ev);
+        this.goToLevel = (ev) => this._goToLevel(ev);
+
         this.charts = {};
 
         onWillStart(async () => {
@@ -138,7 +144,7 @@ export class ShariahDashboard extends Component {
 
     // OWL event handlers pass the DOM event. Resolve the clicked analytic node
     // from the current payload instead of relying on a template closure variable.
-    openNode(ev) {
+    _openNode(ev) {
         const rawId = ev?.currentTarget?.dataset?.nodeId;
         const nodeId = Number(rawId);
         if (!Number.isInteger(nodeId) || nodeId <= 0) {
@@ -157,8 +163,18 @@ export class ShariahDashboard extends Component {
         return this.loadData();
     }
 
-    goToLevel(index) {
-        this.state.path = this.state.path.slice(0, index + 1);
+    // Handle breadcrumb clicks through the DOM event. Avoid inline arrow
+    // expressions in the QWeb template, which can lose the component context
+    // and leave `this` undefined when accessing this.state.
+    _goToLevel(ev) {
+        const rawLevel = ev?.currentTarget?.dataset?.level;
+        const level = Number(rawLevel);
+        if (!Number.isInteger(level) || level < -1) {
+            console.warn("Shariah dashboard: invalid breadcrumb level", rawLevel);
+            return;
+        }
+        const safeLevel = Math.min(level, this.state.path.length - 1);
+        this.state.path = this.state.path.slice(0, safeLevel + 1);
         this.state.selected_id = this.state.path.length
             ? this.state.path[this.state.path.length - 1].id : false;
         return this.loadData();
