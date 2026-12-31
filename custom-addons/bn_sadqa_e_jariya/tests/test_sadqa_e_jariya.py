@@ -459,3 +459,140 @@ class TestSadqaEJariya(TransactionCase):
             with self.assertRaisesRegex(UserError, 'one at a time'):
                 (a1 | b).action_reset_portal_password()
             portal.assert_not_called()
+
+    def test_send_form_from_list(self):
+        """Send Form on several applications (list): only completed ones are sent, one that misses
+        a field or that the portal refuses does not stop the others, a login that cannot be sent
+        stops the rest; a donee with two applications keeps one login."""
+        from unittest.mock import patch
+        self.env.company.write({'send_sms': True, 'send_whatsapp': False,
+                                'institution_portal_email_domain': 'portal.test'})
+        self.user.email = 'sq_user@test.example'   # the chatter needs the author's email
+        Application = self.env['sadqa.jariya']
+
+        def application(name, mobile, state='completed', donee=None, **vals):
+            if not donee:
+                donee = self._institution(name)
+                donee.write({'mobile': mobile, 'cnic_no': '42101-%s-1' % mobile[-7:]})
+            rec = Application.create(dict({'donee_id': donee.id, 'institution_category': 'masjid'}, **vals))
+            rec.sudo().state = state
+            return rec
+
+        a1 = application('Bulk Masjid A', '3002220001')
+        a2 = application('', '', donee=a1.donee_id)
+        b = application('Bulk Masjid B', '3002220002')
+        no_type = application('Bulk Masjid C', '3002220003', institution_category=False)
+        draft = application('Bulk Masjid D', '3002220004', state='draft')
+        Model, SMS = type(Application), type(self.env['sms.service'])
+
+        def created(operation, payload):
+            return {'id': 'P-%s' % payload['odooId'], 'status': 'form_sent'}
+        with patch.object(Model, '_portal_call', side_effect=created) as portal, \
+                patch.object(SMS, 'send_sms', return_value=True) as sms:
+            action = (a1 | a2 | b | no_type | draft).with_user(self.user).action_send_institution_form()
+        self.assertEqual([call[0][1]['odooId'] for call in portal.call_args_list], [a1.id, a2.id, b.id])
+        self.assertEqual(sms.call_count, 3)
+        self.assertEqual((a1 | a2 | b).mapped('state'), ['form_sent'] * 3)
+        self.assertEqual((no_type | draft).mapped('state'), ['completed', 'draft'])
+        self.assertEqual(a1.portal_application_id, 'P-%s' % a1.id)
+        # one login per donee: the second application reuses it, the kept password stays
+        login, password = a1.donee_id.sadqa_portal_login, a1.donee_id.sudo().sadqa_portal_password
+        self.assertTrue(login.endswith('@portal.test'))
+        self.assertEqual(portal.call_args_list[1][0][1]['credentials']['email'], login)
+        self.assertEqual(portal.call_args_list[0][0][1]['credentials']['password'], password)
+        self.assertIn('Use your existing password', sms.call_args_list[1][0][1])
+        self.assertEqual(action['params']['type'], 'warning')
+        self.assertIn('3 application(s)', action['params']['message'])
+        self.assertIn('1 application(s) left out', action['params']['message'])
+        self.assertIn('%s (Bulk Masjid C)' % no_type.name, action['params']['message'])
+
+        # the portal refuses one: the other is still sent
+        c1, c2 = application('Bulk Masjid E', '3002220005'), application('Bulk Masjid F', '3002220006')
+
+        def refuse_c1(operation, payload):
+            if payload['odooId'] == c1.id:
+                raise UserError('CONFLICT already exists')
+            return {}
+        with patch.object(Model, '_portal_call', side_effect=refuse_c1), \
+                patch.object(SMS, 'send_sms', return_value=True) as sms:
+            action = (c1 | c2).with_user(self.user).action_send_institution_form()
+        self.assertEqual((c1.state, c2.state), ('completed', 'form_sent'))
+        self.assertEqual(sms.call_count, 1)
+        self.assertTrue(action['params']['sticky'])
+        self.assertIn('CONFLICT already exists', action['params']['message'])
+
+        # SMS down: the first form stays sent (Reset Portal Password), the rest is not sent
+        d1, d2 = application('Bulk Masjid G', '3002220007'), application('Bulk Masjid H', '3002220008')
+        with patch.object(Model, '_portal_call', return_value={}) as portal, \
+                patch.object(SMS, 'send_sms', side_effect=Exception('gateway down')):
+            action = (d1 | d2).with_user(self.user).action_send_institution_form()
+        portal.assert_called_once()
+        self.assertEqual((d1.state, d2.state), ('form_sent', 'completed'))
+        self.assertIn('gateway down', action['params']['message'])
+        self.assertIn('Stopped, not sent: %s' % d2.name, action['params']['message'])
+
+        # nothing completed / messaging off: refused before the portal is called
+        with patch.object(Model, '_portal_call') as portal:
+            with self.assertRaisesRegex(UserError, 'None of the selected applications is completed'):
+                (a1 | draft).action_send_institution_form()
+            self.env.company.send_sms = False
+            with self.assertRaisesRegex(UserError, 'one at a time'):
+                (no_type | d2).action_send_institution_form()
+            portal.assert_not_called()
+
+        # the list shows the button to the Sadqa e Jariya user
+        view = self.env.ref('bn_sadqa_e_jariya.sadqa_jariya_view_tree')
+        arch = etree.fromstring(Application.with_user(self.user).get_views([(view.id, 'tree')])['views']['tree']['arch'])
+        self.assertTrue(arch.xpath('//header/button[@name="action_send_institution_form"]'))
+
+    def test_hod_lines_take_the_bank_category_after_a_rename(self):
+        """HOD lines get the module's own Bank category (by xml id), renamed or not."""
+        bank = self.env.ref('bn_sadqa_e_jariya.disbursement_category_cash')
+        bank.name = 'Bank Transfer'
+        self.env['product.product'].create({'name': 'SJ HOD T', 'is_sadqa_jariya_hod': True})
+        application = self.env['sadqa.jariya'].create({'donee_id': self._institution('SJ Bank Inst').id})
+        application._add_hod_lines()
+        hod = application.line_ids.filtered('is_hod')
+        self.assertTrue(hod)
+        self.assertEqual(hod.disbursement_category_id, bank)
+
+    def test_in_kind_delivery_source_chosen_on_the_transfer(self):
+        """An In Kind line has a Warehouse and Source Location (the user's lists;
+        it starts with the warehouse holding the goods): its delivery leaves from
+        there; the storekeeper may change the source on the transfer (the line
+        follows); done disburses, cancelled goes back to Draft."""
+        self.assertIn('source_location_id', self.env['sadqa.jariya.line']._fields)
+        plan = self.env['account.analytic.plan'].search([('name', '=', 'Location')], limit=1) \
+            or self.env['account.analytic.plan'].create({'name': 'Location'})
+        branch = self.env['account.analytic.account'].create({'name': 'SJ Branch', 'plan_id': plan.id})
+        warehouse = self.env['stock.warehouse'].create({'name': 'SJ WH', 'code': 'SJW', 'node_id': branch.id})
+        shelf = self.env['stock.location'].create({'name': 'SJ Shelf', 'location_id': warehouse.lot_stock_id.id})
+        product = self.env['product.product'].create({'name': 'SJ Fan', 'detailed_type': 'product'})
+        product.product_tmpl_id.is_sadqa_jariya = True
+        self.env['stock.quant']._update_available_quantity(product, warehouse.lot_stock_id, 5)
+        self.env['stock.quant']._update_available_quantity(product, shelf, 5)
+        application = self.env['sadqa.jariya'].create({'donee_id': self._institution('Kind Masjid').id})
+        in_kind = self.env.ref('bn_sadqa_e_jariya.disbursement_category_in_kind')
+        line = self.env['sadqa.jariya.line'].create({
+            'application_id': application.id, 'product_id': product.id, 'quantity': 3,
+            'disbursement_category_id': in_kind.id, 'analytic_account_id': branch.id})
+        self.assertEqual(line.warehouse_id, warehouse)
+        line.source_location_id = shelf
+        line.action_delivered()
+        picking = self.env['stock.picking'].search([('sadqa_jariya_line_id', '=', line.id)])
+        self.assertEqual(picking.picking_type_id.warehouse_id, warehouse)
+        self.assertEqual(picking.location_id, shelf, 'from the line\'s Source Location')
+        picking.location_id = warehouse.lot_stock_id
+        self.assertEqual(line.source_location_id, warehouse.lot_stock_id, 'the line follows its transfer')
+        self.assertEqual(picking.state, 'assigned')
+        self.assertEqual(line.state, 'delivered')
+        picking.action_cancel()
+        self.assertEqual(line.state, 'draft', 'cancelled: delivered again')
+        line.action_delivered()
+        picking = self.env['stock.picking'].search([('sadqa_jariya_line_id', '=', line.id), ('state', '!=', 'cancel')])
+        picking.location_id = shelf
+        self.assertEqual(picking.move_line_ids.location_id, shelf)
+        picking.button_validate()
+        self.assertEqual(picking.state, 'done')
+        self.assertEqual(product.with_context(location=shelf.id).qty_available, 2)
+        self.assertEqual(line.state, 'disbursed')
