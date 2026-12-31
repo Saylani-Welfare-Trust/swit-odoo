@@ -115,6 +115,12 @@ class AccountTrialBalance(models.TransientModel):
             end_total_debit = diff_credit_debit if diff_credit_debit > 0 else 0.0
             end_total_credit = abs(diff_credit_debit) if diff_credit_debit < 0 else 0.0
 
+            # Skip accounts with no movement and no balance at all.
+            if not any((initial_total_debit, initial_total_credit,
+                        total_debit, total_credit,
+                        end_total_debit, end_total_credit)):
+                continue
+
             internal_group, internal_group_order, group_label, group_order = _group_info(account.account_type)
 
             move_line_list.append({
