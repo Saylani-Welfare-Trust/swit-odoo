@@ -47,7 +47,8 @@ class PurchaseDashboard(models.TransientModel):
             date_to = fields.Date.to_date(date_to)
 
         if not date_from or not date_to:
-            date_from, date_to = get_fiscal_year(today)
+            # Dashboard default: rolling last 30 calendar days, including today.
+            date_from, date_to = today - datetime.timedelta(days=29), today
 
         return date_from, date_to
 
@@ -211,6 +212,42 @@ class PurchaseDashboard(models.TransientModel):
                 'amount_raw': amt,
             })
 
+        # ---- Purchase status change history (chatter tracking) ----
+        status_history = []
+        if 'mail.message' in self.env:
+            # Filter history by the date of the status change, not the PO creation
+            # date, so older purchase orders changed during this period are included.
+            history_order_domain = [('company_id', '=', company.id)]
+            if vendor_id:
+                try:
+                    history_order_domain.append(('partner_id', '=', int(vendor_id)))
+                except (ValueError, TypeError):
+                    pass
+            history_orders = self._allowed_order_ids_for_user(Order.search(history_order_domain))
+            Message = self.env['mail.message']
+            history_domain = [
+                ('model', '=', 'purchase.order'),
+                ('res_id', 'in', history_orders.ids),
+                ('date', '>=', datetime.datetime.combine(date_from, datetime.time.min)),
+                ('date', '<=', datetime.datetime.combine(date_to, datetime.time.max)),
+                ('tracking_value_ids.field_id.name', '=', 'state'),
+            ]
+            history_messages = Message.search(history_domain, order='date desc, id desc', limit=500)
+            for message in history_messages:
+                order = history_orders.filtered(lambda o: o.id == message.res_id)[:1]
+                for tracking in message.tracking_value_ids.filtered(lambda v: v.field_id.name == 'state'):
+                    old_state = tracking.old_value_char or tracking.old_value_text or ''
+                    new_state = tracking.new_value_char or tracking.new_value_text or ''
+                    status_history.append({
+                        'date': fields.Datetime.context_timestamp(self, message.date).strftime('%Y-%m-%d %H:%M:%S') if message.date else '',
+                        'order_id': message.res_id,
+                        'order_name': order.name if order else (message.record_name or ''),
+                        'vendor': order.partner_id.display_name if order else '',
+                        'old_state': old_state,
+                        'new_state': new_state,
+                        'user': message.author_id.display_name or '',
+                    })
+
         # ---- Top vendors (ADDED 'id' for drill-down) ----
         vendor_map = {}
         for order in orders:
@@ -322,6 +359,7 @@ class PurchaseDashboard(models.TransientModel):
             'rfq_amount_raw': rfq_amount,
 
             'state_rows': state_rows,
+            'status_history': status_history,
             'top_vendors': top_vendors,
             'top_products': top_products,
             'trend': trend,

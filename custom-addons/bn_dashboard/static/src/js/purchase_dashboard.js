@@ -12,13 +12,18 @@ class PurchaseDashboard extends Component {
         this.action = useService("action");
 
         const today = new Date();
-        const y = today.getFullYear();
+        const start = new Date(today);
+        start.setDate(start.getDate() - 29);
+        const toDateInput = (date) => {
+            const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+            return local.toISOString().slice(0, 10);
+        };
 
         this.state = useState({
             loading: true,
             data: null,
-            date_from: `${y}-01-01`,
-            date_to: `${y}-12-31`,
+            date_from: toDateInput(start),
+            date_to: toDateInput(today),
             states: ["purchase", "done"],
             partner_id: "",
             vendors: [],
@@ -115,6 +120,20 @@ class PurchaseDashboard extends Component {
 
     async onQuickDate(ev) {
         const shortcut = ev.target.dataset.value;
+        if (shortcut === "last-30-days") {
+            const today = new Date();
+            const start = new Date(today);
+            start.setDate(start.getDate() - 29);
+            const toDateInput = (date) => {
+                const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+                return local.toISOString().slice(0, 10);
+            };
+            this.state.date_from = toDateInput(start);
+            this.state.date_to = toDateInput(today);
+            this._shortcut_applied = false;
+            await this.load_data();
+            return;
+        }
         this._shortcut_applied = true;
         await this.orm.call(
             "bn.purchase.dashboard",
@@ -219,6 +238,10 @@ class PurchaseDashboard extends Component {
         return this._doWindowAction(() =>
             this.orm.call("bn.purchase.dashboard", "open_new_rfq_action", [])
         );
+    }
+
+    async openStatusHistoryOrder(orderId) {
+        return this.openOrder(orderId);
     }
 
     async openOrder(orderId) {

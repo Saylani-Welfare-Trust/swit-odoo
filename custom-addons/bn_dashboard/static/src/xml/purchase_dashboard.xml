@@ -23,6 +23,7 @@
                     <div>
                         <label class="form-label small text-muted d-block">Quick</label>
                         <div class="btn-group btn-group-sm">
+                            <button class="btn btn-outline-primary" data-value="last-30-days" t-on-click="onQuickDate">Last 30 Days</button>
                             <button class="btn btn-outline-secondary" data-value="month" t-on-click="onQuickDate">This Month</button>
                             <button class="btn btn-outline-secondary" data-value="quarter" t-on-click="onQuickDate">This Quarter</button>
                             <button class="btn btn-outline-secondary" data-value="year" t-on-click="onQuickDate">This Year</button>
@@ -221,6 +222,45 @@
                                 </table>
                             </div>
                         </div>
+                    </div>
+                </div>
+
+                <!-- ===== Purchase Status History ===== -->
+                <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                        <span class="fw-bold">Purchase Status History</span>
+                        <span class="text-muted small">Changes within the selected date range</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Date / Time</th>
+                                    <th>Purchase Order</th>
+                                    <th>Vendor</th>
+                                    <th>Previous Status</th>
+                                    <th>New Status</th>
+                                    <th>Changed By</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-if="!state.data.status_history.length">
+                                    <td colspan="6" class="text-center text-muted py-3">No tracked status changes found for this date range.</td>
+                                </tr>
+                                <t t-foreach="state.data.status_history" t-as="h" t-key="h_index">
+                                    <tr>
+                                        <td class="text-nowrap" t-esc="h.date"/>
+                                        <td>
+                                            <a href="#" t-on-click.prevent="() => this.openStatusHistoryOrder(h.order_id)" t-esc="h.order_name"/>
+                                        </td>
+                                        <td t-esc="h.vendor"/>
+                                        <td t-esc="h.old_state || '—'"/>
+                                        <td t-esc="h.new_state || '—'"/>
+                                        <td t-esc="h.user"/>
+                                    </tr>
+                                </t>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
 
