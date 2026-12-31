@@ -67,8 +67,8 @@ class ManagementDashboard extends Component {
     }
 
     toggleLivestockAmount() {
-        this.state.livestockShowAmount =
-            !this.state.livestockShowAmount;
+        this.state.livestockShowAmount = !this.state.livestockShowAmount;
+
     }
 
     getLivestockMetricValue(metric) {

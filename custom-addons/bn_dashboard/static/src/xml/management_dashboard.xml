@@ -235,11 +235,32 @@ Loading dashboard figures...
                                                     <div class="o_mgmt_metric_label">
                                                         <t t-esc="metric.label"/>
                                                     </div>
-                                                    <div class="o_mgmt_metric_value" t-esc="metric.value !== undefined ? metric.value : metric.count"/>
-                                                    <div t-if="metric.amount !== undefined" class="o_mgmt_metric_amount">
-                                                        <span class="text-muted">Details</span>
-                                                        <strong t-esc="metric.amount"/>
-                                                    </div>
+
+                                                    <!-- Livestock status metrics: show either quantity OR amount -->
+                                                    <t t-if="card.key === 'livestock' and ['Draft', 'Slaughter', 'Cutting', 'Split', 'Done'].includes(metric.label)">
+
+                                                        <!-- Quantity mode -->
+                                                        <div t-if="!state.livestockShowAmount"
+                                                            class="o_mgmt_metric_value"
+                                                            t-esc="metric.value !== undefined ? metric.value : 0"/>
+
+                                                        <!-- Amount mode -->
+                                                        <div t-else=""
+                                                            class="o_mgmt_metric_value"
+                                                            t-esc="metric.amount !== undefined ? metric.amount : 'Rs. 0.00'"/>
+
+                                                    </t>
+
+                                                    <!-- All other metrics retain their existing behaviour -->
+                                                    <t t-else="">
+                                                        <div class="o_mgmt_metric_value"
+                                                            t-esc="metric.value !== undefined ? metric.value : metric.count"/>
+
+                                                        <div t-if="metric.amount !== undefined" class="o_mgmt_metric_amount">
+                                                            <span class="text-muted">Details</span>
+                                                            <strong t-esc="metric.amount"/>
+                                                        </div>
+                                                    </t>
                                                 </div>
                                             </t>
                                         </t>
