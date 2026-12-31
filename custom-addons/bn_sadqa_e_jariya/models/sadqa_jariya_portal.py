@@ -218,7 +218,27 @@ class SadqaJariya(models.Model):
         return note + (' (%s)' % '; '.join(errors) if errors else '')
 
     def action_send_institution_form(self):
-        """createApplication: the donee gets the form on the portal, with their login by WhatsApp / SMS"""
+        """createApplication: the donee gets the form on the portal, with their login by WhatsApp / SMS.
+        From the list, for every selected application (see _send_institution_forms)"""
+        if len(self) > 1:
+            return self._send_institution_forms()
+        self.ensure_one()
+        login, password_text = self._send_form_on_portal()
+        if not self._portal_login_channel():
+            self.message_post(body=_("📨 Form sent on the portal, login %s given to the donee by hand "
+                                     "(WhatsApp and SMS are switched off).") % login)
+            return self._portal_login_by_hand(_('Send Form'), login, password_text)
+        channel, errors = self._send_form_login(login, password_text)
+        if not channel:
+            return self._show_notification(_('Send Form'), _('Form sent on the portal, but the login could not be sent (%s). '
+                                                             'Use Reset Portal Password.') % '; '.join(errors), 'warning')
+        sent = self._portal_login_sent_note(channel, errors)
+        return self._show_notification(_('Send Form'), _('Form sent, the donee got the portal login %s.') % sent,
+                                       'warning' if errors else 'success')
+
+    def _send_form_on_portal(self):
+        """Check the application and create it on the portal (form_sent). Returns (the donee's login,
+        the password to tell them). Raises UserError before anything is written."""
         self.ensure_one()
         domain = (self.env.company.institution_portal_email_domain or '').strip().lstrip('@')
         if not domain:
@@ -265,23 +285,63 @@ class SadqaJariya(models.Model):
             'portal_application_id': result.get('id') or self.portal_application_id,
             'portal_status': result.get('status'),
         })
-        # The application exists on the portal now: a failed message must not undo it
-        channel = self._portal_login_channel()
-        password_text = password if new_login else _("Use your existing password")
-        if not channel:
-            self.message_post(body=_("📨 Form sent on the portal, login %s given to the donee by hand "
-                                     "(WhatsApp and SMS are switched off).") % login)
-            return self._portal_login_by_hand(_('Send Form'), login, password_text)
+        return login, password if new_login else _("Use your existing password")
+
+    def _send_form_login(self, login, password_text):
+        """After Send Form: the login to the donee, noted on the chatter; returns (channel or None, errors).
+        A failed message is not raised: the application exists on the portal now, it must not be undone"""
+        self.ensure_one()
         channel, errors = self._send_portal_login(login, password_text)
-        if not channel:
+        if channel:
+            self.message_post(body=_("📨 Form sent on the portal, login %s sent %s to %s.") % (
+                login, self._portal_login_sent_note(channel, errors), self.donee_id.mobile))
+        else:
             self.message_post(body=_("⚠️ Form sent on the portal (login %s) but the login could not be sent: %s. "
                                      "Use Reset Portal Password to send the donee a login.") % (login, '; '.join(errors)))
-            return self._show_notification(_('Send Form'), _('Form sent on the portal, but the login could not be sent (%s). '
-                                                             'Use Reset Portal Password.') % '; '.join(errors), 'warning')
-        sent = self._portal_login_sent_note(channel, errors)
-        self.message_post(body=_("📨 Form sent on the portal, login %s sent %s to %s.") % (login, sent, donee.mobile))
-        return self._show_notification(_('Send Form'), _('Form sent, the donee got the portal login %s.') % sent,
-                                       'warning' if errors else 'success')
+        return channel, errors
+
+    def _send_institution_forms(self):
+        """Send Form from the list. Only completed applications are sent (where the form shows the button);
+        an application the portal refuses, or that misses a field, does not stop the others. Stops at the
+        first login that could not be sent, so a WhatsApp / SMS outage does not put every form on the
+        portal without telling the donees."""
+        title = _('Send Form')
+        todo = self.filtered(lambda rec: rec.state == 'completed')
+        if not todo:
+            raise UserError(_("None of the selected applications is completed: only completed applications can be sent the form."))
+        if not self._portal_login_channel():
+            raise UserError(_("WhatsApp and SMS are switched off in Settings: send the forms one at a time, "
+                              "each shows the login to give the donee by hand."))
+        sent, warnings, done = 0, [], self.browse()
+        for rec in todo:
+            done |= rec
+            label = '%s (%s)' % (rec.name, rec.donee_id.name)
+            try:
+                login, password_text = rec._send_form_on_portal()
+            except UserError as e:
+                # checked or refused before anything was written: go on with the others
+                warnings.append(_("%s: %s") % (label, e.args[0]))
+                continue
+            channel, errors = rec._send_form_login(login, password_text)
+            if not channel:
+                warnings.append(_("%s: form sent but the login could not be sent (%s), use Reset Portal Password")
+                                % (label, '; '.join(errors)))
+                break
+            sent += 1
+            if errors:
+                warnings.append(_("%s: login sent %s") % (label, self._portal_login_sent_note(channel, errors)))
+        not_sent = todo - done
+        if not_sent:
+            warnings.append(_("Stopped, not sent: %s") % ', '.join(not_sent.mapped('name')))
+        skipped = len(self) - len(todo)
+        lines = [_("Form sent for %s application(s).") % sent]
+        if skipped:
+            lines.append(_("%s application(s) left out: not completed.") % skipped)
+        lines += warnings
+        # one line: the notification shows no line breaks
+        notification = self._show_notification(title, ' | '.join(lines), 'warning' if warnings else 'success')
+        notification['params']['sticky'] = bool(warnings)
+        return notification
 
     def action_reset_portal_password(self):
         """resetDoneePassword: new password on the portal, sent to the donee by WhatsApp / SMS.
