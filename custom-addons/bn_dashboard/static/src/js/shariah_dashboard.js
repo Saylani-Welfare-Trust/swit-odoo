@@ -10,10 +10,8 @@ export class ShariahDashboard extends Component {
         this.orm = useService("orm");
         this.actionService = useService("action");
 
-        this.trendRef = useRef("trendChart");
-        this.inflowRef = useRef("inflowChart");
-        this.outflowRef = useRef("outflowChart");
         this.segmentRef = useRef("segmentChart");
+        this.flowRef = useRef("segmentFlowChart");
         this.planName = this.constructor.planName || "Segment";
 
         const today = new Date();
@@ -138,8 +136,23 @@ export class ShariahDashboard extends Component {
     }
 
 
-    openNode(node) {
-        this.state.path.push({ id: node.id, name: node.name });
+    // OWL event handlers pass the DOM event. Resolve the clicked analytic node
+    // from the current payload instead of relying on a template closure variable.
+    openNode(ev) {
+        const rawId = ev?.currentTarget?.dataset?.nodeId;
+        const nodeId = Number(rawId);
+        if (!Number.isInteger(nodeId) || nodeId <= 0) {
+            console.warn("Shariah dashboard: clicked row has no valid analytic node id.");
+            return;
+        }
+        const node = (this.state.data?.segments || []).find((item) => item.id === nodeId);
+        if (!node) {
+            console.warn("Shariah dashboard: analytic node not found", nodeId);
+            return;
+        }
+        // Avoid duplicate breadcrumbs if a user clicks the currently selected node.
+        if (this.state.selected_id === node.id) return;
+        this.state.path = [...this.state.path, { id: node.id, name: node.name }];
         this.state.selected_id = node.id;
         return this.loadData();
     }
@@ -186,73 +199,6 @@ export class ShariahDashboard extends Component {
         const d = this.state.data;
         if (!d) return;
 
-        // Trend
-        if (this.trendRef.el) {
-            this.charts.trend = new Chart(this.trendRef.el, {
-                type: "bar",
-                data: {
-                    labels: d.trend.map((t) => t.label),
-                    datasets: [
-                        {
-                            label: "Inflows",
-                            data: d.trend.map((t) => t.inflow),
-                            backgroundColor: "#28a745",
-                            borderRadius: 4,
-                        },
-                        {
-                            label: "Outflows",
-                            data: d.trend.map((t) => t.outflow),
-                            backgroundColor: "#dc3545",
-                            borderRadius: 4,
-                        },
-                    ],
-                },
-                options: {
-                    responsive: true, maintainAspectRatio: false,
-                    interaction: { mode: "index", intersect: false },
-                    plugins: { legend: { position: "top" } },
-                    scales: {
-                        x: { grid: { display: false } },
-                        y: { beginAtZero: true, title: { display: true, text: "Amount (Rs)" } },
-                    },
-                },
-            });
-        }
-
-        // Inflow Doughnut
-        if (this.inflowRef.el) {
-            const items = d.inflows.filter((x) => x.amount > 0);
-            this.charts.inflow = new Chart(this.inflowRef.el, {
-                type: "doughnut",
-                data: {
-                    labels: items.map((x) => x.label),
-                    datasets: [{
-                        data: items.map((x) => x.amount),
-                        backgroundColor: items.map((x) => x.color),
-                        borderWidth: 1,
-                    }],
-                },
-                options: { responsive: true, maintainAspectRatio: false, cutout: "70%", plugins: { legend: { position: "right" } } },
-            });
-        }
-
-        // Outflow Doughnut
-        if (this.outflowRef.el) {
-            const items = d.outflows.filter((x) => x.amount > 0);
-            this.charts.outflow = new Chart(this.outflowRef.el, {
-                type: "doughnut",
-                data: {
-                    labels: items.map((x) => x.label),
-                    datasets: [{
-                        data: items.map((x) => x.amount),
-                        backgroundColor: items.map((x) => x.color),
-                        borderWidth: 1,
-                    }],
-                },
-                options: { responsive: true, maintainAspectRatio: false, cutout: "70%", plugins: { legend: { position: "right" } } },
-            });
-        }
-
         // Main-plan chart: top-level Segment or Location balances (e.g. Nafia/Wajiba).
         if (this.segmentRef.el) {
             const roots = this.currentNodes;
@@ -271,6 +217,30 @@ export class ShariahDashboard extends Component {
                     responsive: true, maintainAspectRatio: false,
                     plugins: { legend: { display: false } },
                     scales: { y: { beginAtZero: false, title: { display: true, text: "Amount (Rs)" } } },
+                },
+            });
+        }
+        // Segment/location-based movement: compare inflow and outflow per
+        // visible analytic node instead of category-only doughnut charts.
+        if (this.flowRef.el) {
+            const nodes = this.currentNodes;
+            this.charts.flow = new Chart(this.flowRef.el, {
+                type: "bar",
+                data: {
+                    labels: nodes.map((x) => x.name),
+                    datasets: [
+                        { label: "Inflows", data: nodes.map((x) => x.inflow), backgroundColor: "#28a745", borderRadius: 4 },
+                        { label: "Outflows", data: nodes.map((x) => x.outflow), backgroundColor: "#dc3545", borderRadius: 4 },
+                    ],
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    interaction: { mode: "index", intersect: false },
+                    plugins: { legend: { position: "top" } },
+                    scales: {
+                        x: { grid: { display: false } },
+                        y: { beginAtZero: true, title: { display: true, text: "Amount (Rs)" } },
+                    },
                 },
             });
         }

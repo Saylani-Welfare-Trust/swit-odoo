@@ -10,17 +10,30 @@
         <field name="tag">shariah_location_dashboard</field>
     </record>
 
-    <menuitem id="menu_shariah_dashboard"
+    <!-- Separate menu groups keep the Segment and Location dashboards independent. -->
+    <menuitem id="menu_shariah_law_group"
               name="Shariah Law Fund Management"
               parent="bn_dashboard.menu_dashboard_root"
-              action="action_shariah_dashboard"
               sequence="25"
               groups="bn_dashboard.group_shariah_dashboard_user"/>
 
-    <menuitem id="menu_shariah_location_dashboard"
+    <menuitem id="menu_shariah_dashboard"
+              name="Segment Dashboard"
+              parent="menu_shariah_law_group"
+              action="action_shariah_dashboard"
+              sequence="1"
+              groups="bn_dashboard.group_shariah_dashboard_user"/>
+
+    <menuitem id="menu_shariah_location_group"
               name="Shariah Location Fund Management"
               parent="bn_dashboard.menu_dashboard_root"
-              action="action_shariah_location_dashboard"
               sequence="26"
+              groups="bn_dashboard.group_shariah_dashboard_user"/>
+
+    <menuitem id="menu_shariah_location_dashboard"
+              name="Location Dashboard"
+              parent="menu_shariah_location_group"
+              action="action_shariah_location_dashboard"
+              sequence="1"
               groups="bn_dashboard.group_shariah_dashboard_user"/>
 </odoo>
