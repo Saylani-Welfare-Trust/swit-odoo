@@ -66,11 +66,15 @@ class AccountMove(models.Model):
                 move.grn_ids = False
                 move.grn_count = 0
 
-    @api.depends('move_type', 'line_ids.purchase_line_id.order_id.picking_ids.state',
-                 'line_ids.purchase_line_id.order_id.picking_ids.name')
+    @api.depends('move_type', 'receipt_picking_ids', 'receipt_picking_ids.name')
     def _compute_grn_reference(self):
         for move in self:
-            move.grn_reference = ', '.join(move.grn_ids.mapped('name')) if move.move_type == 'in_invoice' else False
+            if move.move_type == 'in_invoice':
+                move.grn_reference = ', '.join(
+                    move.receipt_picking_ids.mapped('name')
+                )
+            else:
+                move.grn_reference = False
 
     def action_finance_confirm_and_post(self):
         """Finance matches the bill against the physical vendor invoice, then
