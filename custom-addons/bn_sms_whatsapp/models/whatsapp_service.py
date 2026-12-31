@@ -7,7 +7,7 @@ _logger = logging.getLogger(__name__)
 # System parameters (Settings > Technical > System Parameters)
 PARAM_PREFIX = 'bn_sms_whatsapp.'
 WHATSAPP_DEFAULTS = {
-    'whatsapp_url': 'https://wa-bsp.contegris.com/v3/whatsApp/sendTemplateMessage',
+    'whatsapp_url': 'https://wabsp.intelliconapp.com/v3/whatsApp/sendTemplateMessage',
     'whatsapp_template': 'oddo_receipt',
     'whatsapp_namespace': 'e8ae951d_c2e0_4b3a_b304_a4f7c4893315',
 }
@@ -22,7 +22,7 @@ class WhatsAppService(models.Model):
         if required and not value:
             raise Exception("System parameter %s%s is not set." % (PARAM_PREFIX, key))
         return value
-
+    
     def format_number(self, mobile):
         mobile = ''.join(filter(str.isdigit, str(mobile)))
 
