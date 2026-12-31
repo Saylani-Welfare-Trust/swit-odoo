@@ -190,28 +190,61 @@ class JournalTransfer(models.Model):
         for line in items.sorted('id'):
             session = line.pos_deposit_session_id or self.env['pos.session'].sudo().search(
                 [('move_id', '=', line.move_id.id)], limit=1)
-            line_name = line.name or session.name or ''
-            parts = [part.strip() for part in line_name.split(' - ')]
-            records.append({
+            vals = self._slip_item_vals(line, session)
+            vals.update({
                 'pos_move_id': session.move_id.id,
                 'pos_move_line_id': line.id,
                 'account_id': line.account_id.id,
                 'accounting_date': line.date,
-                'descripiton': line_name,
-                'session': parts[0] if parts else '',
-                'category': parts[1] if len(parts) > 1 else '',
-                # "<session> - <category> - <method> - <slip no>"
-                'deposit_slip_no': parts[3] if len(parts) > 3 else (parts[2] if len(parts) > 2 else ''),
-                'reference': line_name.rsplit(' - ', 1)[-1].strip(),
                 'source_journal_id': line.journal_id.id,
-                'dest_journal_id': line.bank_journal_id.id or False,
                 'date': line.date,
-                'amount': line.balance,
                 'user_id': session.user_id.id,
                 'pos_session_id': session.id,
             })
+            records.append(vals)
         if records:
             self.sudo().create(records)
+
+    @api.model
+    def _slip_item_vals(self, line, session=None):
+        """What a transfer takes from the deposit slip item it is pulled from,
+        and follows when the slip is changed: its label, bank and amount."""
+        session = session or line.pos_deposit_session_id
+        line_name = line.name or session.name or ''
+        parts = [part.strip() for part in line_name.split(' - ')]
+        return {
+            'descripiton': line_name,
+            'session': parts[0] if parts else '',
+            'category': parts[1] if len(parts) > 1 else '',
+            # "<session> - <category> - <method> - <slip no>"
+            'deposit_slip_no': parts[3] if len(parts) > 3 else (parts[2] if len(parts) > 2 else ''),
+            'reference': line_name.rsplit(' - ', 1)[-1].strip(),
+            'dest_journal_id': line.bank_journal_id.id or False,
+            'amount': line.balance,
+        }
+
+    def _follow_slip_item(self):
+        """The transfers pulled from deposit slip items that were changed (the
+        slip was changed while the session's entry was a draft again) take
+        the items' label, bank and amount. A posted transfer cannot follow:
+        the slip cannot be changed until it is cancelled."""
+        for rec in self.filtered(lambda t: t.pos_move_line_id and t.state != 'cancel'):
+            vals = {}
+            for fname, value in rec._slip_item_vals(rec.pos_move_line_id.sudo()).items():
+                current = rec[fname]
+                if fname == 'amount':
+                    changed = rec.currency_id.compare_amounts(current, value)
+                else:
+                    changed = (current.id if isinstance(current, models.BaseModel) else current or False) != (value or False)
+                if changed:
+                    vals[fname] = value
+            if not vals:
+                continue
+            if rec.state == 'posted':
+                raise UserError(_(
+                    'Deposit slip %(slip)s is already transferred to the bank by %(transfer)s: cancel the '
+                    'transfer before changing the slip.', slip=rec.deposit_slip_no or rec.descripiton, transfer=rec.name))
+            rec.write(vals)
 
     @api.model
     def _bn_fix_cheque_and_account(self):

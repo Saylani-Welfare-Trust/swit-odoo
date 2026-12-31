@@ -1,19 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
+    <!-- Once the session is closed its slips keep their method and category;
+         bank, number, amount and description change only while the session's
+         journal entry is a draft (the entry and its Journal Transfers follow). -->
     <record id="pos_session_slip_view_tree" model="ir.ui.view">
         <field name="name">pos.session.slip.view.tree</field>
         <field name="model">pos.session.slip</field>
         <field name="arch" type="xml">
             <tree>
                 <field name="session_id" column_invisible="1" />
+                <field name="session_state" column_invisible="1" />
                 <field name="journal_entry_posted" column_invisible="1" />
-                <field name="bank_id" />
-                <field name="pos_payment_method_id" />
-                <field name="type" />
-                <field name="slip_no" />
+                <field name="bank_id" readonly="journal_entry_posted" domain="[('show_in_pos', '=', True)]" />
+                <field name="pos_payment_method_id" readonly="session_state == 'closed'" />
+                <field name="type" readonly="session_state == 'closed'" />
+                <field name="slip_no" readonly="journal_entry_posted" />
                 <field name="amount" readonly="journal_entry_posted" />
-                <field name="description" />
+                <field name="description" readonly="journal_entry_posted" />
             </tree>
         </field>
     </record>
@@ -28,17 +32,19 @@
                 <sheet>
                     <group>
                         <group>
-                            <field name="bank_id" />
-                            <field name="pos_payment_method_id" />
-                            <field name="type" />
-                            <field name="slip_no" />
-                            <field name="amount" />
-                            <field name="description" />
+                            <field name="bank_id" readonly="journal_entry_posted" domain="[('show_in_pos', '=', True)]" />
+                            <field name="pos_payment_method_id" readonly="session_state == 'closed'" />
+                            <field name="type" readonly="session_state == 'closed'" />
+                            <field name="slip_no" readonly="journal_entry_posted" />
+                            <field name="amount" readonly="journal_entry_posted" />
+                            <field name="description" readonly="journal_entry_posted" />
                         </group>
                         <group>
-                            <field name="session_id" />
+                            <field name="session_id" readonly="session_state == 'closed'" />
+                            <field name="session_state" invisible="1" />
                             <field name="journal_entry_posted" invisible="1" />
-                            <field name="currency_id" />
+                            <field name="currency_id" readonly="session_state == 'closed'" />
+                            <field name="move_line_id" invisible="not move_line_id" />
                         </group>
                     </group>
                 </sheet>

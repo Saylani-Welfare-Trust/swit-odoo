@@ -1,14 +1,21 @@
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError, ValidationError
+from odoo.tools import formatLang
 
 
 class POSSessionSlip(models.Model):
     _name = 'pos.session.slip'
     _description = "POS Session Slip"
 
+    # what a slip of a closed session keeps from its closing: they decide the
+    # account its money is on (the method's account of the category)
+    _CLOSING_FIXED_FIELDS = ('session_id', 'pos_payment_method_id', 'type', 'currency_id')
+    # what its journal item, and the Journal Transfer pulled from it, follow
+    _DEPOSIT_ITEM_FIELDS = ('bank_id', 'slip_no', 'amount')
 
     bank_id = fields.Many2one('account.journal', string="Bank")
     session_id = fields.Many2one('pos.session', string="Session")
+    session_state = fields.Selection(related='session_id.state', string="Session Status")
     journal_entry_posted = fields.Boolean(compute='_compute_journal_entry_posted')
     pos_payment_method_id = fields.Many2one('pos.payment.method', string="Payment Method")
     currency_id = fields.Many2one('res.currency', 'Currency', default=lambda self: self.env.company.currency_id)
@@ -20,15 +27,184 @@ class POSSessionSlip(models.Model):
     amount = fields.Monetary('Amount', currency_field='currency_id')
     description = fields.Text('Description')
 
-    @api.depends('session_id.move_id.state')
+    # the journal item the closing made from the slip: a line of the cash
+    # journal (cash) or of the session's entry (bank). Journal Transfer moves
+    # it to the bank.
+    move_line_id = fields.Many2one('account.move.line', string="Journal Item", readonly=True, copy=False,
+                                   index='btree_not_null', ondelete='set null')
+
+    @api.depends('session_id.state', 'session_id.move_id.state')
     def _compute_journal_entry_posted(self):
+        # a closed session's slips change only while its entry is a draft
         for slip in self:
-            slip.journal_entry_posted = slip.session_id.move_id.state == 'posted'
+            session = slip.session_id
+            slip.journal_entry_posted = session.state == 'closed' and session.move_id.state in ('posted', 'cancel')
 
     def write(self, vals):
-        if 'amount' in vals and any(slip.session_id.move_id.state == 'posted' for slip in self):
-            raise UserError('The deposit slip amount cannot be changed after the journal entry is posted.')
-        return super().write(vals)
+        fnames = set(vals) - {'move_line_id'}
+        if not fnames:
+            return super().write(vals)
+        self._check_closing_edit(vals)
+        to_sync = self.filtered(lambda slip: slip.session_id.state == 'closed') \
+            if fnames & set(self._DEPOSIT_ITEM_FIELDS) else self.browse()
+        for slip in to_sync:
+            # found before the change: a slip closed before slips were linked
+            # to their item is matched on its label (its number)
+            slip._get_deposit_item()
+        res = super().write(vals)
+        if to_sync:
+            batch = self.env.context.get('bn_slip_batch')
+            if isinstance(batch, list):
+                # several slips changed together (Edit Deposit Slips): checked
+                # and applied once all of them are written (pos.session.write)
+                batch.append((to_sync.ids, 'amount' in vals))
+            else:
+                to_sync._apply_to_closing(to_sync if 'amount' in vals else None)
+        return res
+
+    def _differs(self, fname, value):
+        self.ensure_one()
+        current = self[fname]
+        if isinstance(current, models.BaseModel):
+            current = current.id
+        return (current or False) != (value or False)
+
+    def _check_closing_edit(self, vals):
+        """The rules of the closing screen, for the slips of a closed session:
+        changed only while the session's journal entry is a draft; the method
+        and category kept; a bank (of the closing screen) and a number on
+        each; no slip of zero."""
+        for slip in self.filtered(lambda s: s.session_id.state == 'closed'):
+            session = slip.session_id
+            name = slip.slip_no or _('(no number)')
+            if slip.journal_entry_posted:
+                raise UserError(_(
+                    "Deposit slip %(slip)s cannot be changed: the journal entry %(entry)s of %(session)s is "
+                    "posted. A deposit slip can be changed only while the entry is a draft.",
+                    slip=name, entry=session.move_id.display_name, session=session.name))
+            for fname in self._CLOSING_FIXED_FIELDS:
+                if fname in vals and slip._differs(fname, vals[fname]):
+                    raise UserError(_(
+                        "The %(field)s of deposit slip %(slip)s cannot be changed once its session is closed.",
+                        field=self._fields[fname].string, slip=name))
+            if 'bank_id' in vals and slip._differs('bank_id', vals['bank_id']):
+                bank = self.env['account.journal'].browse(vals['bank_id'] or [])
+                if not bank:
+                    raise UserError(_("Deposit slip %s needs the bank it is deposited to.", name))
+                if not bank.sudo().show_in_pos:
+                    raise UserError(_(
+                        "%(bank)s is not a bank of the closing screen (Show in POS): deposit slip %(slip)s "
+                        "cannot be deposited to it.", bank=bank.sudo().name, slip=name))
+            if 'slip_no' in vals and slip.slip_no and not (vals['slip_no'] or '').strip():
+                raise UserError(_("Deposit slip %s needs its Deposit Slip No.", name))
+            if 'amount' in vals and slip.currency_id.is_zero(vals['amount'] or 0.0):
+                raise UserError(_("The amount of deposit slip %s cannot be zero.", name))
+
+    def _slip_type_key(self):
+        """restricted / unrestricted / neutral: the category of the closing
+        screen the slip was made under (its Type is the category's name)."""
+        self.ensure_one()
+        company = self.session_id.company_id or self.env.company
+        if self.type and self.type == company.restricted_category:
+            return 'restricted'
+        if self.type and self.type == company.unrestricted_category:
+            return 'unrestricted'
+        return 'neutral'
+
+    def _apply_to_closing(self, amount_changed=None):
+        """The closing follows the slips changed after it. The slips whose
+        amount changed (``amount_changed``) are checked as the closing screen
+        checks them, with the other slips of their category; the journal
+        items of all of them get the slips' bank, number and amount."""
+        to_sync = self
+        for session in (amount_changed or self.browse()).session_id:
+            to_sync |= session._check_deposit_slip_totals(amount_changed.filtered(lambda s: s.session_id == session))
+        to_sync._sync_deposit_items()
+
+    def _get_deposit_item(self):
+        """The journal item the closing made from the slip. A slip closed
+        before slips were linked to their item is matched on its label
+        ("<session> - <category> - <method> - <slip no>"), its bank and amount."""
+        self.ensure_one()
+        slip = self.sudo()
+        session = slip.session_id
+        if slip.move_line_id or session.state != 'closed' or not slip.pos_payment_method_id:
+            return slip.move_line_id
+        Line = self.env['account.move.line'].sudo()
+        items = Line.search([('pos_deposit_session_id', '=', session.id)])
+        items -= slip.search([('session_id', '=', session.id), ('move_line_id', 'in', items.ids)]).move_line_id
+        label = session._slip_line_name(slip.pos_payment_method_id, slip._slip_type_key(), slip.slip_no)
+        items = items.filtered(lambda line: line.name == label)
+        exact = items.filtered(lambda line: line.bank_journal_id == slip.bank_id
+                               and not line.company_currency_id.compare_amounts(line.balance, slip.amount))
+        item = exact[:1] or (items if len(items) == 1 else Line)
+        if item:
+            slip.move_line_id = item
+        return item
+
+    def _sync_deposit_items(self):
+        """The journal items made from the slips follow them: the bank, the
+        slip number (in their label) and the amount. Returns the items."""
+        items = self.env['account.move.line'].sudo()
+        changes = {}
+        for slip in self:
+            session = slip.session_id
+            item = slip._get_deposit_item()
+            if not item:
+                if slip.pos_payment_method_id in session._slip_methods() and not slip.currency_id.is_zero(slip.amount):
+                    raise UserError(_(
+                        "Deposit slip %(slip)s has no journal item of its own in the closing of %(session)s: "
+                        "the change cannot be carried to the entry. Correct the entry by hand.",
+                        slip=slip.slip_no or _('(no number)'), session=session.name))
+                continue
+            items |= item
+            vals = {}
+            if slip.slip_no and not (item.name or '').endswith(' - %s' % slip.slip_no):
+                vals['name'] = session._slip_line_name(slip.pos_payment_method_id, slip._slip_type_key(), slip.slip_no)
+            if item.bank_journal_id != slip.bank_id:
+                vals['bank_journal_id'] = slip.bank_id.id
+            if item.company_currency_id.compare_amounts(item.balance, slip.amount):
+                vals.update(balance=slip.amount, amount_currency=slip.amount)
+            if vals:
+                changes.setdefault(item.move_id, []).append((item, vals))
+        for move, move_changes in changes.items():
+            self._write_deposit_items(move, move_changes)
+        return items
+
+    @api.model
+    def _write_deposit_items(self, move, changes):
+        """``changes``: [(item, vals)] of one entry. A cash slip is a line of
+        the cash journal (posted at closing): the cash it takes out of the
+        drawer follows it, and for a new amount it is reset to draft and
+        posted again. A bank slip is a line of the session's entry (a draft):
+        the slips of a category are changed together, so it still balances."""
+        move = move.sudo().with_company(move.company_id).with_context(skip_invoice_sync=True)
+        commands = [(1, item.id, vals) for item, vals in changes]
+        new_amount = any('balance' in vals for _item, vals in changes)
+        if move.statement_line_id:
+            liquidity = move.statement_line_id._seek_for_lines()[0]
+            liquidity_vals = {}
+            for _item, vals in changes:
+                if 'name' in vals:
+                    liquidity_vals['name'] = vals['name']
+                if 'balance' in vals:
+                    liquidity_vals.update(balance=-vals['balance'], amount_currency=-vals['amount_currency'])
+            if liquidity_vals:
+                commands.append((1, liquidity.id, liquidity_vals))
+        else:
+            difference = sum(vals['balance'] - item.balance for item, vals in changes if 'balance' in vals)
+            if not move.company_id.currency_id.is_zero(difference):
+                raise UserError(_(
+                    "The deposit slips no longer add up to their journal items in %(entry)s (a difference of "
+                    "%(difference)s): change the slips of a category together, so that they still add up.",
+                    entry=move.display_name,
+                    difference=formatLang(self.env, difference, currency_obj=move.company_id.currency_id)))
+        repost = new_amount and move.state == 'posted'
+        if repost:
+            move.button_draft()
+        move.write({'line_ids': commands})
+        if repost:
+            move.action_post()
 
     @api.ondelete(at_uninstall=False)
     def _unlink_only_open_session(self):

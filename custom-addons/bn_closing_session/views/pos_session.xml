@@ -6,6 +6,11 @@
         <field name="model">pos.session</field>
         <field name="inherit_id" ref="point_of_sale.view_pos_session_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="slips_editable" invisible="1"/>
+                <button name="action_edit_deposit_slips" type="object" string="Edit Deposit Slips"
+                        invisible="not slips_editable"/>
+            </xpath>
             <xpath expr="//div[hasclass('oe_button_box')]" position="inside">
                 <button name="show_session_slip" type="object" class="oe_stat_button" icon="fa-bars">
                     <div class="o_stat_info">
@@ -13,6 +18,48 @@
                     </div>
                 </button>
             </xpath>
+        </field>
+    </record>
+
+    <!-- Edit Deposit Slips: the slips of a closed session whose entry is a
+         draft, changed and saved together, so that the amount of a category
+         can be moved between its slips (they must still add up, as on the
+         closing screen). The entry and its Journal Transfers follow. -->
+    <record id="pos_session_view_form_deposit_slips" model="ir.ui.view">
+        <field name="name">pos.session.form.deposit.slips</field>
+        <field name="model">pos.session</field>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <form string="Edit Deposit Slips" create="0" delete="0">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name" readonly="1"/>
+                            <field name="slips_editable" invisible="1"/>
+                        </group>
+                        <group>
+                            <field name="move_id" readonly="1"/>
+                        </group>
+                    </group>
+                    <field name="slip_ids" readonly="not slips_editable">
+                        <tree editable="bottom" create="0" delete="0">
+                            <field name="session_state" column_invisible="1"/>
+                            <field name="journal_entry_posted" column_invisible="1"/>
+                            <field name="currency_id" column_invisible="1"/>
+                            <field name="pos_payment_method_id" readonly="1"/>
+                            <field name="type" readonly="1"/>
+                            <field name="bank_id" domain="[('show_in_pos', '=', True)]"/>
+                            <field name="slip_no"/>
+                            <field name="amount" sum="Total"/>
+                            <field name="description"/>
+                        </tree>
+                    </field>
+                </sheet>
+                <footer>
+                    <button string="Save" special="save" class="btn-primary"/>
+                    <button string="Discard" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
         </field>
     </record>
 

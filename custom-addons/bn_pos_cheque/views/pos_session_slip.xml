@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- A cheque's deposit slip has the cheque's number and amount: only its
+         bank is chosen -->
+    <record id="pos_session_slip_view_tree_cheque" model="ir.ui.view">
+        <field name="name">pos.session.slip.view.tree.cheque</field>
+        <field name="model">pos.session.slip</field>
+        <field name="inherit_id" ref="bn_closing_session.pos_session_slip_view_tree"/>
+        <field name="arch" type="xml">
+            <field name="slip_no" position="attributes">
+                <attribute name="readonly">journal_entry_posted or pos_cheque_id</attribute>
+            </field>
+            <field name="amount" position="attributes">
+                <attribute name="readonly">journal_entry_posted or pos_cheque_id</attribute>
+            </field>
+            <field name="slip_no" position="after">
+                <field name="pos_cheque_id" optional="show"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="pos_session_slip_view_form_cheque" model="ir.ui.view">
+        <field name="name">pos.session.slip.view.form.cheque</field>
+        <field name="model">pos.session.slip</field>
+        <field name="inherit_id" ref="bn_closing_session.pos_session_slip_view_form"/>
+        <field name="arch" type="xml">
+            <field name="slip_no" position="attributes">
+                <attribute name="readonly">journal_entry_posted or pos_cheque_id</attribute>
+            </field>
+            <field name="amount" position="attributes">
+                <attribute name="readonly">journal_entry_posted or pos_cheque_id</attribute>
+            </field>
+            <field name="slip_no" position="after">
+                <field name="pos_cheque_id" invisible="not pos_cheque_id"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="pos_session_view_form_deposit_slips_cheque" model="ir.ui.view">
+        <field name="name">pos.session.form.deposit.slips.cheque</field>
+        <field name="model">pos.session</field>
+        <field name="inherit_id" ref="bn_closing_session.pos_session_view_form_deposit_slips"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='slip_ids']/tree/field[@name='slip_no']" position="attributes">
+                <attribute name="readonly">pos_cheque_id</attribute>
+            </xpath>
+            <xpath expr="//field[@name='slip_ids']/tree/field[@name='amount']" position="attributes">
+                <attribute name="readonly">pos_cheque_id</attribute>
+            </xpath>
+            <xpath expr="//field[@name='slip_ids']/tree/field[@name='slip_no']" position="after">
+                <field name="pos_cheque_id" readonly="1" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

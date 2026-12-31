@@ -2,6 +2,8 @@ import json
 
 from odoo.tests import TransactionCase, tagged
 
+from odoo.addons.bn_pos_order.tests.common_pos_session import PosSessionCase
+
 
 @tagged('post_install', '-at_install')
 class TestDraftClosingEntry(TransactionCase):
@@ -49,3 +51,27 @@ class TestDraftClosingEntry(TransactionCase):
         lines = (payment | other).line_ids.filtered(lambda l: l.account_id == self.receivable)
         lines.reconcile()
         self.assertTrue(all(lines.mapped('reconciled')))
+
+
+@tagged('post_install', '-at_install')
+class TestCashClosingLeftInDraft(PosSessionCase):
+    """Odoo posts a session's entry before matching its cash lines: the
+    closing leaves it in draft all the same (its deposit slips can still be
+    changed), the matches made when Accounts post it."""
+
+    def test_cash_session_entry_left_in_draft(self):
+        self.session.action_pos_session_open()
+        self._order([(self.cash, 300)])
+        self.session.company_id.account_default_pos_neutrnal_receivable_account_id = self.env['account.account'].create({
+            'name': 'DCE Other in transit', 'code': 'DCEOT', 'account_type': 'asset_current'})
+        deposit_bank = self.env['account.journal'].create({'name': 'DCE Bank', 'code': 'DCEB', 'type': 'bank'})
+        lines = {str(self.cash.id): {'neutral': [{'amount': 300, 'ref': 'DCE-1', 'bank': str(deposit_bank.id)}]}}
+        self.env.flush_all()
+        self.assertEqual(self.session.close_session_from_ui(lines=lines, cash_counted=0), {'successful': True})
+        move = self.session.move_id
+        self.assertEqual(move.state, 'draft')
+        self.assertTrue(self.session.closing_reconcile_pending, 'the cash matches wait for the entry')
+        move.action_post()
+        receivable = move.line_ids.filtered(lambda line: line.account_id.reconcile)
+        self.assertTrue(receivable)
+        self.assertTrue(all(receivable.mapped('reconciled')))
