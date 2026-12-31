@@ -18,6 +18,7 @@ class ManagementDashboard extends Component {
             loading: true,
             groupedOpen: false,
             otherOpen: false,
+            livestockShowAmount: false,
             cardOpen: {},
             cardLoaded: {},
             cardLoading: {},
@@ -62,6 +63,28 @@ class ManagementDashboard extends Component {
                 console.warn("Management Dashboard: segment filters unavailable", error);
             }
             await this.loadCards();
+        });
+    }
+
+    toggleLivestockAmount() {
+        this.state.livestockShowAmount =
+            !this.state.livestockShowAmount;
+    }
+
+    getCardMetrics(card) {
+        if (card.key !== "livestock") {
+            return card.metrics || [];
+        }
+
+        const metrics = card.metrics || [];
+
+        // Hide the inactive purchase metric.
+        return metrics.filter((metric) => {
+            if (this.state.livestockShowAmount) {
+                return metric.label !== "Purchase Quantity";
+            }
+
+            return metric.label !== "Purchase Amount";
         });
     }
 
