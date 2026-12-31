@@ -78,57 +78,55 @@ class AccountTrialBalance(models.TransientModel):
         today = fields.Date.today()
         first_day, last_day = get_month(today)
 
-        move_lines = self.env['account.move.line'].search_read(
-            [('parent_state', '=', 'posted')],
-            ['date', 'account_id', 'debit', 'credit']
+        AccountMoveLine = self.env['account.move.line']
+
+        # Batched: 2 queries total instead of 1 per account.
+        initial_groups = AccountMoveLine._read_group(
+            [('parent_state', '=', 'posted'), ('date', '<', first_day)],
+            groupby=['account_id'],
+            aggregates=['debit:sum', 'credit:sum'],
+        )
+        period_groups = AccountMoveLine._read_group(
+            [('parent_state', '=', 'posted'),
+            ('date', '>=', first_day), ('date', '<=', last_day)],
+            groupby=['account_id'],
+            aggregates=['debit:sum', 'credit:sum'],
         )
 
-        account_totals = defaultdict(lambda: {'initial_total_debit': 0.0, 'initial_total_credit': 0.0, 'total_debit': 0.0, 'total_credit': 0.0})
-        account_records = {}
+        initial_map = {acc.id: (debit, credit) for acc, debit, credit in initial_groups}
+        period_map = {acc.id: (debit, credit) for acc, debit, credit in period_groups}
 
-        for line in move_lines:
-            account_id = line.get('account_id')
-            if not account_id:
-                continue
-            account_id = account_id[0]
-            if account_id not in account_records:
-                account_records[account_id] = self.env['account.account'].browse(account_id)
-            if line.get('date') and line['date'] < first_day:
-                account_totals[account_id]['initial_total_debit'] += line.get('debit') or 0.0
-                account_totals[account_id]['initial_total_credit'] += line.get('credit') or 0.0
-            elif line.get('date') and first_day <= line['date'] <= last_day:
-                account_totals[account_id]['total_debit'] += line.get('debit') or 0.0
-                account_totals[account_id]['total_credit'] += line.get('credit') or 0.0
+        account_ids = set(initial_map) | set(period_map)
+        accounts = self.env['account.account'].browse(account_ids)
+        journal_ids = self.env['account.journal'].search_read([], ['name'])  # fetched once
 
         move_line_list = []
-        for account_id, values in account_totals.items():
-            account = account_records[account_id]
-            initial_total_debit = round(values['initial_total_debit'], 2)
-            initial_total_credit = round(values['initial_total_credit'], 2)
-            total_debit = round(values['total_debit'], 2)
-            total_credit = round(values['total_credit'], 2)
+        for account in accounts:
+            initial_total_debit, initial_total_credit = initial_map.get(account.id, (0.0, 0.0))
+            total_debit, total_credit = period_map.get(account.id, (0.0, 0.0))
+            initial_total_debit = round(initial_total_debit, 2)
+            initial_total_credit = round(initial_total_credit, 2)
+            total_debit = round(total_debit, 2)
+            total_credit = round(total_credit, 2)
+
             sum_debit = initial_total_debit + total_debit
             sum_credit = initial_total_credit + total_credit
             diff_credit_debit = sum_debit - sum_credit
-            if diff_credit_debit > 0:
-                end_total_debit = diff_credit_debit
-                end_total_credit = 0.0
-            else:
-                end_total_debit = 0.0
-                end_total_credit = abs(diff_credit_debit)
+            end_total_debit = diff_credit_debit if diff_credit_debit > 0 else 0.0
+            end_total_credit = abs(diff_credit_debit) if diff_credit_debit < 0 else 0.0
 
             internal_group, internal_group_order, group_label, group_order = _group_info(account.account_type)
 
             move_line_list.append({
                 'account': account.display_name,
                 'account_name': account.name,
-                'account_id': account_id,
+                'account_id': account.id,
                 'account_code': account.code or '',
                 'internal_group': internal_group,
                 'internal_group_order': internal_group_order,
                 'group_label': group_label,
                 'group_order': group_order,
-                'journal_ids': self.env['account.journal'].search_read([], ['name']),
+                'journal_ids': journal_ids,
                 'initial_total_debit': initial_total_debit,
                 'initial_total_credit': initial_total_credit,
                 'initial_balance': initial_total_debit - initial_total_credit,
@@ -136,7 +134,6 @@ class AccountTrialBalance(models.TransientModel):
                 'total_credit': total_credit,
                 'end_total_debit': end_total_debit,
                 'end_total_credit': end_total_credit,
-                # Net closing figure: positive = net debit balance, negative = net credit balance.
                 'end_balance': end_total_debit - end_total_credit,
             })
 
@@ -145,224 +142,143 @@ class AccountTrialBalance(models.TransientModel):
 
     @api.model
     def get_filter_values(self, start_date, end_date, comparison_number,
-                          comparison_type, journal_list, analytic, options,
-                          method):
-        """
-        Retrieves and calculates filtered values for generating a financial
-        report.
-        Retrieves and processes account movement data based on the provided
-        filters. Calculates initial, dynamic, and end total debit and credit
-        amounts for each account,considering date range, comparison type, and
-        other filter criteria.
-
-        :param str start_date: Start date of the reporting period.
-        :param str end_date: End date of the reporting period.
-        :param int comparison_number: Number of periods for comparison.
-        :param str comparison_type: Type of comparison (month, year, quarter).
-        :param list[int] journal_list: List of selected journal IDs.
-        :param list[int] analytic: List of selected analytic line IDs.
-        :param dict options: Additional filtering options (e.g., 'draft').
-        :param dict method: Find the method.
-        :return: List of dictionaries representing the financial report.
-        :rtype: list
-        """
-        
+                        comparison_type, journal_list, analytic, options, method):
         if not start_date or not end_date:
             return []
         if options == {}:
             options = None
-        if options is None:
-            option_domain = ['posted']
-        elif 'draft' in options:
-            option_domain = ['posted', 'draft']
+        option_domain = ['posted'] if options is None else (
+            ['posted', 'draft'] if 'draft' in options else ['posted']
+        )
         if method == {}:
             method = None
-        dynamic_total_debit = {}
-        dynamic_date_num = {}
-        dynamic_total_credit = {}
-                # `analytic` here actually carries selected account.account ids from
-        # the "Account" filter (placeholder is 'Account', not an analytic
-        # account). When specific accounts are picked, show only those;
-        # otherwise show every account. Either way, sort by code.
+
+        AccountMoveLine = self.env['account.move.line']
+
+        # Direct account query -- no more loading every move line to find accounts.
         if analytic:
             account_ids = self.env['account.account'].browse(analytic).exists()
         else:
-            account_ids = self.env['account.move.line'].search([]).mapped(
-                'account_id')
+            account_ids = self.env['account.account'].search([])
         account_ids = account_ids.sorted(key=lambda a: a.code or '')
+
+        start_date_dt = datetime.strptime(start_date, "%Y-%m-%d").date()
+        end_date_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
+        if comparison_type == 'year':
+            start_date_first = get_fiscal_year(start_date_dt)[0]
+            end_date_first = get_fiscal_year(end_date_dt)[1]
+        else:
+            start_date_first = start_date_dt
+            end_date_first = end_date_dt
+
+        start_date = start_date_first
+        end_date = end_date_first
+
+        n_periods = eval(comparison_number) if comparison_number else 0
+
+        if comparison_number:
+            if comparison_type == 'month':
+                initial_start_date = subtract(start_date, months=n_periods)
+            elif comparison_type == 'year':
+                initial_start_date = subtract(start_date, years=n_periods)
+            else:
+                initial_start_date = subtract(start_date, months=n_periods * 3)
+        else:
+            initial_start_date = start_date
+
+        def _base_domain(extra):
+            domain = [('parent_state', 'in', option_domain)] + extra
+            if journal_list:
+                domain.append(('journal_id', 'in', journal_list))
+            if method is not None and 'cash' in method:
+                domain.append(('journal_id', 'in',
+                            self.env.company.tax_cash_basis_journal_id.ids))
+            return domain
+
+        def _grouped_totals(domain):
+            """One _read_group call -> {account_id: (debit, credit)} for ALL accounts."""
+            groups = AccountMoveLine._read_group(
+                domain, groupby=['account_id'], aggregates=['debit:sum', 'credit:sum']
+            )
+            return {acc.id: (round(d, 2), round(c, 2)) for acc, d, c in groups}
+
+        # --- initial (before window) totals, batched across all accounts ---
+        initial_map = _grouped_totals(_base_domain([('date', '<', initial_start_date)]))
+
+        # --- comparison periods, batched per period across all accounts ---
+        dynamic_debit_maps = {}   # period_index -> {account_id: debit}
+        dynamic_credit_maps = {}
+        dynamic_date_num = {}
+
+        if comparison_number:
+            if comparison_type == 'year':
+                for i in range(1, n_periods + 1):
+                    com_start_date = subtract(start_date, years=i)
+                    com_end_date = subtract(end_date, years=i)
+                    totals = _grouped_totals(_base_domain([
+                        ('date', '>=', com_start_date), ('date', '<=', com_end_date),
+                    ]))
+                    dynamic_debit_maps[i] = {k: v[0] for k, v in totals.items()}
+                    dynamic_credit_maps[i] = {k: v[1] for k, v in totals.items()}
+
+            elif comparison_type == 'month':
+                dynamic_date_num['dynamic_date_num0'] = self.get_month_name(start_date) + ' ' + str(start_date.year)
+                for i in range(1, n_periods + 1):
+                    com_start_date = subtract(start_date, months=i)
+                    com_end_date = subtract(end_date, months=i)
+                    totals = _grouped_totals(_base_domain([
+                        ('date', '>=', com_start_date), ('date', '<=', com_end_date),
+                    ]))
+                    dynamic_date_num[f'dynamic_date_num{i}'] = self.get_month_name(com_start_date) + ' ' + str(com_start_date.year)
+                    dynamic_debit_maps[i] = {k: v[0] for k, v in totals.items()}
+                    dynamic_credit_maps[i] = {k: v[1] for k, v in totals.items()}
+
+            elif comparison_type == 'quarter':
+                dynamic_date_num['dynamic_date_num0'] = 'Q ' + str(get_quarter_number(start_date)) + ' ' + str(start_date.year)
+                for i in range(1, n_periods + 1):
+                    com_start_date = subtract(start_date, months=i * 3)
+                    com_end_date = subtract(end_date, months=i * 3)
+                    totals = _grouped_totals(_base_domain([
+                        ('date', '>=', com_start_date), ('date', '<=', com_end_date),
+                    ]))
+                    dynamic_date_num[f'dynamic_date_num{i}'] = 'Q ' + str(get_quarter_number(com_start_date)) + ' ' + str(com_start_date.year)
+                    dynamic_debit_maps[i] = {k: v[0] for k, v in totals.items()}
+                    dynamic_credit_maps[i] = {k: v[1] for k, v in totals.items()}
+
+        # --- current period totals, batched ---
+        current_map = _grouped_totals(_base_domain([
+            ('date', '>=', start_date), ('date', '<=', end_date),
+        ]))
+
+        journal_names = self.env['account.journal'].search_read([], ['name'])  # once, not per account
+
         move_line_list = []
-        start_date_first = \
-            get_fiscal_year(datetime.strptime(start_date, "%Y-%m-%d").date())[
-                0] if comparison_type == 'year' else datetime.strptime(
-                start_date, "%Y-%m-%d").date()
-        end_date_first = \
-            get_fiscal_year(datetime.strptime(end_date, "%Y-%m-%d").date())[
-                1] if comparison_type == 'year' else datetime.strptime(end_date,
-                                                                       "%Y-%m-%d").date()
         for account_id in account_ids:
-            start_date = start_date_first
-            end_date = end_date_first
-            if comparison_number:
-                if comparison_type == 'month':
-                    initial_start_date = subtract(start_date, months=eval(
-                        comparison_number))
-                elif comparison_type == 'year':
-                    initial_start_date = subtract(start_date, years=eval(
-                        comparison_number))
-                else:
-                    initial_start_date = subtract(start_date, months=eval(
-                        comparison_number) * 3)
-            else:
-                initial_start_date = start_date
-            domain = [('date', '<', initial_start_date),
-                      ('account_id', '=', account_id.id),
-                      ('parent_state', 'in', option_domain), ]
-            if journal_list:
-                domain.append(
-                    ('journal_id', 'in', journal_list), )
-            # if analytic:
-            #     domain.append(
-            #         ('analytic_line_ids', 'in', analytic))
-            if method is not None and 'cash' in method:
-                domain.append(('journal_id', 'in',
-                               self.env.company.tax_cash_basis_journal_id.ids))
-            initial_move_line_ids = self.env['account.move.line'].search(
-                domain)
-            initial_total_debit = round(
-                sum(initial_move_line_ids.mapped('debit')), 2)
-            initial_total_credit = round(
-                sum(initial_move_line_ids.mapped('credit')), 2)
-            if comparison_number:
-                if comparison_type == 'year':
-                    for i in range(1, eval(comparison_number) + 1):
-                        com_start_date = subtract(start_date, years=i)
-                        com_end_date = subtract(end_date, years=i)
-                        domain = [('date', '>=', com_start_date),
-                                  ('account_id', '=', account_id.id),
-                                  ('date', '<=', com_end_date),
-                                  ('parent_state', 'in', option_domain), ]
-                        if journal_list:
-                            domain.append(
-                                ('journal_id', 'in', journal_list), )
-                        # if analytic:
-                        #     domain.append(
-                        #         ('analytic_line_ids', 'in', analytic))
-                        if method is not None and 'cash' in method:
-                            domain.append(('journal_id', 'in',
-                                           self.env.company.tax_cash_basis_journal_id.ids))
-                        move_lines = self.env['account.move.line'].search(
-                            domain)
-                        dynamic_total_debit[
-                            f"dynamic_total_debit_{i}"] = round(
-                            sum(move_lines.mapped('debit')), 2)
-                        dynamic_total_credit[
-                            f"dynamic_total_credit_{i}"] = round(
-                            sum(move_lines.mapped('credit')), 2)
-                if comparison_type == 'month':
-                    dynamic_date_num[
-                        f"dynamic_date_num{0}"] = self.get_month_name(
-                        start_date) + ' ' + str(
-                        start_date.year)
-                    for i in range(1, eval(comparison_number) + 1):
-                        com_start_date = subtract(start_date, months=i)
-                        com_end_date = subtract(end_date, months=i)
-                        domain = [('date', '>=', com_start_date),
-                                  ('account_id', '=', account_id.id),
-                                  ('date', '<=', com_end_date),
-                                  ('parent_state', 'in', option_domain), ]
-                        if journal_list:
-                            domain.append(
-                                ('journal_id', 'in', journal_list), )
-                        # if analytic:
-                        #     domain.append(
-                        #         ('analytic_line_ids', 'in', analytic))
-                        if method is not None and 'cash' in method:
-                            domain.append(('journal_id', 'in',
-                                           self.env.company.tax_cash_basis_journal_id.ids), )
-                        move_lines = self.env['account.move.line'].search(
-                            domain)
-                        dynamic_date_num[
-                            f"dynamic_date_num{i}"] = self.get_month_name(
-                            com_start_date) + ' ' + str(
-                            com_start_date.year)
-                        dynamic_total_debit[
-                            f"dynamic_total_debit_{i}"] = round(
-                            sum(move_lines.mapped('debit')), 2)
-                        dynamic_total_credit[
-                            f"dynamic_total_credit_{i}"] = round(
-                            sum(move_lines.mapped('credit')), 2)
-                if comparison_type == 'quarter':
-                    dynamic_date_num[
-                        f"dynamic_date_num{0}"] = 'Q' + ' ' + str(
-                        get_quarter_number(start_date)) + ' ' + str(
-                        start_date.year)
-                    for i in range(1, eval(comparison_number) + 1):
-                        com_start_date = subtract(start_date, months=i * 3)
-                        com_end_date = subtract(end_date, months=i * 3)
-                        domain = [('date', '>=', com_start_date),
-                                  ('account_id', '=', account_id.id),
-                                  ('date', '<=', com_end_date),
-                                  ('parent_state', 'in', option_domain), ]
-                        if journal_list:
-                            domain.append(
-                                ('journal_id', 'in', journal_list), )
-                        # if analytic:
-                        #     domain.append(
-                        #         ('analytic_line_ids', 'in', analytic))
-                        if method is not None and 'cash' in method:
-                            domain.append(('journal_id', 'in',
-                                           self.env.company.tax_cash_basis_journal_id.ids))
-                        move_lines = self.env['account.move.line'].search(
-                            domain)
-                        dynamic_date_num[
-                            f"dynamic_date_num{i}"] = 'Q' + ' ' + str(
-                            get_quarter_number(com_start_date)) + ' ' + str(
-                            com_start_date.year)
-                        dynamic_total_debit[
-                            f"dynamic_total_debit_{i}"] = round(
-                            sum(move_lines.mapped('debit')), 2)
-                        dynamic_total_credit[
-                            f"dynamic_total_credit_{i}"] = round(
-                            sum(move_lines.mapped('credit')), 2)
-            domain = [('date', '>=', start_date),
-                      ('account_id', '=', account_id.id),
-                      ('date', '<=', end_date),
-                      ('parent_state', 'in', option_domain), ]
-            if journal_list:
-                domain.append(
-                    ('journal_id', 'in', journal_list), )
-            # if analytic:
-            #     domain.append(
-            #         ('analytic_line_ids', 'in', analytic))
-            if method is not None and 'cash' in method:
-                domain.append(('journal_id', 'in',
-                               self.env.company.tax_cash_basis_journal_id.ids))
-            move_line_ids = self.env['account.move.line'].search(domain)
-            total_debit = round(sum(move_line_ids.mapped('debit')), 2)
-            total_credit = round(sum(move_line_ids.mapped('credit')), 2)
-            sum_debit = initial_total_debit + sum(
-                dynamic_total_debit.values()) + total_debit
-            sum_credit = initial_total_credit + sum(
-                dynamic_total_credit.values()) + total_credit
+            aid = account_id.id
+            initial_total_debit, initial_total_credit = initial_map.get(aid, (0.0, 0.0))
+            total_debit, total_credit = current_map.get(aid, (0.0, 0.0))
+
+            dyn_debit_sum = sum(dynamic_debit_maps.get(i, {}).get(aid, 0.0) for i in range(1, n_periods + 1))
+            dyn_credit_sum = sum(dynamic_credit_maps.get(i, {}).get(aid, 0.0) for i in range(1, n_periods + 1))
+
+            sum_debit = initial_total_debit + dyn_debit_sum + total_debit
+            sum_credit = initial_total_credit + dyn_credit_sum + total_credit
             diff_credit_debit = sum_debit - sum_credit
-            if diff_credit_debit > 0:
-                end_total_debit = diff_credit_debit
-                end_total_credit = 0.0
-            else:
-                end_total_debit = 0.0
-                end_total_credit = abs(diff_credit_debit)
+            end_total_debit = diff_credit_debit if diff_credit_debit > 0 else 0.0
+            end_total_credit = abs(diff_credit_debit) if diff_credit_debit < 0 else 0.0
+
             internal_group, internal_group_order, group_label, group_order = _group_info(account_id.account_type)
+
             data = {
                 'account': account_id.display_name,
                 'account_name': account_id.name,
-                'account_id': account_id.id,
+                'account_id': aid,
                 'account_code': account_id.code or '',
                 'internal_group': internal_group,
                 'internal_group_order': internal_group_order,
                 'group_label': group_label,
                 'group_order': group_order,
-                'journal_ids': self.env['account.journal'].search_read([], [
-                    'name']),
+                'journal_ids': journal_names,
                 'initial_total_debit': initial_total_debit,
                 'initial_total_credit': initial_total_credit,
                 'initial_balance': initial_total_debit - initial_total_credit,
@@ -375,19 +291,13 @@ class AccountTrialBalance(models.TransientModel):
             if comparison_number:
                 if dynamic_date_num:
                     data['dynamic_date_num'] = dynamic_date_num
-                for i in range(1, eval(comparison_number) + 1):
-                    data[f'dynamic_total_debit_{i}'] = dynamic_total_debit.get(
-                        f"dynamic_total_debit_{eval(comparison_number) + 1 - i}",
-                        0.0)
-                    data[
-                        f'dynamic_total_credit_{i}'] = dynamic_total_credit.get(
-                        f"dynamic_total_credit_{eval(comparison_number) + 1 - i}",
-                        0.0)
+                for i in range(1, n_periods + 1):
+                    src_i = n_periods + 1 - i
+                    data[f'dynamic_total_debit_{i}'] = dynamic_debit_maps.get(src_i, {}).get(aid, 0.0)
+                    data[f'dynamic_total_credit_{i}'] = dynamic_credit_maps.get(src_i, {}).get(aid, 0.0)
             move_line_list.append(data)
 
-        move_line_list.sort(
-            key=lambda d: (d['internal_group_order'], d['group_order'], d['account_code'])
-        )
+        move_line_list.sort(key=lambda d: (d['internal_group_order'], d['group_order'], d['account_code']))
         return move_line_list
 
     @api.model
