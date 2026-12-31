@@ -75,11 +75,23 @@ class LivestockDashboard(models.AbstractModel):
 
         base = date_domain + dept_domain + loc_domain
 
-        # ---- state counts ----
-        states = [k for k, _l in Slaughter._fields['state'].selection]
-        counts = dict(Slaughter._read_group(base, ['state'], ['__count']))
-        state_counts = {k: counts.get(k, 0) for k in states}
-        total = sum(state_counts.values())
+        # ---- state counts and amounts ----
+        states = [k for k, _label in Slaughter._fields['state'].selection]
+
+        state_groups = Slaughter._read_group(
+            base,
+            ['state'],
+            ['__count', 'price:sum'],
+        )
+
+        state_counts = {}
+        state_amounts = {}
+
+        for state, count, amount in state_groups:
+            state_counts[state] = count or 0
+            state_amounts[state] = amount or 0.0
+
+        total = sum(state_counts.get(state, 0) for state in states)
 
         # ---- department split ----
         dept_meat = Slaughter.search_count(base + [('is_meat_depart', '=', True)])
@@ -176,9 +188,14 @@ class LivestockDashboard(models.AbstractModel):
                 'total_value': total_value,
             },
             'state_chart': [
-                {'key': k, 'label': dict(Slaughter._fields['state'].selection)[k],
-                 'count': state_counts[k], 'color': STATE_COLOR.get(k, '#6c757d')}
-                for k in states
+                {
+                    'key': state,
+                    'label': dict(Slaughter._fields['state'].selection)[state],
+                    'count': state_counts.get(state, 0),
+                    'amount': state_amounts.get(state, 0.0),
+                    'color': STATE_COLOR.get(state, '#6c757d'),
+                }
+                for state in states
             ],
             'department_chart': [
                 {'label': 'Meat',    'count': dept_meat,    'color': '#dc3545'},

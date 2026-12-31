@@ -71,6 +71,13 @@ class ManagementDashboard extends Component {
             !this.state.livestockShowAmount;
     }
 
+    getLivestockMetricValue(metric) {
+        if (this.state.livestockShowAmount) {
+            return metric.amount || "Rs. 0.00";
+        }
+        return metric.value ?? 0;
+    }
+
     getCardMetrics(card) {
         if (card.key !== "livestock") {
             return card.metrics || [];

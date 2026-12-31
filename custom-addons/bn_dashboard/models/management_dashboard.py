@@ -101,44 +101,152 @@ class BnManagementDashboard(models.AbstractModel):
                 metrics = [{'label': 'Total Income', 'value': self._money(income)}, {'label': 'Total Expenses', 'value': self._money(expense)},
                            {'label': 'Net Profit', 'value': self._money(profit)}]
             elif key == 'livestock':
-                data = self._safe_call('livestock.dashboard', 'get_dashboard_data', [date_from, date_to, False, False, False, False, segment_id, segment_type])
-                counts = {r.get('key'): r.get('count', 0) for r in data.get('state_chart', [])}
-                metrics = [{'label': label, 'value': counts.get(state, 0)} for label, state in
-                           [('Draft', 'not_received'), ('Slaughter', 'slaughtered'), ('Cutting', 'cutting'), ('Split', 'material_request'), ('Done', 'done')]]
+                data = self._safe_call(
+                    'livestock.dashboard',
+                    'get_dashboard_data',
+                    [
+                        date_from,
+                        date_to,
+                        False,
+                        False,
+                        False,
+                        False,
+                        segment_id,
+                        segment_type,
+                    ],
+                )
+
+                # Map the actual livestock state keys to dashboard labels.
+                state_labels = [
+                    ('Draft', 'not_received'),
+                    ('Slaughter', 'slaughtered'),
+                    ('Cutting', 'cutting'),
+                    ('Split', 'material_request'),
+                    ('Done', 'done'),
+                ]
+
+                state_data = {
+                    row.get('key'): row
+                    for row in data.get('state_chart', [])
+                }
+
+                metrics = []
+
+                for label, state in state_labels:
+                    row = state_data.get(state, {})
+
+                    metrics.append({
+                        'label': label,
+                        'value': row.get('count', 0),
+                        'amount': self._money(row.get('amount', 0.0)),
+                    })
+
+                # -------------------------------------------------
+                # Livestock purchase history (existing calculation)
+                # -------------------------------------------------
                 move_domain = [
                     ('purchase_line_id', '!=', False),
                     ('state', '=', 'done'),
-                    # Only include purchase movements for products marked as livestock.
                     ('product_id.is_livestock', '=', True),
                 ]
+
                 if date_from:
-                    move_domain.append(('date', '>=', date_from + ' 00:00:00'))
+                    move_domain.append(
+                        ('date', '>=', date_from + ' 00:00:00')
+                    )
+
                 if date_to:
-                    move_domain.append(('date', '<=', date_to + ' 23:59:59'))
+                    move_domain.append(
+                        ('date', '<=', date_to + ' 23:59:59')
+                    )
+
                 if segment_id or segment_type:
                     segment_domain = []
+
                     if segment_id:
-                        segment_domain.append(('id', 'child_of', int(segment_id)))
+                        segment_domain.append(
+                            ('id', 'child_of', int(segment_id))
+                        )
+
                     if segment_type:
-                        segment_domain.append(('name', 'ilike', '(%s)' % segment_type))
-                    matching_segments = self.env['account.analytic.account'].sudo().search(segment_domain)
-                    move_domain.append(('product_id.product_tmpl_id.analytic_account_id', 'in', matching_segments.ids))
-                move = self._model_summary('stock.move', move_domain)
+                        segment_domain.append(
+                            ('name', 'ilike', '(%s)' % segment_type)
+                        )
+
+                    matching_segments = self.env[
+                        'account.analytic.account'
+                    ].sudo().search(segment_domain)
+
+                    move_domain.append(
+                        (
+                            'product_id.product_tmpl_id.analytic_account_id',
+                            'in',
+                            matching_segments.ids,
+                        )
+                    )
+
+                move = self._model_summary(
+                    'stock.move',
+                    move_domain,
+                )
+
                 Move = self.env['stock.move']
-                qty = amount = 0.0
-                if 'stock.move' in self.env and Move.check_access_rights('read', raise_exception=False):
+                qty = 0.0
+                amount = 0.0
+
+                if (
+                    'stock.move' in self.env
+                    and Move.check_access_rights('read', raise_exception=False)
+                ):
                     try:
                         rows = Move.search(move_domain)
-                        qty = sum((m.quantity if 'quantity' in m._fields else m.product_uom_qty) for m in rows)
-                        amount = sum((m.quantity if 'quantity' in m._fields else m.product_uom_qty) * (m.purchase_line_id.price_unit or 0.0) for m in rows if m.purchase_line_id)
+
+                        quantity_field = (
+                            'quantity'
+                            if 'quantity' in Move._fields
+                            else 'product_uom_qty'
+                        )
+
+                        qty = sum(
+                            getattr(record, quantity_field) or 0.0
+                            for record in rows
+                        )
+
+                        amount = sum(
+                            (
+                                getattr(record, quantity_field) or 0.0
+                            ) * (
+                                record.purchase_line_id.price_unit or 0.0
+                            )
+                            for record in rows
+                            if record.purchase_line_id
+                        )
+
                     except Exception:
-                        _logger.exception('Unable to calculate livestock purchase move history')
+                        _logger.exception(
+                            'Unable to calculate livestock purchase move history'
+                        )
+
                 metrics.extend([
-                    {'label': 'Purchase Quantity', 'value': qty},
-                    {'label': 'Purchase Amount', 'value': self._money(amount)},
-                    {'label': 'Purchase History', 'value': move['count'], 'button': True,
-                     'button_label': 'View Purchase History',
-                     'action': {'model': 'stock.move', 'domain': move_domain, 'name': 'Livestock Purchase Move History'}},
+                    {
+                        'label': 'Purchase Quantity',
+                        'value': qty,
+                    },
+                    {
+                        'label': 'Purchase Amount',
+                        'value': self._money(amount),
+                    },
+                    {
+                        'label': 'Purchase History',
+                        'value': move['count'],
+                        'button': True,
+                        'button_label': 'View Purchase History',
+                        'action': {
+                            'model': 'stock.move',
+                            'domain': move_domain,
+                            'name': 'Livestock Purchase Move History',
+                        },
+                    },
                 ])
             elif key == 'donation_inflow':
                 data = self._safe_call('donation.inflow.dashboard', 'get_dashboard_data', [date_from, date_to, segment_l1, segment_l2, segment_l3, segment_l4, segment_type])
