@@ -52,16 +52,12 @@ class AccountMove(models.Model):
         for move in self:
             move.po_bill = move.move_type == 'in_invoice' and bool(move.line_ids.purchase_line_id)
 
-    @api.depends('line_ids.purchase_line_id.order_id.picking_ids')
+    @api.depends('receipt_picking_ids')
     def _compute_grn_ids(self):
         for move in self:
             if move.move_type == 'in_invoice':
-                orders = move.line_ids.purchase_line_id.order_id
-                pickings = orders.mapped('picking_ids').filtered(
-                    lambda p: p.picking_type_code == 'incoming' and p.state == 'done'
-                )
-                move.grn_ids = pickings
-                move.grn_count = len(pickings)
+                move.grn_ids = move.receipt_picking_ids
+                move.grn_count = len(move.receipt_picking_ids)
             else:
                 move.grn_ids = False
                 move.grn_count = 0
