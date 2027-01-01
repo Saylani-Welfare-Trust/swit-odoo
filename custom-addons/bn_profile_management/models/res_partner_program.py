@@ -107,8 +107,7 @@ class ResPartner(models.Model):
             raise ValidationError(_('Please open these profiles and fill in:\n%s') % '\n'.join(errors))
 
     def _register_one(self):
-        if not self._skip_required_fields():
-            self._check_program_required_fields()
+        self._check_program_required_fields()
         return super()._register_one()
 
     def action_bulk_register_donee(self):

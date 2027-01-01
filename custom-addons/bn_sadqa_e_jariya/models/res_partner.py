@@ -73,11 +73,9 @@ class ResPartner(models.Model):
     def action_register(self):
         for partner in self.filtered('is_sadqa_jariya_donee'):
             missing = [partner._fields[name].string for name in self._sadqa_required_fields if not partner[name]]
-            # the scheduled action of Profile Management registers with fields still empty
-            skip_required = partner._skip_required_fields()
-            if missing and not skip_required:
+            if missing:
                 raise ValidationError(_("Please fill in before registering the Sadqa-e-Jaria donee: %s") % ', '.join(missing))
-            if partner.age < 18 and (partner.date_of_birth or not skip_required):
+            if partner.age < 18:
                 raise ValidationError(_("Cannot Register the Institution for Sadqa-e-Jaria as the Manager age is below 18 years"))
         res = super().action_register()
         # a button returning nothing closes the popup
