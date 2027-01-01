@@ -1,6 +1,6 @@
 {
     'name': 'Procurement Finance & Treasury',
-    'version': '17.0.1.4.4',
+    'version': '17.0.1.4.5',
     'author': 'BytesNode',
     'website': 'http://bytesnode.com',
     'license': 'LGPL-3',
@@ -13,6 +13,8 @@
         'purchase',
         'base_accounting_kit',
         'bn_master_setup',
+        # the receipts of a bill (account.move.receipt_picking_ids): its GRNs
+        'bn_inventory_customization',
     ],
     'data': [
         'security/group_category.xml',
