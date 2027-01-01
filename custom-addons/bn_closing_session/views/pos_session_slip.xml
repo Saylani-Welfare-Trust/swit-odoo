@@ -35,6 +35,7 @@
                             <field name="bank_id" readonly="journal_entry_posted" domain="[('show_in_pos', '=', True)]" />
                             <field name="pos_payment_method_id" readonly="session_state == 'closed'" />
                             <field name="type" readonly="session_state == 'closed'" />
+                            <field name="slip_type" readonly="session_state == 'closed'" />
                             <field name="slip_no" readonly="journal_entry_posted" />
                             <field name="amount" readonly="journal_entry_posted" />
                             <field name="description" readonly="journal_entry_posted" />

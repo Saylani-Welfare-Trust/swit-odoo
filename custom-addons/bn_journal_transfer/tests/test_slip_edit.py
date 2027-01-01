@@ -121,7 +121,7 @@ class TestSlipEdit(DepositTransferCase):
         with self._refused('must be between 0 and'):
             self.session.write({'slip_ids': [(1, slip1.id, {'amount': 2100}), (1, slip2.id, {'amount': -100})]})
         self.assertEqual(slip1.move_line_id.balance, 1200, 'nothing changed')
-        with self._refused('closed session cannot be deleted'):
+        with self._refused('total'):   # removed alone, its category would no longer add up
             slip2.unlink()
 
     def test_locked_once_the_entry_is_posted(self):
@@ -175,5 +175,67 @@ class TestSlipEdit(DepositTransferCase):
         slip.bank_id = self.hbl
         self.assertEqual(slip.move_line_id.bank_journal_id, self.hbl)
         self.assertEqual(cheque.bank_id, self.hbl, 'the cheque is deposited to the bank of its slip')
+        with self._refused("cannot be removed"):
+            self.session.write({'slip_ids': [(2, slip.id)]})
         self.session.move_id.action_post()
         self.assertFalse(self._transfers(), 'its Clear moves a cheque to the bank')
+
+    def _new_slip(self, method, amount, ref, bank=None, category='restricted'):
+        return (0, 0, {'pos_payment_method_id': method.id, 'slip_type': category, 'amount': amount,
+                       'slip_no': ref, 'bank_id': (bank or self.meezan).id})
+
+    def test_slips_added_after_closing(self):
+        self.session.action_pos_session_open()
+        self._order([(self.bank, 2000)], self.zakat)
+        self._order([(self.cash, 1000)], self.zakat)
+        bank1, cash1 = self._close_with_slips([(self.bank, 'restricted', 2000, 'B-1'),
+                                               (self.cash, 'restricted', 1000, 'C-1')])
+        move = self.session.move_id
+        # a slip added alone: its category would no longer add up
+        with self._refused('total'):
+            self.session.write({'slip_ids': [self._new_slip(self.bank, 800, 'B-2')]})
+        with self._refused('needs the bank'):
+            self.session.write({'slip_ids': [(1, bank1.id, {'amount': 1200}),
+                                             (0, 0, {'pos_payment_method_id': self.bank.id, 'slip_type': 'restricted',
+                                                     'amount': 800, 'slip_no': 'B-2'})]})
+        # the amount of a slip split over a new one, saved together (Edit Deposit Slips)
+        self.session.write({'slip_ids': [
+            (1, bank1.id, {'amount': 1200}), self._new_slip(self.bank, 800, 'B-2', self.hbl),
+            (1, cash1.id, {'amount': 600}), self._new_slip(self.cash, 400, 'C-2'),
+        ]})
+        bank2 = self.session.slip_ids.filtered(lambda s: s.slip_no == 'B-2')
+        cash2 = self.session.slip_ids.filtered(lambda s: s.slip_no == 'C-2')
+        self.assertEqual((bank2.type, cash2.type), ('Zakat', 'Zakat'))
+        self.assertEqual(bank2.move_line_id.move_id, move, 'a bank slip: a line of the session entry')
+        self.assertEqual((bank2.move_line_id.balance, bank2.move_line_id.bank_journal_id,
+                          bank2.move_line_id.account_id), (800, self.hbl, self.zakat_transit))
+        self.assertEqual(move.state, 'draft')
+        cash_line = cash2.move_line_id.move_id.statement_line_id
+        self.assertEqual((cash_line.amount, cash_line.move_id.state), (-400, 'posted'), 'a cash slip: a cash journal line')
+        self.assertEqual(sum(self.session.statement_line_ids.mapped('amount')), 0)
+
+        move.action_post()
+        self.assertEqual(sorted((t.amount, t.deposit_slip_no, t.dest_journal_id.name) for t in self._transfers()), [
+            (400, 'C-2', 'JTT Meezan'), (600, 'C-1', 'JTT Meezan'), (800, 'B-2', 'JTT HBL'), (1200, 'B-1', 'JTT Meezan')])
+        with self._refused('not a draft'):
+            self.session.write({'slip_ids': [self._new_slip(self.bank, 100, 'B-3')]})
+
+    def test_slips_removed_after_closing(self):
+        self.session.action_pos_session_open()
+        self._order([(self.bank, 2000)], self.zakat)
+        self._order([(self.cash, 1000)], self.zakat)
+        bank1, bank2, cash1, cash2 = self._close_with_slips([
+            (self.bank, 'restricted', 1200, 'B-1'), (self.bank, 'restricted', 800, 'B-2'),
+            (self.cash, 'restricted', 600, 'C-1'), (self.cash, 'restricted', 400, 'C-2')])
+        bank_item, cash_line = bank2.move_line_id, cash2.move_line_id.move_id.statement_line_id
+        with self._refused('total'):
+            bank2.unlink()
+        # two slips made one
+        self.session.write({'slip_ids': [(2, bank2.id), (1, bank1.id, {'amount': 2000}),
+                                         (2, cash2.id), (1, cash1.id, {'amount': 1000})]})
+        self.assertFalse(bank_item.exists(), 'its line left the session entry')
+        self.assertFalse(cash_line.exists(), 'its cash journal line is deleted')
+        self.assertEqual(bank1.move_line_id.balance, 2000)
+        self.assertEqual(cash1.move_line_id.move_id.statement_line_id.amount, -1000)
+        self.session.move_id.action_post()
+        self.assertEqual(sorted(self._transfers().mapped('amount')), [1000, 2000])

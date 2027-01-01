@@ -32,10 +32,23 @@ class POSSessionSlip(models.Model):
                     "Cheque %(cheque)s is already cleared to %(bank)s: the bank of its slip cannot be changed.",
                     cheque=cheque.name, bank=cheque.bank_id.name))
 
-    def _sync_deposit_items(self):
+    def _check_added_slip(self):
+        # a cheque's slips are made from the cheque at closing
+        for slip in self.filtered('pos_cheque_id'):
+            raise UserError(_("The slips of cheque %s are made at closing: a cheque slip cannot be added.",
+                              slip.sudo().pos_cheque_id.name))
+        return super()._check_added_slip()
+
+    def _check_can_remove(self):
+        if self.pos_cheque_id and self.session_id.state == 'closed':
+            raise UserError(_("The slip of cheque %s is the cheque's: it cannot be removed.",
+                              self.sudo().pos_cheque_id.name))
+        return super()._check_can_remove()
+
+    def _sync_deposit_items(self, added=None, removed_items=None):
         # the cheque is deposited to the bank of its slip (as the closing
         # sets it: Treasury > POS Cheque > Deposit to Bank)
-        items = super()._sync_deposit_items()
+        items = super()._sync_deposit_items(added=added, removed_items=removed_items)
         for slip in self.sudo().filtered(lambda s: s.pos_cheque_id and s.bank_id):
             if slip.pos_cheque_id.state in ('draft', 'bounce') and slip.pos_cheque_id.bank_id != slip.bank_id:
                 slip.pos_cheque_id.bank_id = slip.bank_id

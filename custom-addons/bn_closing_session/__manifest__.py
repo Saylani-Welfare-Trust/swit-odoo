@@ -1,6 +1,6 @@
 {
     'name': 'POS Closing Session',
-    'version': '17.0.1.5.0',
+    'version': '17.0.1.6.0',
     'author': 'Syed Owais Noor',
     'website': 'https://bytesnode.com',
     'license': 'LGPL-3',

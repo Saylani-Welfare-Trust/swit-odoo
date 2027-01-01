@@ -42,8 +42,15 @@ class PosSession(models.Model):
     unrestricted_category = fields.Char(related='company_id.unrestricted_category', readonly=True)
 
     slip_ids = fields.One2many('pos.session.slip', 'session_id', string='Deposit Slips')
-    # its deposit slips can be changed (Edit Deposit Slips): closed, its entry a draft
+    # its deposit slips can be changed, added and removed (Edit Deposit
+    # Slips): closed, its entry a draft
     slips_editable = fields.Boolean(compute='_compute_slips_editable')
+    # the methods whose money is deposited by slip (a slip added after the closing)
+    slip_method_ids = fields.Many2many('pos.payment.method', compute='_compute_slip_method_ids')
+
+    def _compute_slip_method_ids(self):
+        for session in self:
+            session.slip_method_ids = session._slip_methods()
 
     @api.depends('state', 'move_id.state', 'slip_ids')
     def _compute_slips_editable(self):
@@ -56,13 +63,10 @@ class PosSession(models.Model):
             return super().write(vals)
         # slips changed together (Edit Deposit Slips): the closing's rules are
         # checked once all of them are written, then the entry follows them
-        batch = []
-        res = super(PosSession, self.with_context(bn_slip_batch=batch)).write(vals)
         Slip = self.env['pos.session.slip']
-        changed = Slip.browse(sorted({slip_id for ids, _amount in batch for slip_id in ids}))
-        if changed:
-            changed._apply_to_closing(Slip.browse(sorted({
-                slip_id for ids, amount in batch if amount for slip_id in ids})))
+        batch = Slip._new_slip_batch()
+        res = super(PosSession, self.with_context(bn_slip_batch=batch)).write(vals)
+        Slip._apply_slip_batch(batch)
         return res
 
     # ------------------------------------------------------------
@@ -261,11 +265,18 @@ class PosSession(models.Model):
         if slip_id and item:
             self.env['pos.session.slip'].sudo().browse(slip_id).move_line_id = item[:1]
 
-    def _check_deposit_slip_totals(self, slips):
-        """The closing screen's rule, for slips changed after the closing: the
-        slips of each method and category (those of ``slips``) add up to what
-        the session took with the method for it, each of its sign. Returns
-        every slip of those categories."""
+    def _slip_type_label(self, slip_type):
+        """The Type a deposit slip of the category is saved with (as the
+        closing screen saves it)."""
+        company = self.company_id
+        return {'restricted': company.restricted_category,
+                'unrestricted': company.unrestricted_category}.get(slip_type) or 'Non-Donation'
+
+    def _check_deposit_slip_totals(self, keys):
+        """The closing screen's rule, for slips changed, added or removed
+        after the closing: the slips of each method and category (``keys``:
+        (method, category)) add up to what the session took with the method
+        for it, each of its sign. Returns every slip of those categories."""
         self.ensure_one()
         currency = self.currency_id
         fmt = lambda amount: formatLang(self.env, currency.round(amount), currency_obj=currency)
@@ -273,8 +284,7 @@ class PosSession(models.Model):
         Slip = self.env['pos.session.slip'].sudo()
         session_slips = Slip.search([('session_id', '=', self.id)])
         checked = Slip
-        for pm, slip_type in sorted({(slip.pos_payment_method_id, slip._slip_type_key()) for slip in slips},
-                                    key=lambda key: (key[0].id, key[1])):
+        for pm, slip_type in sorted(keys, key=lambda key: (key[0].id, key[1])):
             group = session_slips.filtered(lambda s: s.pos_payment_method_id == pm and s._slip_type_key() == slip_type)
             checked |= group
             expected = breakdown.get(pm.id, {}).get(slip_type, 0.0)
@@ -335,22 +345,28 @@ class PosSession(models.Model):
             if pm.type != 'cash':
                 continue
             for slip_type, amount, ref, bank_id, slip_id in pm_slips:
-                account, label = self._slip_account_label(pm, slip_type)
-                statement_line = self.env['account.bank.statement.line'].sudo().create({
-                    'pos_session_id': self.id,
-                    'journal_id': pm.journal_id.id,
-                    'amount': -amount,
-                    'date': fields.Date.context_today(self),
-                    'payment_ref': self._slip_line_name(pm, slip_type, ref),
-                    'counterpart_account_id': account.id,
-                })
-                # the slip: the category account debited, and the bank it is deposited to
-                item = statement_line.move_id.line_ids.filtered(lambda l: l.account_id == account)
-                item.write({
-                    'bank_journal_id': bank_id,
-                    'pos_deposit_session_id': self.id,
-                })
+                item = self._create_cash_deposit(pm, slip_type, amount, ref, bank_id)
                 self._link_closing_slip(slip_id, item)
+
+    def _create_cash_deposit(self, pm, slip_type, amount, ref, bank_id, date=None):
+        """A cash slip: a line of the cash journal taking the cash out of the
+        drawer to the category account. Returns the category account's item."""
+        account, label = self._slip_account_label(pm, slip_type)
+        statement_line = self.env['account.bank.statement.line'].sudo().create({
+            'pos_session_id': self.id,
+            'journal_id': pm.journal_id.id,
+            'amount': -amount,
+            'date': date or fields.Date.context_today(self),
+            'payment_ref': self._slip_line_name(pm, slip_type, ref),
+            'counterpart_account_id': account.id,
+        })
+        # the slip: the category account debited, and the bank it is deposited to
+        item = statement_line.move_id.line_ids.filtered(lambda l: l.account_id == account)
+        item.write({
+            'bank_journal_id': bank_id,
+            'pos_deposit_session_id': self.id,
+        })
+        return item
 
     def _create_bank_slip_lines(self, slips):
         """The bank money deposited by slip: debit the category accounts."""
@@ -359,18 +375,22 @@ class PosSession(models.Model):
             if pm.type != 'bank':
                 continue
             for slip_type, amount, ref, bank_id, slip_id in pm_slips:
-                account, label = self._slip_account_label(pm, slip_type)
-                item = MoveLine.create({
-                    'move_id': self.move_id.id,
-                    'name': self._slip_line_name(pm, slip_type, ref),
-                    'account_id': account.id,
-                    'debit': amount if amount > 0 else 0.0,
-                    'credit': -amount if amount < 0 else 0.0,
-                    'partner_id': False,
-                    'bank_journal_id': bank_id,
-                    'pos_deposit_session_id': self.id,
-                })
+                item = MoveLine.create(self._prepare_bank_slip_line(pm, slip_type, amount, ref, bank_id))
                 self._link_closing_slip(slip_id, item)
+
+    def _prepare_bank_slip_line(self, pm, slip_type, amount, ref, bank_id):
+        """A bank slip: a line of the session's entry debiting the category account."""
+        account, label = self._slip_account_label(pm, slip_type)
+        return {
+            'move_id': self.move_id.id,
+            'name': self._slip_line_name(pm, slip_type, ref),
+            'account_id': account.id,
+            'debit': amount if amount > 0 else 0.0,
+            'credit': -amount if amount < 0 else 0.0,
+            'partner_id': False,
+            'bank_journal_id': bank_id,
+            'pos_deposit_session_id': self.id,
+        }
 
     def _create_bank_payment_moves(self, data):
         """Bank slip methods: no combined receivable line nor payment, the
