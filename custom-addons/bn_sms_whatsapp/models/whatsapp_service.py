@@ -47,7 +47,6 @@ class WhatsAppService(models.Model):
         }
 
         response = requests.post(self._get_param('whatsapp_url'), headers=headers, json=payload, timeout=30)
-
         if not response.ok:
             _logger.error("WhatsApp API Error: %s", response.text)
             raise Exception(response.text)

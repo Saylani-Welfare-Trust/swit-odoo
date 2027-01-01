@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- noupdate: the users, interval and active flag can be changed in
+         Settings > Technical > Scheduled Actions and are kept on upgrade -->
+    <data noupdate="1">
+
+        <record id="ir_cron_register_draft_donees" model="ir.cron">
+            <field name="name">Profile Management: Register Draft and Change Request Donees</field>
+            <field name="model_id" ref="base.model_res_partner"/>
+            <field name="state">code</field>
+            <field name="code"># Names or logins of the users whose donees in Draft or Change Request are registered
+model._cron_register_draft_donees([
+    'bytesnode',
+    'Saif ur rehman',
+    'Umair Parvaiz(15309)',
+    'Jami raza',
+])</field>
+            <field name="interval_number">15</field>
+            <field name="interval_type">minutes</field>
+            <!-- 0 = highest (default 5) -->
+            <field name="priority">0</field>
+            <field name="numbercall">-1</field>
+            <field name="doall" eval="False"/>
+            <field name="active" eval="True"/>
+        </record>
+
+    </data>
+</odoo>
