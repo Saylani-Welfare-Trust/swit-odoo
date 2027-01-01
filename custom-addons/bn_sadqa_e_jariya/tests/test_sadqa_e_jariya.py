@@ -98,6 +98,15 @@ class TestSadqaEJariya(TransactionCase):
         with self.assertRaises(ValidationError, msg='the manager must be 18'):
             partner.action_register()
 
+    def test_scheduled_register_skips_empty_fields(self):
+        def institution(name, **vals):
+            return self.env['res.partner'].with_user(self.admin).sudo().create({
+                'name': name, 'category_id': [(6, 0, (self.donee | self.institute | self.tag).ids)], **vals})
+        empty = institution('Madrasa Empty')
+        minor = institution('Madrasa Minor', date_of_birth=datetime.date.today() - datetime.timedelta(days=3650))
+        self.assertEqual(self.env['res.partner']._cron_register_draft_donees(['sq_admin']), empty)
+        self.assertEqual((empty.state, minor.state), ('register', 'draft'))
+
     def test_profile_form_views(self):
         Partner = self.env['res.partner']
         for xmlid in ('bn_profile_management.profile_management_view_form',

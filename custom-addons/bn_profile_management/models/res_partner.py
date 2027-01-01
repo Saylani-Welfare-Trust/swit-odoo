@@ -71,6 +71,20 @@ def profile_transition():
         _PROFILE_TRANSITION.reset(token)
 
 
+# Set while the scheduled action registers donees with required fields still
+# empty. Server-side only too: nobody can skip them through the context.
+_SKIP_REQUIRED = contextvars.ContextVar('profile_skip_required', default=False)
+
+
+@contextlib.contextmanager
+def skip_required_fields():
+    token = _SKIP_REQUIRED.set(True)
+    try:
+        yield
+    finally:
+        _SKIP_REQUIRED.reset(token)
+
+
 class ResPartner(models.Model):
     _inherit = 'res.partner'
 
@@ -460,6 +474,10 @@ class ResPartner(models.Model):
         ])
         return self.search(domain, limit=1)
 
+    def _skip_required_fields(self):
+        """True while the scheduled action registers donees."""
+        return _SKIP_REQUIRED.get()
+
     def _register_one(self):
         """Validate and register one profile. Returns True when it is a
         Microfinance donee (the caller may then open the scheme wizard)."""
@@ -478,7 +496,7 @@ class ResPartner(models.Model):
         # -------------------------
         # Validations
         # -------------------------
-        if is_donee and is_individual and not rec.date_of_birth:
+        if is_donee and is_individual and not rec.date_of_birth and not rec._skip_required_fields():
             raise ValidationError('Please specify your Date of Birth...')
 
         if (is_microfinance or is_welfare) and rec.date_of_birth and rec.age < 18:
@@ -560,7 +578,7 @@ class ResPartner(models.Model):
         self.ensure_one()
         created = []
         for tag in self._pattern_tags_without_id():
-            if '{BY}' in tag.registration_pattern and not self.date_of_birth:
+            if '{BY}' in tag.registration_pattern and not self.date_of_birth and not self._skip_required_fields():
                 raise ValidationError(_('The ID of tag "%s" needs the Date of Birth.') % tag.name)
             tag._ensure_registration_sequence()
             number = tag.registration_sequence_id.sudo().next_by_id()

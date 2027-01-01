@@ -67,6 +67,16 @@ flowchart TD
   `_get_welfare`). Without it, registration stops with a clear message.
   Re-registering never creates a second Welfare application.
 
+### Scheduled action: Register Draft and Change Request Donees
+
+Every 15 minutes, *Profile Management: Register Draft and Change Request Donees*
+registers the donees in Draft or Change Request created by the users listed in its code (names or logins; a
+slightly different spelling matches too, if only one user is similar), **even with
+required fields still empty**. Duplicates, applicants under 18 and CNICs
+expiring within a year are still refused: those keep their status, with the reason in
+the server log. Without a date of birth the ID has no birth year and the minor
+check digit (4/5).
+
 ### Registered profiles are locked
 
 Once **Registered**, a profile's identity (name, CNIC, mobile, date of
