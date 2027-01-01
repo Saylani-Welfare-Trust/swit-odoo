@@ -25,6 +25,10 @@ export class ShariahDashboard extends Component {
             segments: [],
             selected_id: false,
             path: [],
+            drawerOpen: false,
+            drawerLoading: false,
+            drawerNode: null,
+            drawerData: null,
         });
 
         // Bind OWL template callbacks as instance arrow functions. In this
@@ -32,6 +36,8 @@ export class ShariahDashboard extends Component {
         // can be invoked without the component as `this`.
         this.openNode = (ev) => this._openNode(ev);
         this.goToLevel = (ev) => this._goToLevel(ev);
+        this.openDrawerChild = (ev) => this._openDrawerChild(ev);
+        this.closeDrawer = () => this._closeDrawer();
 
         this.charts = {};
 
@@ -109,6 +115,9 @@ export class ShariahDashboard extends Component {
         
         this.state.active_preset = null;
         await this.loadData();
+        if (this.state.drawerOpen && this.state.drawerNode) {
+            await this._loadDrawerNode(this.state.drawerNode);
+        }
     }
 
     async applyPreset(ev) {
@@ -139,28 +148,67 @@ export class ShariahDashboard extends Component {
         this.state.date_to = to ? this._iso(to) : "";
         this.state.active_preset = preset;
         await this.loadData();
+        if (this.state.drawerOpen && this.state.drawerNode) {
+            await this._loadDrawerNode(this.state.drawerNode);
+        }
     }
 
 
-    // OWL event handlers pass the DOM event. Resolve the clicked analytic node
-    // from the current payload instead of relying on a template closure variable.
-    _openNode(ev) {
+    // Open a hierarchy node in a right-side drawer without leaving the dashboard.
+    async _openNode(ev) {
         const rawId = ev?.currentTarget?.dataset?.nodeId;
         const nodeId = Number(rawId);
         if (!Number.isInteger(nodeId) || nodeId <= 0) {
             console.warn("Shariah dashboard: clicked row has no valid analytic node id.");
             return;
         }
-        const node = (this.state.data?.segments || []).find((item) => item.id === nodeId);
+        const node = (this.state.data?.segments || []).find((item) => item.id === nodeId)
+            || this.state.segments.find((item) => item.id === nodeId);
         if (!node) {
             console.warn("Shariah dashboard: analytic node not found", nodeId);
             return;
         }
-        // Avoid duplicate breadcrumbs if a user clicks the currently selected node.
-        if (this.state.selected_id === node.id) return;
-        this.state.path = [...this.state.path, { id: node.id, name: node.name }];
-        this.state.selected_id = node.id;
-        return this.loadData();
+        await this._loadDrawerNode(node);
+    }
+
+    async _loadDrawerNode(node) {
+        this.state.drawerOpen = true;
+        this.state.drawerLoading = true;
+        this.state.drawerNode = node;
+        this.state.drawerData = null;
+        try {
+            this.state.drawerData = await this.orm.call(
+                "shariah.dashboard",
+                "get_dashboard_data",
+                [this.state.date_from || false, this.state.date_to || false, node.id, this.planName]
+            );
+            const root = (this.state.drawerData.segments || []).find((item) => item.id === node.id);
+            if (root) this.state.drawerNode = root;
+        } catch (err) {
+            console.error("[Shariah Dashboard] failed to load drawer:", err);
+            this.state.drawerData = null;
+        } finally {
+            this.state.drawerLoading = false;
+        }
+    }
+
+    async _openDrawerChild(ev) {
+        const nodeId = Number(ev?.currentTarget?.dataset?.nodeId);
+        if (!Number.isInteger(nodeId) || nodeId <= 0) return;
+        const node = (this.state.drawerData?.segments || []).find((item) => item.id === nodeId);
+        if (node) await this._loadDrawerNode(node);
+    }
+
+    _closeDrawer() {
+        this.state.drawerOpen = false;
+        this.state.drawerNode = null;
+        this.state.drawerData = null;
+        this.state.drawerLoading = false;
+    }
+
+    get drawerChildren() {
+        const id = this.state.drawerNode?.id;
+        return (this.state.drawerData?.segments || []).filter((node) => node.parent_id === id);
     }
 
     // Handle breadcrumb clicks through the DOM event. Avoid inline arrow

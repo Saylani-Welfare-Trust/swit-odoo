@@ -6,6 +6,14 @@
             @media print { .o_shariah_dashboard { background: #fff !important; } .d-print-none { display: none !important; } .card { break-inside: avoid; } }
             .o_shariah_dashboard .o_sl_kpi { transition: transform .15s ease; }
             .o_shariah_dashboard .o_sl_kpi:hover { transform: translateY(-2px); }
+            .o_shariah_drawer_backdrop { position: fixed; inset: 0; z-index: 1040; background: rgba(20, 28, 38, .28); }
+            .o_shariah_drawer { position: fixed; z-index: 1045; top: 0; right: 0; height: 100vh; width: min(480px, 92vw); background: #fff; box-shadow: -8px 0 28px rgba(0,0,0,.18); display: flex; flex-direction: column; animation: oShariahDrawerIn .18s ease-out; }
+            .o_shariah_drawer_body { overflow-y: auto; padding: 20px; }
+            .o_shariah_drawer .o_shariah_drawer_balance { background: #f5f7fa; border-radius: 12px; padding: 18px; }
+            .o_shariah_drawer .o_shariah_drawer_child { cursor: pointer; }
+            .o_shariah_drawer .o_shariah_drawer_child:hover { background: #f5f8fc; }
+            @keyframes oShariahDrawerIn { from { transform: translateX(30px); opacity: .6; } to { transform: translateX(0); opacity: 1; } }
+            @media (max-width: 600px) { .o_shariah_drawer { width: 100vw; } }
         </style>
 
         <div class="o_shariah_dashboard w-100 h-100 p-4" style="background-color: #f8f9fa; overflow-y: auto;">
@@ -172,6 +180,66 @@
                         </div>
                     </div>
                 </div>
+            </t>
+
+            <!-- Right-side details drawer; the dashboard remains visible underneath. -->
+            <t t-if="state.drawerOpen">
+                <div class="o_shariah_drawer_backdrop" t-on-click="closeDrawer"/>
+                <aside class="o_shariah_drawer" role="dialog" aria-modal="true"
+                       t-att-aria-label="state.drawerNode ? state.drawerNode.name : 'Account details'">
+                    <div class="d-flex justify-content-between align-items-start border-bottom p-3">
+                        <div class="pe-3">
+                            <div class="small text-muted"><t t-esc="planName"/> account details</div>
+                            <h4 class="mb-0"><t t-esc="state.drawerNode ? state.drawerNode.name : ''"/></h4>
+                        </div>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" aria-label="Close" t-on-click="closeDrawer">
+                            <i class="fa fa-times"/>
+                        </button>
+                    </div>
+                    <div class="o_shariah_drawer_body">
+                        <div t-if="state.drawerLoading" class="text-center py-5">
+                            <div class="spinner-border text-primary" role="status"/>
+                            <div class="mt-2 text-muted">Loading account details...</div>
+                        </div>
+                        <t t-elif="state.drawerData">
+                            <div class="o_shariah_drawer_balance mb-3">
+                                <div class="text-muted small mb-1">Closing balance</div>
+                                <h2 class="mb-0 fw-bold">Rs <t t-esc="formatCurrency(state.drawerData.kpis.total_closing)"/></h2>
+                            </div>
+                            <div class="row g-2 mb-4">
+                                <div class="col-6"><div class="border rounded-3 p-3 h-100">
+                                    <div class="small text-muted">Inflows</div>
+                                    <div class="fw-bold text-success">Rs <t t-esc="formatCurrency(state.drawerData.kpis.total_inflow)"/></div>
+                                </div></div>
+                                <div class="col-6"><div class="border rounded-3 p-3 h-100">
+                                    <div class="small text-muted">Outflows</div>
+                                    <div class="fw-bold text-danger">Rs <t t-esc="formatCurrency(state.drawerData.kpis.total_outflow)"/></div>
+                                </div></div>
+                            </div>
+                            <h6 class="fw-bold mb-2">Child accounts</h6>
+                            <div t-if="!drawerChildren.length" class="border rounded-3 p-3 text-muted small mb-4">No child accounts at this level.</div>
+                            <div t-else="" class="list-group mb-4">
+                                <button t-foreach="drawerChildren" t-as="child" t-key="child.id" type="button"
+                                        class="list-group-item list-group-item-action d-flex justify-content-between align-items-center o_shariah_drawer_child"
+                                        t-att-data-node-id="child.id" t-on-click="openDrawerChild">
+                                    <span class="text-start pe-2"><t t-esc="child.name"/></span>
+                                    <span class="fw-bold text-nowrap">Rs <t t-esc="formatCurrency(child.closing_balance)"/> <i class="fa fa-chevron-right ms-1 text-muted"/></span>
+                                </button>
+                            </div>
+                            <h6 class="fw-bold mb-2">Recent transfers</h6>
+                            <div t-if="!state.drawerData.recent_transfers.length" class="border rounded-3 p-3 text-muted small">No recent transfers.</div>
+                            <div t-else="" class="table-responsive"><table class="table table-sm table-hover align-middle">
+                                <thead class="table-light"><tr><th>Date</th><th>Transfer</th><th class="text-end">Amount</th></tr></thead>
+                                <tbody><tr t-foreach="state.drawerData.recent_transfers" t-as="transfer" t-key="transfer.id">
+                                    <td><t t-esc="transfer.date"/></td>
+                                    <td class="small"><div><t t-esc="transfer.source"/></div><i class="fa fa-arrow-down text-muted"/><div><t t-esc="transfer.destination"/></div></td>
+                                    <td class="text-end text-nowrap">Rs <t t-esc="formatCurrency(transfer.amount)"/></td>
+                                </tr></tbody>
+                            </table></div>
+                        </t>
+                        <div t-else="" class="alert alert-warning">Unable to load this account's details.</div>
+                    </div>
+                </aside>
             </t>
         </div>
     </t>
